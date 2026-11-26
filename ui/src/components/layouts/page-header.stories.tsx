@@ -99,6 +99,24 @@ export const CrumbPreloaded = meta.story({
   },
 });
 
+// A crumb without href that isn't the last, as a section that the actor may not open, is plain
+// text: no link, nothing to focus.
+export const CrumbWithoutLink = meta.story({
+  args: { ...detailsArgs, breadcrumbs: [{ label: text.identities }, { label: text.identity }] },
+  play: async ({ canvas, userEvent }) => {
+    const crumb = canvas.getByText(text.identities);
+    await expect(crumb).toBeVisible();
+    await expect(crumb).not.toHaveAttribute("role");
+    await expect(canvas.queryByRole("link", { name: text.identities })).not.toBeInTheDocument();
+
+    await userEvent.click(crumb);
+    await expect(navigate).not.toHaveBeenCalled();
+    // The keyboard skips the crumbs and reaches the menu.
+    await userEvent.tab();
+    await expect(canvas.getByRole("button", { name: text.actions })).toHaveFocus();
+  },
+});
+
 // An action that isn't visible, as one the actor may not take, isn't rendered; the others are.
 export const HiddenAction = meta.story({
   args: {

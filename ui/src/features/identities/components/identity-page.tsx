@@ -27,7 +27,8 @@ const route = getRouteApi("/_authenticated/identities/$id");
 // display name and the username in place, where the actor may update them; each save patches that
 // one field. An identity that isn't there, since it doesn't exist or the actor can't read it, is a
 // page that doesn't exist. The header's ⋯ menu deletes the identity, where the actor may
-// (useIdentityPermissions); without a visible item, there's no menu.
+// (useIdentityPermissions); without a visible item, there's no menu. The breadcrumb "Identities"
+// links to the list only where the actor may open it.
 export function IdentityPage() {
   const { id } = route.useParams();
   const { data: live } = useLiveQuery((q) =>
@@ -52,7 +53,10 @@ export function IdentityPage() {
   return (
     <>
       <PageHeader
-        breadcrumbs={[{ label: m.identities(), href: "/identities" }, { label: name }]}
+        breadcrumbs={[
+          { label: m.identities(), href: permissions.canList ? "/identities" : undefined },
+          { label: name },
+        ]}
         actions={[
           {
             id: "menu",

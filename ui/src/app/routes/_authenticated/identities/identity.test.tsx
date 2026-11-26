@@ -451,6 +451,37 @@ describe("/identities/$id with fewer permissions", () => {
     expect(screen.queryByRole("button", { name: m.identityActions() })).not.toBeInTheDocument();
   });
 
+  it("names the list in the breadcrumbs without a link where the actor may not open it", async () => {
+    server.use(
+      ...signedIn(),
+      listIdentities([
+        { ...ada, allowedActions: ["identity:update:username", "identity:update:displayName"] },
+      ]),
+    );
+    // Policies that grant only the own identity: no identity:read on the list.
+    server.use(permissions(["identity:update:username", "identity:update:displayName"]));
+    renderRoute(`/identities/${ada.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
+    const breadcrumbs = screen.getByRole("navigation", { name: m.breadcrumbs() });
+    expect(within(breadcrumbs).getByText(m.identities())).toBeInTheDocument();
+    expect(
+      within(breadcrumbs).queryByRole("link", { name: m.identities() }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("links a reader's breadcrumbs to the list", async () => {
+    signedInAsReader();
+    renderRoute(`/identities/${ada.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
+    const breadcrumbs = screen.getByRole("navigation", { name: m.breadcrumbs() });
+    expect(within(breadcrumbs).getByRole("link", { name: m.identities() })).toHaveAttribute(
+      "href",
+      "/identities",
+    );
+  });
+
   it("hides Delete once a denied delete has refreshed a stale identity", async () => {
     // The page loaded while grace allowed a delete; the policies have changed since.
     server.use(
