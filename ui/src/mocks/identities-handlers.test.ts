@@ -11,6 +11,7 @@ import {
 import { adminId, fixedIdentities, readerId, selfId } from "@/mocks/identities-data.ts";
 import { createIdentitiesHandlers } from "@/mocks/identities-handlers.ts";
 import { createIdentitiesStore } from "@/mocks/identities-store.ts";
+import { errorOf } from "@/test/api-error.ts";
 import { server } from "@/test/server.ts";
 
 import type { Actor } from "@/mocks/personas.ts";
@@ -31,16 +32,6 @@ const everyIdentityAction = [
   "identity:update:username",
   "identity:update:displayName",
 ];
-
-// The error that the generated client rejects with: the response's status and its problem.
-async function errorOf(promise: Promise<unknown>) {
-  try {
-    await promise;
-  } catch (error) {
-    return error as { status?: number; info?: Record<string, unknown> };
-  }
-  throw new Error("expected the request to fail");
-}
 
 // The handlers over a store of the fixed identities, through the generated client, as the UI calls
 // them.
@@ -115,7 +106,7 @@ describe("createIdentitiesHandlers", () => {
     expect(error.status).toBe(422);
     expect(error.info).toMatchObject({
       type: "https://pkgsilo/problems/invalid-body",
-      errors: [{ pointer: "/displayName" }],
+      errors: [{ pointer: "#/displayName" }],
     });
   });
 
@@ -177,14 +168,14 @@ describe("createIdentitiesHandlers for the reader", () => {
       status: 403,
       info: {
         type: "https://pkgsilo/problems/fields-denied",
-        errors: [{ pointer: "/username" }, { pointer: "/displayName" }],
+        errors: [{ pointer: "#/username" }, { pointer: "#/displayName" }],
       },
     });
     expect(patched).toMatchObject({
       status: 403,
       info: {
         type: "https://pkgsilo/problems/fields-denied",
-        errors: [{ pointer: "/displayName" }],
+        errors: [{ pointer: "#/displayName" }],
       },
     });
     expect(deleted).toMatchObject({ status: 403, info: { type: "about:blank" } });
