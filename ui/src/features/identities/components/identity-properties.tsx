@@ -1,6 +1,7 @@
 import IconAt from "@tabler/icons-react/icons/IconAt";
 import IconCalendarPlus from "@tabler/icons-react/icons/IconCalendarPlus";
 import IconClock from "@tabler/icons-react/icons/IconClock";
+import IconLock from "@tabler/icons-react/icons/IconLock";
 import IconUserEdit from "@tabler/icons-react/icons/IconUserEdit";
 import IconUserPlus from "@tabler/icons-react/icons/IconUserPlus";
 
@@ -12,6 +13,9 @@ import { usernameSchema } from "@/features/identities/utils/identity-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.ts";
+import type { Password } from "@/features/identities/api/password-query.ts";
+
+import styles from "@/features/identities/components/identity-properties.module.css";
 
 type IdentityPropertiesProps = {
   identity: IdentityResponse;
@@ -19,15 +23,20 @@ type IdentityPropertiesProps = {
   canEditUsername: boolean;
   // Saves a changed username, which the user edits in place.
   onSaveUsername: (username: string) => Promise<void>;
+  // The identity's password: when it was set, null for none, or undefined, which hides its row, as
+  // the actor may not read it or it failed to load (usePassword).
+  password?: Password;
 };
 
 // An identity's properties in its page's sidebar: its username, which the user edits in place if
-// the actor may, who created and last changed it, and when. A field that the actor can't read is
+// the actor may, whether it has a password and since when, who created and last changed it, and
+// when. A field that the actor can't read is
 // absent, and its row with it.
 export function IdentityProperties({
   identity,
   canEditUsername,
   onSaveUsername,
+  password,
 }: IdentityPropertiesProps) {
   const { username, createdBy, createdAt, updatedBy, updatedAt } = identity;
 
@@ -42,6 +51,18 @@ export function IdentityProperties({
             isReadOnly={!canEditUsername}
             onSave={onSaveUsername}
           />
+        </PropertyItem>
+      )}
+      {password !== undefined && (
+        <PropertyItem icon={IconLock} label={m.identityPassword()}>
+          {password === null ? (
+            m.identityPasswordNotSet()
+          ) : (
+            <span className={styles.passwordSet}>
+              {m.identityPasswordSet()}
+              {password.setAt !== undefined && <RelativeTime date={password.setAt} />}
+            </span>
+          )}
         </PropertyItem>
       )}
       {createdBy !== undefined && (

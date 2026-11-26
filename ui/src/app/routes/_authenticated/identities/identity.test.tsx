@@ -73,6 +73,25 @@ function patchProblem(status: number, type: string, title: string) {
   );
 }
 
+// Answers the password of every identity: one set at setAt, with every action allowed, or, with
+// null, none, as the API answers an identity without one.
+function getPassword(setAt: string | null) {
+  return http.get("/api/v1/identities/:id/password", () =>
+    setAt === null
+      ? HttpResponse.json(
+          {
+            type: "https://pkgsilo/problems/password-not-found",
+            title: "Password not found",
+            status: 404,
+          },
+          { status: 404, headers: { "Content-Type": "application/problem+json" } },
+        )
+      : HttpResponse.json({
+          data: { setAt, allowedActions: ["password:reset", "password:change", "password:delete"] },
+        }),
+  );
+}
+
 // Opens the inline field with this label, replaces its value and presses Enter.
 async function edit(user: ReturnType<typeof userEvent.setup>, label: string, value: string) {
   await user.click(screen.getByRole("button", { name: m.inlineEditLabel({ label }) }));
@@ -139,6 +158,43 @@ describe("/identities/$id", () => {
     ]);
     expect(property(m.identityCreatedBy())).toHaveTextContent(m.identityUnknown());
     expect(within(property(m.identityCreatedBy())).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("shows since when the identity's password is set", async () => {
+    server.use(...signedIn(), listIdentities(), getPassword(ada.updatedAt ?? ""));
+    renderRoute(`/identities/${ada.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
+    expect(property(m.identityPassword())).toHaveTextContent(m.identityPasswordSet());
+    expect(within(property(m.identityPassword())).getByRole("img")).toHaveTextContent(
+      "3 hours ago",
+    );
+  });
+
+  it("shows an identity without a password", async () => {
+    server.use(...signedIn(), listIdentities(), getPassword(null));
+    renderRoute(`/identities/${grace.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "grace" });
+    expect(property(m.identityPassword())).toHaveTextContent(m.identityPasswordNotSet());
+  });
+
+  it("shows the page without the password's row when the password fails to load", async () => {
+    server.use(
+      ...signedIn(),
+      listIdentities(),
+      http.get("/api/v1/identities/:id/password", () =>
+        HttpResponse.json(
+          { type: "about:blank", title: "Internal Server Error", status: 500 },
+          { status: 500, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+    renderRoute(`/identities/${ada.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
+    expect(property(m.username())).toHaveTextContent(testIdentity.username);
+    expect(screen.queryByText(m.identityPassword())).not.toBeInTheDocument();
   });
 
   it("falls back to the username as the title", async () => {
@@ -409,6 +465,24 @@ describe("/identities/$id with fewer permissions", () => {
   function editButton(label: string) {
     return screen.queryByRole("button", { name: m.inlineEditLabel({ label }) });
   }
+
+  it("hides the password's row without password:read, and doesn't load it", async () => {
+    const requests: Array<string> = [];
+    server.use(...signedIn(), listIdentities());
+    server.use(
+      permissions(["identity:read", "password:reset"]),
+      http.get("/api/v1/identities/:id/password", ({ request }) => {
+        requests.push(request.url);
+        return HttpResponse.json({ data: { setAt: new Date().toISOString() } });
+      }),
+    );
+    renderRoute(`/identities/${ada.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
+    expect(property(m.username())).toHaveTextContent(testIdentity.username);
+    expect(screen.queryByText(m.identityPassword())).not.toBeInTheDocument();
+    expect(requests).toEqual([]);
+  });
 
   it("shows a reader the fields as plain text, without the menu", async () => {
     signedInAsReader();

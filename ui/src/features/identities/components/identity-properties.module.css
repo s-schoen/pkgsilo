@@ -1,0 +1,6 @@
+/* "Set" and when, a word apart. */
+.passwordSet {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+}
