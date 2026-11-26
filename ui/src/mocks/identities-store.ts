@@ -1,12 +1,11 @@
 import { fixedIdentities } from "@/mocks/identities-data.ts";
+import { identityNotFound, invalidBody, memberPointer } from "@/mocks/problems.ts";
 
 import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.ts";
 import type { Pagination } from "@/api/gen/client/model/pagination.ts";
 import type { Problem } from "@/api/gen/client/model/problem.ts";
 import type { ValidationError } from "@/api/gen/client/model/validationError.ts";
-
-// The outcome of a store's operation: its value, or the problem that the API answers instead.
-export type StoreResult<T> = { ok: true; value: T } | { ok: false; problem: Problem };
+import type { StoreResult } from "@/mocks/problems.ts";
 
 export type IdentityPage = { data: Array<IdentityResponse>; pagination: Pagination };
 
@@ -36,37 +35,18 @@ export type IdentitiesStoreOptions = {
 };
 
 // The problems of the API's identities (feature/identity/api, core/request), with their details.
-const problemTypeBase = "https://pkgsilo/problems/";
-
-const identityNotFound: Problem = {
-  type: `${problemTypeBase}identity-not-found`,
-  title: "Identity not found",
-  status: 404,
-  detail: "The identity does not exist.",
-};
-
 const usernameTaken: Problem = {
-  type: `${problemTypeBase}username-taken`,
+  type: "https://pkgsilo/problems/username-taken",
   title: "Username taken",
   status: 409,
   detail: "The username is already taken.",
 };
 
-function invalidBody(errors: Array<ValidationError>): Problem {
-  return {
-    type: `${problemTypeBase}invalid-body`,
-    title: "Invalid request body",
-    status: 422,
-    detail: "The request body contains invalid members.",
-    errors,
-  };
-}
-
 // The rules of the service (feature/identity/service), with the messages of its validation.
 const usernamePattern = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
 const controlCharacter = /\p{Cc}/u;
 
-const fieldRules = {
+export const fieldRules = {
   username: (value: string) => {
     if (value === "") return "cannot be blank";
     if (value.length < 3 || value.length > 64) return "the length must be between 3 and 64";
@@ -105,7 +85,7 @@ function validate(body: IdentityBody, required: boolean): Array<ValidationError>
       detail = fieldRules[field](value);
     }
     if (detail !== undefined) {
-      errors.push({ pointer: `/${field}`, detail });
+      errors.push({ pointer: memberPointer(field), detail });
     }
   }
   return errors;

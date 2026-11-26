@@ -4,7 +4,7 @@ import { adminId, fixedIdentities, pkgsiloId } from "@/mocks/identities-data.ts"
 import { createIdentitiesStore } from "@/mocks/identities-store.ts";
 
 import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.ts";
-import type { StoreResult } from "@/mocks/identities-store.ts";
+import type { StoreResult } from "@/mocks/problems.ts";
 
 const actorId = "00000000-0000-4000-8000-0000000000aa";
 const newId = "00000000-0000-4000-8000-0000000000bb";
@@ -145,7 +145,10 @@ describe("createIdentitiesStore", () => {
         status: 422,
         type: "https://pkgsilo/problems/invalid-body",
       });
-      expect(problem.errors?.map(({ pointer }) => pointer)).toEqual(["/username", "/displayName"]);
+      expect(problem.errors?.map(({ pointer }) => pointer)).toEqual([
+        "#/username",
+        "#/displayName",
+      ]);
     });
 
     it.each([
@@ -217,7 +220,7 @@ describe("createIdentitiesStore", () => {
       const problem = problemOf(storeOf().patch(ada.id, { username: null }));
 
       expect(problem.status).toBe(422);
-      expect(problem.errors).toEqual([{ pointer: "/username", detail: "cannot be blank" }]);
+      expect(problem.errors).toEqual([{ pointer: "#/username", detail: "cannot be blank" }]);
     });
 
     it("answers a taken username with 409 and keeps the identity", () => {
