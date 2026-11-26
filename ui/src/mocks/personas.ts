@@ -1,13 +1,16 @@
 import { IdentityResponseAllowedActionsItem } from "@/api/gen/client/model/identityResponseAllowedActionsItem.ts";
+import { KeyResponseAllowedActionsItem } from "@/api/gen/client/model/keyResponseAllowedActionsItem.ts";
+import { PasswordResponseAllowedActionsItem } from "@/api/gen/client/model/passwordResponseAllowedActionsItem.ts";
 import { allActions, isOwnedAction } from "@/mocks/actions.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
 
 // The personas of the mock API, which the sign-in's username picks, each a fixed identity:
 // - admin may do everything;
 // - reader may only read;
-// - self may read everything and edit only its own identity's fields: the case that shows why an
-//   object's own allowedActions are exact, while the permissions list only tells that an action is
-//   allowed on some identity.
+// - self may read everything, edit only its own identity's fields, change (not reset) its own
+//   password, and create and delete its own API keys: the case that shows why an object's own
+//   allowedActions are exact, while the permissions list only tells that an action is allowed on
+//   some resource.
 export type Persona = "admin" | "reader" | "self";
 
 export const personaIds: Readonly<Record<Persona, string>> = {
@@ -29,8 +32,20 @@ function isRead(action: string): boolean {
   return action.split(":")[1]?.startsWith("read") ?? false;
 }
 
-// Whether actor may do action on the resource with this id, or, for a create, on a new one. The
-// policies of the personas, as Cedar would decide them.
+// The writes that self may do to its own resources: its identity's fields, its password with the
+// current one, and its API keys.
+function isOwnWrite(action: string): boolean {
+  return (
+    action.startsWith("identity:update:") ||
+    action === "password:change" ||
+    action.startsWith("apikey:create:") ||
+    action === "apikey:delete"
+  );
+}
+
+// Whether actor may do action on the resource with this id, or, for a create, on a new one. For
+// the resources that an identity owns, passwords and API keys, the id is their owner's, which is
+// all that the personas' policies look at. The policies of the personas, as Cedar would decide them.
 export function isAllowed(actor: Actor, action: string, resourceId?: string): boolean {
   switch (actor.persona) {
     case "admin":
@@ -38,15 +53,14 @@ export function isAllowed(actor: Actor, action: string, resourceId?: string): bo
     case "reader":
       return isRead(action);
     case "self":
-      return isRead(action) || (action.startsWith("identity:update:") && resourceId === actor.id);
+      return isRead(action) || (isOwnWrite(action) && resourceId === actor.id);
   }
 }
 
 // Whether actor may do action on some resource of its type: the permissions list without owner.
+// Each persona that may write some resource may write its own.
 function isAllowedOnSome(actor: Actor, action: string): boolean {
-  return (
-    isAllowed(actor, action) || (actor.persona === "self" && action.startsWith("identity:update:"))
-  );
+  return isAllowed(actor, action) || isAllowed(actor, action, actor.id);
 }
 
 // The permissions list of GET /identities/me/permissions: without owner, every action that's allowed
@@ -64,5 +78,22 @@ export function identityActions(
 ): Array<IdentityResponseAllowedActionsItem> {
   return Object.values(IdentityResponseAllowedActionsItem).filter((action) =>
     isAllowed(actor, action, id),
+  );
+}
+
+// The allowedActions of the password of the identity with this id, as actor reads it.
+export function passwordActions(
+  actor: Actor,
+  ownerId: string,
+): Array<PasswordResponseAllowedActionsItem> {
+  return Object.values(PasswordResponseAllowedActionsItem).filter((action) =>
+    isAllowed(actor, action, ownerId),
+  );
+}
+
+// The allowedActions of an API key of the identity with this id, as actor reads it.
+export function apiKeyActions(actor: Actor, ownerId: string): Array<KeyResponseAllowedActionsItem> {
+  return Object.values(KeyResponseAllowedActionsItem).filter((action) =>
+    isAllowed(actor, action, ownerId),
   );
 }

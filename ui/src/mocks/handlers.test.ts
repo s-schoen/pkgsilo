@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { listAPIKeys } from "@/api/gen/client/api-keys/api-keys.ts";
 import { listIdentities, patchIdentity } from "@/api/gen/client/identities/identities.ts";
+import { getPassword, setPassword } from "@/api/gen/client/passwords/passwords.ts";
 import { listPermissions } from "@/api/gen/client/permissions/permissions.ts";
 import {
   createSession,
@@ -8,19 +10,11 @@ import {
   getCurrentSession,
 } from "@/api/gen/client/sessions/sessions.ts";
 import { allActions } from "@/mocks/actions.ts";
+import { fixedPassword } from "@/mocks/credentials-data.ts";
 import { createHandlers } from "@/mocks/handlers.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
+import { errorOf } from "@/test/api-error.ts";
 import { server } from "@/test/server.ts";
-
-// The error that the generated client rejects with: the response's status and its problem.
-async function errorOf(promise: Promise<unknown>) {
-  try {
-    await promise;
-  } catch (error) {
-    return error as { status?: number; info?: Record<string, unknown> };
-  }
-  throw new Error("expected the request to fail");
-}
 
 async function signInAs(username: string) {
   await deleteCurrentSession();
@@ -85,15 +79,38 @@ describe("createHandlers", () => {
         (action) =>
           reads.includes(action) ||
           action === "identity:update:username" ||
-          action === "identity:update:displayName",
+          action === "identity:update:displayName" ||
+          action === "password:change" ||
+          action === "apikey:create:name" ||
+          action === "apikey:create:expiresAt" ||
+          action === "apikey:delete",
       ),
     );
+    expect(await permissions("me")).toEqual([
+      "apikey:create:name",
+      "apikey:create:expiresAt",
+      "password:read",
+      "password:change",
+      "password:read:setAt",
+    ]);
+    expect(await permissions(adminId)).toEqual(["password:read", "password:read:setAt"]);
     const identities = (await listIdentities({ offset: 0, limit: 100 })).data.data;
     expect(identities.find(({ id }) => id === selfId)?.allowedActions).toEqual([
       "identity:update:username",
       "identity:update:displayName",
     ]);
     expect(identities.find(({ id }) => id === adminId)?.allowedActions).toEqual([]);
+  });
+
+  it("serves the credentials, and signs out when the signed-in identity's password is set", async () => {
+    await signInAs("self");
+
+    expect((await listAPIKeys("me")).data.data.length).toBeGreaterThan(0);
+    expect((await getPassword("me")).data.data.allowedActions).toEqual(["password:change"]);
+    await setPassword("me", { newPassword: "new", currentPassword: fixedPassword });
+
+    expect((await errorOf(getCurrentSession())).status).toBe(401);
+    expect((await createSession({ username: "self", password: "new" })).status).toBe(201);
   });
 
   it("lists only the actor's own permissions", async () => {
