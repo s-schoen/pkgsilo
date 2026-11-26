@@ -13,6 +13,8 @@ import { IdentityProperties } from "@/features/identities/components/identity-pr
 import { IdentityTextField } from "@/features/identities/components/identity-text-field.tsx";
 import { useDeleteIdentities } from "@/features/identities/hooks/use-delete-identities.ts";
 import { useIdentityPermissions } from "@/features/identities/hooks/use-identity-permissions.ts";
+import { usePasswordPermissions } from "@/features/identities/hooks/use-password-permissions.ts";
+import { usePassword } from "@/features/identities/hooks/use-password.ts";
 import { useSaveIdentityField } from "@/features/identities/hooks/use-save-identity-field.ts";
 import { identityName } from "@/features/identities/utils/identity-name.ts";
 import { displayNameSchema } from "@/features/identities/utils/identity-schema.ts";
@@ -23,7 +25,8 @@ import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.t
 const route = getRouteApi("/_authenticated/identities/$id");
 
 // An identity's page, at /identities/<id>: its name as the title and its properties in the
-// sidebar, from identitiesCollection, which the route's loader has loaded. The user edits the
+// sidebar, from identitiesCollection, which the route's loader has loaded, with its password where
+// the actor may read it. The user edits the
 // display name and the username in place, where the actor may update them; each save patches that
 // one field. An identity that isn't there, since it doesn't exist or the actor can't read it, is a
 // page that doesn't exist. The header's ⋯ menu deletes the identity, where the actor may
@@ -41,12 +44,27 @@ export function IdentityPage() {
   // until the API has answered, and then leaves, or keeps it if the delete failed.
   const [deleting, setDeleting] = useState<IdentityResponse>();
   const identity = live ?? deleting;
-  const save = useSaveIdentityField(id);
-  const permissions = useIdentityPermissions();
 
   if (identity === undefined) {
     return <NotFound />;
   }
+  return <IdentityDetails identity={identity} onDeletingChange={setDeleting} />;
+}
+
+type IdentityDetailsProps = {
+  identity: IdentityResponse;
+  // Gets the identity while its delete runs, and undefined once it failed.
+  onDeletingChange: (identity: IdentityResponse | undefined) => void;
+};
+
+// The page of an identity that's there: its header, title and sidebar. Apart from IdentityPage,
+// since the permissions on what the identity owns, which the password needs, are there only for an
+// identity that is.
+function IdentityDetails({ identity, onDeletingChange }: IdentityDetailsProps) {
+  const save = useSaveIdentityField(identity.id);
+  const permissions = useIdentityPermissions();
+  const { canReadPassword } = usePasswordPermissions(identity.id);
+  const password = usePassword(identity.id, canReadPassword);
 
   const name = identityName(identity);
   const { canDelete, canEdit } = permissions.of(identity);
@@ -64,7 +82,7 @@ export function IdentityPage() {
               <IdentityActions
                 identity={identity}
                 canDelete={canDelete}
-                onDeletingChange={setDeleting}
+                onDeletingChange={onDeletingChange}
               />
             ),
             isVisible: canDelete,
@@ -93,6 +111,7 @@ export function IdentityPage() {
           <IdentityProperties
             identity={identity}
             canEditUsername={canEdit.username}
+            password={password}
             onSaveUsername={async (value) => save("username", value)}
           />
         }
