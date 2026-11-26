@@ -1,4 +1,6 @@
 import { HttpResponse, http } from "msw";
+// Only the package root exports RouterProvider.
+import { RouterProvider } from "react-aria-components";
 import { expect, fn, screen, waitFor } from "storybook/test";
 
 import preview from "#.storybook/preview";
@@ -34,20 +36,26 @@ function problem(status: number, title: string) {
   );
 }
 
+// The router that React Aria's links navigate through, as root-layout.tsx provides it.
+const navigate = fn();
+
 const meta = preview.meta({
   component: AccountMenu,
   args: { onSignedOut: fn() },
-  // At the bottom of the side menu's width, with the Toaster of the root route.
+  // At the bottom of the side menu's width, with the router and the Toaster of the root route.
   decorators: [
     (Story) => (
-      <div style={{ inlineSize: "15rem" }}>
-        <Story />
-        <Toaster />
-      </div>
+      <RouterProvider navigate={navigate}>
+        <div style={{ inlineSize: "15rem" }}>
+          <Story />
+          <Toaster />
+        </div>
+      </RouterProvider>
     ),
   ],
   // The queue is the app's, which outlives a story.
   beforeEach: ({ msw }) => {
+    navigate.mockClear();
     toastQueue.clear();
     msw.use(sessionHandler, getGetIdentityMockHandler({ data: ada }));
   },
@@ -74,6 +82,23 @@ export const SignedIn = meta.story({
   },
 });
 
+// "Your account", above the sign-out, leads to the signed-in identity's page.
+export const YourAccount = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: ada.displayName }));
+
+    const items = await screen.findAllByRole("menuitem");
+    await expect(items.map((item) => item.textContent)).toEqual([m.yourAccount(), m.signOut()]);
+    const yourAccount = screen.getByRole("menuitem", { name: m.yourAccount() });
+    await expect(yourAccount).toHaveAttribute("href", `/identities/${identityId}`);
+
+    await userEvent.click(yourAccount);
+    await waitFor(async () => {
+      await expect(navigate).toHaveBeenCalledWith(`/identities/${identityId}`, undefined);
+    });
+  },
+});
+
 // The keyboard opens the menu and signs out as well.
 export const Keyboard = meta.story({
   beforeEach: ({ msw }) => {
@@ -85,8 +110,10 @@ export const Keyboard = meta.story({
     await userEvent.keyboard("{Enter}");
 
     await waitFor(async () => {
-      await expect(screen.getByRole("menuitem", { name: m.signOut() })).toHaveFocus();
+      await expect(screen.getByRole("menuitem", { name: m.yourAccount() })).toHaveFocus();
     });
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(screen.getByRole("menuitem", { name: m.signOut() })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
 
     await waitFor(async () => {
@@ -105,8 +132,8 @@ export const UsernameOnly = meta.story({
   },
 });
 
-// Policies hide the identity from itself: the row says that someone is signed in, and the menu
-// still signs out.
+// Policies hide the identity from itself: the row says that someone is signed in, the menu has no
+// "Your account", whose page wouldn't show, and still signs out.
 export const IdentityHidden = meta.story({
   beforeEach: ({ msw }) => {
     msw.use(http.get("/api/v1/identities/:id", () => problem(404, "Identity not found")));
@@ -121,6 +148,7 @@ export const IdentityHidden = meta.story({
     await expect(screen.getByRole("menu")).not.toHaveTextContent(
       m.signedInAs({ username: ada.username ?? "" }),
     );
+    await expect(screen.queryByRole("menuitem", { name: m.yourAccount() })).not.toBeInTheDocument();
   },
 });
 
@@ -168,5 +196,8 @@ export const German = meta.story({
     await waitFor(async () => {
       await expect(signOut).toBeVisible();
     });
+    await expect(
+      screen.getByRole("menuitem", { name: m.yourAccount({}, { locale: "de" }) }),
+    ).toBeVisible();
   },
 });
