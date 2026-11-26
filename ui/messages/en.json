@@ -24,6 +24,7 @@
   "invalidCredentials": "The username or password is wrong.",
   "signInFailed": "Signing in failed. Try again in a moment.",
   "signOut": "Sign out",
+  "yourAccount": "Your account",
   "account": "Account",
   "signedIn": "Signed in",
   "signOutFailed": "Signing out failed. Try again in a moment.",
