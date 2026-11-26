@@ -23,6 +23,24 @@ async function render() {
 }
 
 describe("useIdentityPermissions", () => {
+  it("may list with identity:read", async () => {
+    server.use(...signedIn());
+    server.use(permissions(["identity:read"]));
+
+    const result = await render();
+
+    expect(result.current.canList).toBe(true);
+  });
+
+  it("may not list without identity:read", async () => {
+    server.use(...signedIn());
+    server.use(permissions(["identity:update:displayName"]));
+
+    const result = await render();
+
+    expect(result.current.canList).toBe(false);
+  });
+
   it("may create with the create of both fields", async () => {
     server.use(...signedIn());
     server.use(permissions(["identity:create:username", "identity:create:displayName"]));

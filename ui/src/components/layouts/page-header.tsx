@@ -15,7 +15,8 @@ import styles from "@/components/layouts/page-header.module.css";
 type Href = NonNullable<LinkProps["href"]>;
 
 // A step of the breadcrumbs: its name (a message, or a name of the API's data) and the page it
-// links to. The last one is the page that's shown, which links nowhere.
+// links to. The last one is the page that's shown, which links nowhere; another one without href
+// is plain text, as a section that the actor may not open.
 export type PageHeaderCrumb = {
   label: string;
   href?: Href;
@@ -77,15 +78,21 @@ export function PageHeader({ breadcrumbs, title, actions = [] }: PageHeaderProps
 }
 
 // A step of the breadcrumbs, with a chevron after it unless it's the last one. React Aria marks
-// the last one as the current page and keeps it from linking.
+// the last one as the current page and keeps it from linking. Another one without href is plain
+// text, since a Link without href would still be a link that the keyboard focuses.
 function Crumb({ crumb, isLast }: { crumb: PageHeaderCrumb; isLast: boolean }) {
+  let label: ReactNode;
+  if (crumb.href !== undefined) {
+    label = <CrumbLink href={crumb.href}>{crumb.label}</CrumbLink>;
+  } else if (isLast) {
+    label = <Link className={styles.crumbLink}>{crumb.label}</Link>;
+  } else {
+    label = <span className={styles.crumbText}>{crumb.label}</span>;
+  }
+
   return (
     <Breadcrumb className={styles.crumb}>
-      {crumb.href === undefined ? (
-        <Link className={styles.crumbLink}>{crumb.label}</Link>
-      ) : (
-        <CrumbLink href={crumb.href}>{crumb.label}</CrumbLink>
-      )}
+      {label}
       {!isLast && <IconChevronRight aria-hidden className={styles.separator} />}
     </Breadcrumb>
   );

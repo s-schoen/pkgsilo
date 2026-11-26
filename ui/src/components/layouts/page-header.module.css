@@ -64,6 +64,18 @@
   }
 }
 
+/* A crumb that the actor may not open: the quiet text of a crumb, without a link's hover. */
+.crumbText {
+  padding-inline: var(--space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
 .separator {
   flex-shrink: 0;
   inline-size: 1em;

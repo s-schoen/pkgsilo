@@ -20,14 +20,16 @@ export type IdentityPermissions = {
   canEdit: { username: boolean; displayName: boolean };
 };
 
-// What the signed-in identity may do with identities, as named booleans for the JSX: canCreate, and
-// of(identity) for one identity, from its allowedActions. It's the only place with the identity
+// What the signed-in identity may do with identities, as named booleans for the JSX: canList, to
+// open the identities list (the action that the navigation's Identities entry checks too),
+// canCreate, and of(identity) for one identity, from its allowedActions. It's the only place with the identity
 // action strings, and it folds in the UI's own rule: the signed-in identity can't delete itself,
 // and nothing is deleted until the session tells which one that is.
 export function useIdentityPermissions() {
   const { can } = usePermissions();
   const currentId = useGetCurrentSession().data?.data.data.identityId;
 
+  const canList = can("identity:read");
   const canCreate = identityCreateActions.every((action) => can(action));
   const of = useCallback(
     (identity: IdentityResponse): IdentityPermissions => ({
@@ -41,5 +43,5 @@ export function useIdentityPermissions() {
     [currentId],
   );
 
-  return { canCreate, of };
+  return { canList, canCreate, of };
 }
