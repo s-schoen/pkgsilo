@@ -8,6 +8,7 @@ import {
   getListIdentitiesMockHandler,
 } from "@/api/gen/client/identities/identities.msw.ts";
 import { IdentityResponseAllowedActionsItem } from "@/api/gen/client/model/identityResponseAllowedActionsItem.ts";
+import { createClients } from "@/app/clients.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
 import { PKGSILO_ID } from "@/features/identities/utils/identity-name.ts";
@@ -90,6 +91,14 @@ function getPassword(setAt: string | null) {
       : HttpResponse.json({
           data: { setAt, allowedActions: ["password:reset", "password:change", "password:delete"] },
         }),
+  );
+}
+
+// Answers with a problem of this status and type.
+function problem(status: number, type: string, title: string, extra?: object) {
+  return HttpResponse.json(
+    { type, title, status, ...extra },
+    { status, headers: { "Content-Type": "application/problem+json" } },
   );
 }
 
@@ -234,6 +243,26 @@ describe("/identities/$id", () => {
     expect(screen.queryByText(m.identityPassword())).not.toBeInTheDocument();
   });
 
+  it("doesn't wait for the retries of a password or API keys that fail to load", async () => {
+    const failed = () => problem(500, "about:blank", "Internal Server Error");
+    server.use(
+      ...signedIn(),
+      listIdentities(),
+      http.get("/api/v1/identities/:id/password", failed),
+      http.get("/api/v1/identities/:id/api-keys", failed),
+    );
+    // The app's own clients, which retry an error three times, over 7 seconds: longer than
+    // findBy waits.
+    const clients = createClients();
+    renderRoute(`/identities/${ada.id}`, clients);
+
+    await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
+    expect(screen.queryByText(m.identityPassword())).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: m.apiKeys() })).toBeInTheDocument();
+    // The page's own retries end with the test.
+    await clients.queryClient.cancelQueries();
+  });
+
   it("falls back to the username as the title", async () => {
     server.use(...signedIn(), listIdentities());
     renderRoute(`/identities/${grace.id}`);
@@ -262,6 +291,23 @@ describe("/identities/$id", () => {
   it("shows the page that doesn't exist for an unknown id", async () => {
     server.use(...signedIn(), listIdentities());
     renderRoute("/identities/00000000-0000-4000-8000-000000000042");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: m.notFound() }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the page that doesn't exist for an identity that the API no longer finds", async () => {
+    // grace is gone since the list loaded, which still holds her.
+    server.use(...signedIn(), listIdentities());
+    server.use(
+      http.get("/api/v1/identities/me/permissions", ({ request }) =>
+        new URL(request.url).searchParams.get("owner") === grace.id
+          ? problem(404, "https://pkgsilo/problems/identity-not-found", "Identity not found")
+          : undefined,
+      ),
+    );
+    renderRoute(`/identities/${grace.id}`);
 
     expect(
       await screen.findByRole("heading", { level: 1, name: m.notFound() }),
@@ -509,6 +555,46 @@ describe("/identities/$id", () => {
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/identities/${grace.id}`);
+  });
+
+  it("offers to change the password once a reset turns out to need the current one", async () => {
+    const policies = { canReset: true };
+    server.use(
+      ...signedIn(),
+      listIdentities(),
+      http.get("/api/v1/identities/:id/password", () =>
+        HttpResponse.json({
+          data: {
+            setAt: new Date(Date.now() - hour).toISOString(),
+            allowedActions: policies.canReset
+              ? ["password:reset", "password:change"]
+              : ["password:change"],
+          },
+        }),
+      ),
+      http.put("/api/v1/identities/:id/password", () =>
+        problem(422, "https://pkgsilo/problems/invalid-body", "Invalid body", {
+          errors: [{ pointer: "#/currentPassword", detail: "is required to change the password" }],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/identities/${grace.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "grace" });
+    const dialog = await setPasswordFromMenu(user, m.identityPasswordReset(), {
+      next: "new secret",
+    });
+    // Meanwhile, the policies have changed: the actor may only change grace's password.
+    policies.canReset = false;
+    await user.click(within(dialog).getByRole("button", { name: m.passwordReset() }));
+
+    expect(await screen.findByText(m.passwordResetForbidden())).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: m.cancel() }));
+    await user.click(screen.getByRole("button", { name: m.identityActions() }));
+    expect(
+      await screen.findByRole("menuitem", { name: m.identityPasswordChange() }),
+    ).toBeInTheDocument();
   });
 
   it("signs out with a notice once the signed-in identity has reset its own password", async () => {

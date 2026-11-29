@@ -62,7 +62,7 @@ function PasswordForm({ identityId, name, mode, isSelf, onSet, close }: Password
           ? { newPassword: value.newPassword, currentPassword: value.currentPassword }
           : { newPassword: value.newPassword },
       );
-      if (result === "current-password-rejected" && mode === "change") {
+      if (result === "current-password-rejected") {
         // The field's next valid change clears it.
         formApi.setErrorMap({
           onSubmit: { fields: { currentPassword: m.passwordWrongCurrent() } },

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod/v4";
 
+import { NotFound } from "@/components/errors/not-found.tsx";
 import { preloadAPIKeys } from "@/features/identities/api/api-keys-collection.ts";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
 import { preloadPassword } from "@/features/identities/api/password-query.ts";
@@ -12,6 +13,8 @@ const searchSchema = z.object({
   tab: z.enum(identityTabs).optional().catch(undefined),
 });
 
+// An identity that the API doesn't find is a page that doesn't exist (preloadPassword), which its
+// own notFoundComponent renders in the app's frame.
 export const Route = createFileRoute("/_authenticated/identities/$id")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
@@ -22,4 +25,5 @@ export const Route = createFileRoute("/_authenticated/identities/$id")({
     ]);
   },
   component: IdentityPage,
+  notFoundComponent: NotFound,
 });

@@ -38,6 +38,13 @@ const wrongCurrentPassword = {
   errors: [{ pointer: "#/currentPassword", detail: "does not match the current password" }],
 };
 
+// The API's answer to a reset by an actor that may only change the password.
+const currentPasswordRequired = {
+  status: 422,
+  type: "https://pkgsilo/problems/invalid-body",
+  errors: [{ pointer: "#/currentPassword", detail: "is required to change the password" }],
+};
+
 // The dialog, open at first, and a button that opens it again, as the identity page's menu does.
 function OpenDialog(props: Omit<ComponentProps<typeof PasswordDialog>, "isOpen">) {
   const [isOpen, setOpen] = useState(true);
@@ -210,6 +217,27 @@ export const WrongCurrentPassword = meta.story({
       await expect(current).toHaveAccessibleDescription(m.passwordWrongCurrent());
     });
     await expect(current).toHaveValue("wrong");
+    await expect(screen.getByLabelText(m.passwordNew())).toHaveValue("new secret");
+    await expect(args.onSet).not.toHaveBeenCalled();
+  },
+});
+
+// A reset that the API answers as a change without the current password, since the actor may only
+// change it, shows a toast; the dialog stays, with the input.
+export const ResetNeedsCurrentPassword = meta.story({
+  args: { mode: "reset", isSelf: false },
+  beforeEach: ({ msw }) => {
+    msw.use(setPassword(currentPasswordRequired));
+  },
+  play: async ({ args, userEvent }) => {
+    await shownDialog(m.passwordResetTitle());
+    await fill(userEvent, { next: "new secret" });
+    await userEvent.click(screen.getByRole("button", { name: m.passwordReset() }));
+
+    await expect(
+      await screen.findByRole("alertdialog", { name: m.passwordResetForbidden() }),
+    ).toBeVisible();
+    await expect(screen.getByRole("dialog", { name: m.passwordResetTitle() })).toBeVisible();
     await expect(screen.getByLabelText(m.passwordNew())).toHaveValue("new secret");
     await expect(args.onSet).not.toHaveBeenCalled();
   },
