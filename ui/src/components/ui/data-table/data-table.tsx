@@ -121,6 +121,9 @@ export type DataTableProps<TData extends RowData> = {
   // Whether the toolbar offers the Display popover; a short list in a page's tab, whose order and
   // properties are fixed, leaves it out.
   hasDisplayOptions?: boolean;
+  // The list's own actions at the end of the toolbar, as a button that creates an item where the
+  // page has no header for it, such as a list in a page's tab.
+  toolbarActions?: ReactNode;
 };
 
 // A page's list, as Plane's: a toolbar with the search, a chip for each filter, and the Filters and
@@ -149,6 +152,7 @@ export function DataTable<TData extends RowData>({
   onDelete,
   canDelete,
   hasDisplayOptions = true,
+  toolbarActions,
   groupingOptions = noGroupingOptions,
   grouping: groupingProp,
   onGroupingChange,
@@ -439,6 +443,7 @@ export function DataTable<TData extends RowData>({
         grouping={groupingOption?.id}
         onGroupingChange={changeGrouping}
         hasDisplayOptions={hasDisplayOptions}
+        actions={toolbarActions}
         selectionBar={
           selectedRows.length > 0 && (
             <SelectionBar<TData>
