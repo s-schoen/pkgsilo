@@ -8,7 +8,7 @@ import { ColorSchemeMenu } from "@/features/appearance/components/color-scheme-m
 import { useInvalidateOnForbidden } from "@/features/permissions/hooks/use-invalidate-on-forbidden.ts";
 import { AccountMenu } from "@/features/session/components/account-menu.tsx";
 import { useSessionExpiry } from "@/features/session/hooks/use-session-expiry.ts";
-import { clearSessionData } from "@/features/session/utils/clear-session-data.ts";
+import { clearSessionData } from "@/lib/clear-session-data.ts";
 
 // The component of the authenticated route: the app's frame around every page that needs a
 // session, with the navigation, the color scheme's menu and the account. It checks the session
