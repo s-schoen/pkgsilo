@@ -11,12 +11,15 @@ import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ActionMenu } from "@/components/ui/menu";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { showToast } from "@/components/ui/toast";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
 import { passwordQueryOptions } from "@/features/identities/api/password-query.ts";
+import { APIKeysTab } from "@/features/identities/components/api-keys-tab.tsx";
 import { IdentityProperties } from "@/features/identities/components/identity-properties.tsx";
 import { IdentityTextField } from "@/features/identities/components/identity-text-field.tsx";
 import { PasswordDialog } from "@/features/identities/components/password-dialog.tsx";
+import { useAPIKeyPermissions } from "@/features/identities/hooks/use-api-key-permissions.ts";
 import { useDeleteIdentities } from "@/features/identities/hooks/use-delete-identities.ts";
 import { useIdentityPermissions } from "@/features/identities/hooks/use-identity-permissions.ts";
 import { usePasswordPermissions } from "@/features/identities/hooks/use-password-permissions.ts";
@@ -24,11 +27,14 @@ import { usePassword } from "@/features/identities/hooks/use-password.ts";
 import { useSaveIdentityField } from "@/features/identities/hooks/use-save-identity-field.ts";
 import { identityName } from "@/features/identities/utils/identity-name.ts";
 import { displayNameSchema } from "@/features/identities/utils/identity-schema.ts";
+import { identityTabs } from "@/features/identities/utils/identity-tabs.ts";
 import { clearSessionData } from "@/lib/clear-session-data.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.ts";
+import type { IdentityTab } from "@/features/identities/utils/identity-tabs.ts";
 import type { PasswordMode } from "@/features/identities/utils/password-schema.ts";
+import type { Key } from "react";
 
 const route = getRouteApi("/_authenticated/identities/$id");
 
@@ -37,7 +43,9 @@ const route = getRouteApi("/_authenticated/identities/$id");
 // the actor may read it. The user edits the
 // display name and the username in place, where the actor may update them; each save patches that
 // one field. An identity that isn't there, since it doesn't exist or the actor can't read it, is a
-// page that doesn't exist. The header's ⋯ menu deletes the identity, where the actor may
+// page that doesn't exist. Below the title, the identity's tabs: its API keys, where the actor may
+// read or create them (useAPIKeyPermissions); the selected tab is the URL's ?tab=, and without a
+// visible tab there's no tab bar. The header's ⋯ menu deletes the identity, where the actor may
 // (useIdentityPermissions), and resets or changes its password, where the actor may
 // (usePasswordPermissions); without a visible item, there's no menu. The breadcrumb "Identities"
 // links to the list only where the actor may open it.
@@ -134,8 +142,40 @@ function IdentityDetails({ identity, onDeletingChange }: IdentityDetailsProps) {
             onSaveUsername={async (value) => save("username", value)}
           />
         }
-      />
+      >
+        <IdentityTabs identityId={identity.id} />
+      </DetailLayout>
     </>
+  );
+}
+
+// The tabs of an identity's page, which the URL's ?tab= selects; a missing or hidden one selects
+// the first visible tab. Without a visible tab, it renders nothing.
+function IdentityTabs({ identityId }: { identityId: string }) {
+  const { tab } = route.useSearch();
+  const navigate = route.useNavigate();
+  const apiKeyPermissions = useAPIKeyPermissions(identityId);
+  const visibleTabs: Array<IdentityTab> = apiKeyPermissions.canView ? ["api-keys"] : [];
+  const selected = tab !== undefined && visibleTabs.includes(tab) ? tab : visibleTabs.at(0);
+
+  if (selected === undefined) {
+    return undefined;
+  }
+  const select = (key: Key) => {
+    const next = identityTabs.find((id) => id === key);
+    void navigate({ search: (previous) => ({ ...previous, tab: next }), replace: true });
+  };
+  return (
+    <Tabs selectedKey={selected} onSelectionChange={select}>
+      <TabList aria-label={m.identityTabs()}>
+        <Tab id="api-keys" icon={IconKey}>
+          {m.apiKeys()}
+        </Tab>
+      </TabList>
+      <TabPanel id="api-keys">
+        <APIKeysTab identityId={identityId} />
+      </TabPanel>
+    </Tabs>
   );
 }
 

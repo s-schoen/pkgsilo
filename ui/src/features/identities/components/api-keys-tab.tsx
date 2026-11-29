@@ -1,0 +1,79 @@
+import IconKey from "@tabler/icons-react/icons/IconKey";
+import { useLiveQuery } from "@tanstack/react-db";
+import { useMemo } from "react";
+
+import { Button } from "@/components/ui/button";
+import { DataTable, DataTableEmptyState } from "@/components/ui/data-table";
+import { apiKeysCollection } from "@/features/identities/api/api-keys-collection.ts";
+import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
+import { apiKeyColumns, apiKeySorting } from "@/features/identities/components/api-key-columns.tsx";
+import { useAPIKeyPermissions } from "@/features/identities/hooks/use-api-key-permissions.ts";
+import { useDeleteAPIKeys } from "@/features/identities/hooks/use-delete-api-keys.ts";
+import { m } from "@/paraglide/messages.js";
+
+import type { ReactNode } from "react";
+
+import styles from "@/features/identities/components/api-keys-tab.module.css";
+
+type APIKeysTabProps = {
+  // The identity whose API keys the tab shows.
+  identityId: string;
+};
+
+// The API keys tab of an identity's page: the identity's keys, newest first, which the route's
+// loader has loaded into apiKeysCollection where the actor may read them, with the search but
+// without filters, grouping or display options. The user deletes keys, one or the selected ones,
+// as far as each key allows (useAPIKeyPermissions). An actor that may only create keys sees no
+// list, only the empty state, whose button creates one.
+export function APIKeysTab({ identityId }: APIKeysTabProps) {
+  const { canRead, canCreate } = useAPIKeyPermissions(identityId);
+  const emptyState = (
+    <DataTableEmptyState icon={IconKey} message={m.apiKeysEmpty()}>
+      {canCreate && <Button variant="secondary">{m.apiKeyCreate()}</Button>}
+    </DataTableEmptyState>
+  );
+
+  return canRead ? <APIKeyList identityId={identityId} emptyState={emptyState} /> : emptyState;
+}
+
+type APIKeyListProps = {
+  identityId: string;
+  // What the list shows without keys.
+  emptyState: ReactNode;
+};
+
+// The list of the identity's keys, for an actor that may read them.
+function APIKeyList({ identityId, emptyState }: APIKeyListProps) {
+  const { data: keys, isLoading } = useLiveQuery((q) =>
+    q.from({ key: apiKeysCollection(identityId) }),
+  );
+  // The identities that the creators' chips name.
+  const { data: identities } = useLiveQuery((q) => q.from({ identity: identitiesCollection }));
+  const { of } = useAPIKeyPermissions(identityId);
+  const deleteKeys = useDeleteAPIKeys(identityId);
+
+  const byId = useMemo(
+    () => new Map(identities.map((identity) => [identity.id, identity])),
+    [identities],
+  );
+  const columns = useMemo(() => apiKeyColumns(byId), [byId]);
+
+  return (
+    <div className={styles.list}>
+      <DataTable
+        label={m.apiKeys()}
+        columns={columns}
+        rows={keys}
+        isLoading={isLoading}
+        getRowId={(key) => key.id}
+        initialSorting={apiKeySorting}
+        hasDisplayOptions={false}
+        onDelete={async (selected) => {
+          await deleteKeys(selected);
+        }}
+        canDelete={(key) => of(key).canDelete}
+        emptyState={emptyState}
+      />
+    </div>
+  );
+}

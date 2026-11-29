@@ -159,5 +159,51 @@
         "countPlural=other": "You may not delete these identities."
       }
     }
-  ]
+  ],
+  "identityTabs": "Identity sections",
+  "apiKeys": "API keys",
+  "apiKeyName": "Name",
+  "apiKeySuffix": "Key",
+  "apiKeyExpires": "Expires",
+  "apiKeyExpiresNever": "Never",
+  "apiKeyExpired": "Expired",
+  "apiKeyLastUsed": "Last used",
+  "apiKeyNeverUsed": "Never used",
+  "apiKeyCreatedBy": "Created by",
+  "apiKeyCreatedAt": "Created",
+  "apiKeysEmpty": "No API keys yet.",
+  "apiKeyCreate": "Create API key",
+  "apiKeyDeleted": "Deleted {name}.",
+  "apiKeysDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleted {count} API key.",
+        "countPlural=other": "Deleted {count} API keys."
+      }
+    }
+  ],
+  "apiKeysDeletedPartly": "Deleted {deleted} of {count} API keys. The others couldn't be deleted.",
+  "apiKeysDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleting the API key failed. Try again in a moment.",
+        "countPlural=other": "Deleting the API keys failed. Try again in a moment."
+      }
+    }
+  ],
+  "apiKeysDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not delete this API key.",
+        "countPlural=other": "You may not delete these API keys."
+      }
+    }
+  ],
+  "apiKeySuffixValue": "…{suffix}"
 }

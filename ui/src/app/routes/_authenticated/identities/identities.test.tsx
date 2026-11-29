@@ -158,7 +158,20 @@ describe("/identities", () => {
   // The first render of the identity's page in a worker takes some seconds while task ui:test runs
   // the stories alongside, close to the default timeout of 5 seconds.
   it("links a row's title to its identity's page", { timeout: 15_000 }, async () => {
-    server.use(...signedIn(), listIdentities());
+    server.use(
+      ...signedIn(),
+      listIdentities(),
+      // What the identity's page loads with it: no password and no API keys.
+      http.get("/api/v1/identities/:id/password", () =>
+        HttpResponse.json(
+          { type: "about:blank", title: "Not Found", status: 404 },
+          { status: 404, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+      http.get("/api/v1/identities/:id/api-keys", () =>
+        HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
+      ),
+    );
     const user = userEvent.setup();
     const { router } = renderRoute("/identities");
 

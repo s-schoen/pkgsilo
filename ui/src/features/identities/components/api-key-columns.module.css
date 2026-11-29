@@ -1,0 +1,5 @@
+/* The key's last characters, in the monospace font, which the badge inherits. */
+.suffix {
+  display: contents;
+  font-family: var(--font-mono);
+}
