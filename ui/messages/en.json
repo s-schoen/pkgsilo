@@ -107,6 +107,7 @@
   "passwordResetDone": "Reset the password of {name}.",
   "passwordChangeDone": "Changed the password of {name}.",
   "passwordSetForbidden": "You may not set this password.",
+  "passwordResetForbidden": "You may not reset this password, only change it with the current one.",
   "passwordSetFailed": "Saving the password failed. Try again in a moment.",
   "signInPasswordChanged": "Your password was changed. Please sign in again.",
   "identityYou": "You",

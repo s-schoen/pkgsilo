@@ -107,6 +107,7 @@
   "passwordResetDone": "Passwort von {name} zurückgesetzt.",
   "passwordChangeDone": "Passwort von {name} geändert.",
   "passwordSetForbidden": "Du darfst dieses Passwort nicht setzen.",
+  "passwordResetForbidden": "Du darfst dieses Passwort nicht zurücksetzen, nur mit dem aktuellen ändern.",
   "passwordSetFailed": "Das Speichern des Passworts ist fehlgeschlagen. Versuche es gleich noch einmal.",
   "signInPasswordChanged": "Dein Passwort wurde geändert. Bitte melde dich erneut an.",
   "identityYou": "Du",

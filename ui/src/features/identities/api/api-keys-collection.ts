@@ -43,6 +43,9 @@ function createAPIKeysCollection(identityId: string) {
         return keys;
       },
       getKey: (key) => key.id,
+      // The identity page's loader waits for the first load, which the retries would hold up for
+      // seconds; a refetch, as on the window's focus, loads the keys again.
+      retry: false,
       onDelete: async ({ transaction, collection }) => {
         const keys = transaction.mutations.map(({ key }) => String(key));
         await Promise.all(
