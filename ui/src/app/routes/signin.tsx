@@ -4,9 +4,14 @@ import { z } from "zod/v4";
 import { getGetCurrentSessionQueryOptions } from "@/api/gen/client/sessions/sessions.ts";
 import { SignInPage } from "@/features/session/components/sign-in-page.tsx";
 import { safeRedirectTarget } from "@/features/session/utils/redirect-target.ts";
+import { signInNotices } from "@/features/session/utils/sign-in-notice.ts";
 
-// The page to go to after the sign-in, which safeRedirectTarget checks; a malformed one is dropped.
-const searchSchema = z.object({ redirect: z.string().optional().catch(undefined) });
+// The page to go to after the sign-in, which safeRedirectTarget checks, and why the user has to sign
+// in (signInNotices); a malformed one is dropped.
+const searchSchema = z.object({
+  redirect: z.string().optional().catch(undefined),
+  notice: z.enum(signInNotices).optional().catch(undefined),
+});
 
 // The sign-in page. A user who is signed in already goes on to the redirect at once. It always asks
 // the API, not the cache: after a sign-out or an expiry, the cached session is the one that ended. It
