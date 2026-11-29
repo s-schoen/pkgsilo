@@ -36,3 +36,12 @@ export const LongText = meta.story({
     await expect(canvas.getByRole("alert")).toHaveTextContent(args.children);
   },
 });
+
+// A notice about what happened, which a screen reader announces politely.
+export const Info = meta.story({
+  args: { variant: "info", children: "Your password was changed. Please sign in again." },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent(args.children);
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+  },
+});

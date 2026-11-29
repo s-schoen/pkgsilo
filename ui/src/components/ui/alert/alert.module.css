@@ -1,5 +1,5 @@
-/* Plane's inline danger banner: the danger status's subtle fill and frame, with its text and an
-   icon at the start of the first line. */
+/* Plane's inline banner: a status's subtle fill and frame, with its text and an icon at the start
+   of the first line, in the danger color for a failure or the accent for a notice. */
 .alert {
   display: flex;
   gap: var(--space-2);
@@ -8,10 +8,22 @@
   padding-inline: var(--space-3);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
-  color: var(--color-text-danger);
-  background: var(--color-danger-subtle);
-  border: var(--border-width) solid var(--color-border-danger-subtle);
+  color: var(--alert-color);
+  background: var(--alert-bg);
+  border: var(--border-width) solid var(--alert-border);
   border-radius: var(--radius-lg);
+}
+
+.danger {
+  --alert-color: var(--color-text-danger);
+  --alert-bg: var(--color-danger-subtle);
+  --alert-border: var(--color-border-danger-subtle);
+}
+
+.info {
+  --alert-color: var(--color-text-accent);
+  --alert-bg: var(--color-accent-subtle);
+  --alert-border: var(--color-border-accent-subtle);
 }
 
 .icon {
