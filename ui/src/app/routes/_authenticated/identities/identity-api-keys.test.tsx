@@ -10,6 +10,7 @@ import { renderRoute } from "@/test/render.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
+import type { CreateKeyRequest } from "@/api/gen/client/model/createKeyRequest.ts";
 import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.ts";
 import type { KeyResponse } from "@/api/gen/client/model/keyResponse.ts";
 import type { Action } from "@/features/permissions/types/action.ts";
@@ -108,6 +109,30 @@ function deleteKeys(deleted: Array<string>, failing: Partial<Record<string, numb
   });
 }
 
+// Creates a key: answers with the full key, and adds it to the keys that the list handler answers,
+// newest first; records the requests' bodies.
+function createKeys(keys: Array<KeyResponse>, requests: Array<CreateKeyRequest>) {
+  return http.post("/api/v1/identities/:id/api-keys", async ({ request }) => {
+    const body = (await request.json()) as CreateKeyRequest;
+    requests.push(body);
+    const created: KeyResponse = {
+      id: "00000000-0000-4000-8000-0000000000b1",
+      identityId: grace.id,
+      name: body.name,
+      keySuffix: newKey.slice(-4),
+      expiresAt: body.expiresAt ?? null,
+      lastUsedAt: null,
+      createdBy: ada.id,
+      createdAt: new Date().toISOString(),
+      allowedActions: ["apikey:delete"],
+    };
+    keys.unshift(created);
+    return HttpResponse.json({ data: { ...created, key: newKey } }, { status: 201 });
+  });
+}
+
+const newKey = "psk_3f9a0c1e7b2d4a68c5e1f0a9b8d7c6e5";
+
 // Signs in as ada, who may do what actions allow on grace's keys (all by default), with grace's
 // keys.
 function setUp(keys: Array<KeyResponse>, actions?: ReadonlyArray<Action>) {
@@ -144,32 +169,38 @@ describe("/identities/$id's API keys", () => {
     toastQueue.clear();
   });
 
-  it("lists the identity's keys, newest first, with their properties", async () => {
-    setUp([legacy, ci, laptop]);
-    renderRoute(`/identities/${grace.id}`);
+  // The first render of the identity's page in a worker, which this file's first test makes, takes some seconds while task ui:test runs
+  // the stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second for a
+  // findBy query.
+  it(
+    "lists the identity's keys, newest first, with their properties",
+    { timeout: 15_000 },
+    async () => {
+      setUp([legacy, ci, laptop]);
+      renderRoute(`/identities/${grace.id}`);
 
-    expect(await screen.findByRole("tab", { name: m.apiKeys() })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    const rows = await findKeys();
-    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["ci", "laptop", "legacy"]);
-    // No Display popover in the tab.
-    expect(screen.queryByRole("button", { name: m.dataTableDisplay() })).not.toBeInTheDocument();
+      expect(
+        await screen.findByRole("tab", { name: m.apiKeys() }, { timeout: 10_000 }),
+      ).toHaveAttribute("aria-selected", "true");
+      const rows = await findKeys();
+      expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["ci", "laptop", "legacy"]);
+      // No Display popover in the tab.
+      expect(screen.queryByRole("button", { name: m.dataTableDisplay() })).not.toBeInTheDocument();
 
-    const ciRow = within(rowOf("ci"));
-    expect(ciRow.getByText(m.apiKeySuffixValue({ suffix: "ab12" }))).toBeInTheDocument();
-    expect(ciRow.getByText("in 4 weeks")).toBeInTheDocument();
-    expect(ciRow.getByText("yesterday")).toBeInTheDocument();
-    expect(ciRow.getByText(testIdentity.displayName)).toBeInTheDocument();
-    expect(ciRow.getByText("2 days ago")).toBeInTheDocument();
+      const ciRow = within(rowOf("ci"));
+      expect(ciRow.getByText(m.apiKeySuffixValue({ suffix: "ab12" }))).toBeInTheDocument();
+      expect(ciRow.getByText("in 4 weeks")).toBeInTheDocument();
+      expect(ciRow.getByText("yesterday")).toBeInTheDocument();
+      expect(ciRow.getByText(testIdentity.displayName)).toBeInTheDocument();
+      expect(ciRow.getByText("2 days ago")).toBeInTheDocument();
 
-    const laptopRow = within(rowOf("laptop"));
-    expect(laptopRow.getByText(m.apiKeyExpiresNever())).toBeInTheDocument();
-    expect(laptopRow.getByText(m.apiKeyNeverUsed())).toBeInTheDocument();
+      const laptopRow = within(rowOf("laptop"));
+      expect(laptopRow.getByText(m.apiKeyExpiresNever())).toBeInTheDocument();
+      expect(laptopRow.getByText(m.apiKeyNeverUsed())).toBeInTheDocument();
 
-    expect(within(rowOf("legacy")).getByText(m.apiKeyExpired())).toBeInTheDocument();
-  });
+      expect(within(rowOf("legacy")).getByText(m.apiKeyExpired())).toBeInTheDocument();
+    },
+  );
 
   it("shows the empty state, with Create API key where the actor may create one", async () => {
     setUp([]);
@@ -277,5 +308,64 @@ describe("/identities/$id's API keys", () => {
     await findKeys();
     await user.click(within(rowOf("ci")).getByRole("checkbox"));
     expect(screen.queryByRole("button", { name: m.dataTableDelete() })).not.toBeInTheDocument();
+  });
+
+  it("creates a key, shows it once, and lists it after Done", async () => {
+    const keys = [ci];
+    const requests: Array<CreateKeyRequest> = [];
+    server.use(...signedIn(), ...listIdentities(), listKeys(keys), createKeys(keys, requests));
+    const user = userEvent.setup();
+    renderRoute(`/identities/${grace.id}`);
+
+    await findKeys();
+    await user.click(screen.getByRole("button", { name: m.apiKeyCreate() }));
+    const form = await screen.findByRole("dialog", { name: m.apiKeyCreate() });
+    await user.type(within(form).getByLabelText(m.apiKeyName()), "deploy");
+    await user.click(within(form).getByRole("button", { name: m.apiKeyCreateSubmit() }));
+
+    const reveal = await screen.findByRole("dialog", { name: m.apiKeyCreatedTitle() });
+    expect(within(reveal).getByRole("textbox", { name: m.apiKey() })).toHaveValue(newKey);
+    expect(within(reveal).getByText(m.apiKeyCopyNow())).toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.name).toBe("deploy");
+    // 90 days, the expiry that the dialog starts with.
+    expect(Date.parse(requests[0]?.expiresAt ?? "")).toBeGreaterThan(Date.now() + 89 * day);
+
+    await user.click(within(reveal).getByRole("button", { name: m.done() }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await waitFor(async () => {
+      const rows = await findKeys();
+      expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["deploy", "ci"]);
+    });
+  });
+
+  it("creates a key that never expires where the actor may not set the expiry", async () => {
+    const keys: Array<KeyResponse> = [];
+    const requests: Array<CreateKeyRequest> = [];
+    server.use(...signedIn(), ...listIdentities(), listKeys(keys), createKeys(keys, requests));
+    server.use(permissions(["identity:read", "apikey:read", "apikey:create:name"]));
+    const user = userEvent.setup();
+    renderRoute(`/identities/${grace.id}`);
+
+    await user.click(await screen.findByRole("button", { name: m.apiKeyCreate() }));
+    const form = await screen.findByRole("dialog", { name: m.apiKeyCreate() });
+    expect(within(form).queryByText(m.apiKeyExpiration())).not.toBeInTheDocument();
+    await user.type(within(form).getByLabelText(m.apiKeyName()), "deploy");
+    await user.click(within(form).getByRole("button", { name: m.apiKeyCreateSubmit() }));
+
+    const reveal = await screen.findByRole("dialog", { name: m.apiKeyCreatedTitle() });
+    expect(requests).toEqual([{ name: "deploy" }]);
+    await user.click(within(reveal).getByRole("button", { name: m.done() }));
+    expect(await screen.findByRole("row", { name: "deploy" })).toBeInTheDocument();
+  });
+
+  it("doesn't offer to create a key to a reader", async () => {
+    setUp([ci], ["identity:read", "apikey:read"]);
+    renderRoute(`/identities/${grace.id}`);
+
+    await findKeys();
+    expect(screen.queryByRole("button", { name: m.apiKeyCreate() })).not.toBeInTheDocument();
   });
 });

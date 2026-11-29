@@ -208,5 +208,22 @@
       }
     }
   ],
-  "apiKeySuffixValue": "…{suffix}"
+  "apiKeySuffixValue": "…{suffix}",
+  "apiKey": "API key",
+  "apiKeyCreateSubmit": "Create",
+  "apiKeyExpiration": "Expiration",
+  "apiKeyExpiryDays": "{days} days",
+  "apiKeyExpiryNever": "Never",
+  "apiKeyExpiryCustom": "Custom date…",
+  "apiKeyExpiresOn": "Expires on",
+  "apiKeyNameRequired": "Enter a name.",
+  "apiKeyNameInvalid": "Use at most 128 characters, without line breaks.",
+  "apiKeyExpiresOnRequired": "Pick a day.",
+  "apiKeyExpiresOnPast": "Pick a day after today.",
+  "apiKeyCreateForbidden": "You may not create this API key.",
+  "apiKeyCreateFailed": "Creating the API key failed. Try again in a moment.",
+  "apiKeyCreatedTitle": "API key created",
+  "apiKeyCopyNow": "Copy this key now. You won't be able to see it again.",
+  "apiKeyCopy": "Copy API key",
+  "done": "Done"
 }
