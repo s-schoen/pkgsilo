@@ -15,7 +15,7 @@ How to build a component of the UI library, style it with a CSS module and the t
   Its parts live in its folder, and `index.ts` exports `DataTable` and its types, and the URL's part: `dataTableSearchSchema` and `useDataTableSearch` (`ui/docs/agents/routing.md`).
 - A component styles itself and takes no `className` or `style`: its parent lays it out in its own CSS module, with `gap` or a grid.
 - `button/` is the reference component.
-- A field (`text-field/`, `select/`, `combo-box/`, `checkbox/`, `switch/`) takes `label`, `description` and `errorMessage` as messages, shows the error while `isInvalid` is set, and renders the parts of `field/` (`Label`, `Description`, `FieldError`) inside the React Aria field that it wraps.
+- A field (`text-field/`, `password-field/`, `select/`, `combo-box/`, `checkbox/`, `switch/`) takes `label`, `description` and `errorMessage` as messages, shows the error while `isInvalid` is set, and renders the parts of `field/` (`Label`, `Description`, `FieldError`) inside the React Aria field that it wraps.
   Its `validationBehavior` is always `"aria"`: a form's schema validates it, never the browser.
   A form binds it through `@/components/form` (`ui/docs/agents/forms.md`).
 - A component that only React Aria's behavior needs, such as `MenuTrigger`, `TooltipTrigger`, `PreviewTrigger` or `DialogTrigger`, is re-exported as it is from the folder of the component it pairs with.
@@ -28,6 +28,7 @@ How to build a component of the UI library, style it with a CSS module and the t
 | Navigation                                        | `link`, `tabs` (a `Tab` with `href`)                          |
 | The links between the app's pages                 | `nav-list` (`NavList`, `NavItem`)                             |
 | Text input                                        | `text-field` (`TextField`, `TextArea`)                        |
+| A password, with a toggle that shows it           | `password-field`                                              |
 | A search, in a form or a toolbar                  | `search-field` (`variant="bare"` in a toolbar)                |
 | One of a few options                              | `select`                                                      |
 | One of many options, by typing                    | `combo-box`                                                   |

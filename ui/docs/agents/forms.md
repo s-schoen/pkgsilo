@@ -24,7 +24,7 @@ const form = useAppForm({
 ```
 
 - `form.Form` renders React Aria's `<Form>`, which submits through `form.handleSubmit()` (Enter in a field too) and stacks the fields; its `validationBehavior` is `"aria"`, so the browser's own validation never blocks a submission.
-- The field components bind the fields of the UI library (`ui/docs/agents/components.md`): `TextField`, `TextArea` (strings), `Checkbox`, `Switch` (booleans), `Select` and `ComboBox`, whose field holds the id of the picked option, or `null` while there's none.
+- The field components bind the fields of the UI library (`ui/docs/agents/components.md`): `TextField`, `TextArea`, `PasswordField` (strings), `Checkbox`, `Switch` (booleans), `Select` and `ComboBox`, whose field holds the id of the picked option, or `null` while there's none.
   `Select` and `ComboBox` take `items` and render each as a `ListBoxItem` (`@/components/ui/list-box`), as the UI library's do.
 - `InlineTextField` edits a string in place, as a details page's title or a sidebar's value: the form holds the value while the user edits it, and is never submitted, since the field saves itself through its `onSave`.
   `onSave` rejects with `InlineEditError` (`@/components/ui/inline-edit`) to show a message on the field, such as a taken username; any other rejection reverts the value, so show its toast before rejecting.
