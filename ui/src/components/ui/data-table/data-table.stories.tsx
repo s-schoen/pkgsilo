@@ -409,6 +409,14 @@ export const WithoutDisplayOptions = meta.story({
   },
 });
 
+// The list's own action at the toolbar's end, as a list in a page's tab has.
+export const WithToolbarActions = meta.story({
+  args: { hasDisplayOptions: false, toolbarActions: <Button>{text.create}</Button> },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("button", { name: text.create })).toBeVisible();
+  },
+});
+
 // The keyboard: the rows are one tab stop after the toolbar, the arrow keys move between the rows
 // and into a row's link, and Enter follows the row's link.
 export const Keyboard = meta.story({
