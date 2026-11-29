@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { clearSessionData } from "@/features/session/utils/clear-session-data.ts";
+import { clearSessionData } from "@/lib/clear-session-data.ts";
 import { createTestClients } from "@/test/clients.ts";
 
 describe("clearSessionData", () => {

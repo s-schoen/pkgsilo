@@ -1,6 +1,6 @@
 import { getCreateSessionMutationKey } from "@/api/gen/client/sessions/sessions.ts";
-import { clearSessionData } from "@/features/session/utils/clear-session-data.ts";
 import { signInPath } from "@/features/session/utils/redirect-target.ts";
+import { clearSessionData } from "@/lib/clear-session-data.ts";
 
 import type { DbClient } from "@tanstack/react-db";
 import type { QueryClient } from "@tanstack/react-query";
