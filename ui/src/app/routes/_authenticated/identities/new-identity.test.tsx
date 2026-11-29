@@ -91,7 +91,10 @@ describe("/identities/new", () => {
     expect(screen.getByRole("navigation", { name: m.mainNavigation() })).toBeInTheDocument();
   });
 
-  it("creates the identity and replaces the page with its own", async () => {
+  // The first render of the identity's page in a worker takes some seconds while task ui:test runs
+  // the stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second for a
+  // findBy query.
+  it("creates the identity and replaces the page with its own", { timeout: 15_000 }, async () => {
     const bodies: Array<CreateIdentityRequest> = [];
     server.use(...signedIn(), listIdentities(), createIdentity(bodies));
     const user = userEvent.setup();
@@ -104,7 +107,7 @@ describe("/identities/new", () => {
 
     expect(create).toHaveAttribute("data-pending");
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Alan Turing" }),
+      await screen.findByRole("heading", { level: 1, name: "Alan Turing" }, { timeout: 10_000 }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/identities/${created}`);
     expect(screen.getByText(m.identityCreated({ name: "Alan Turing" }))).toBeInTheDocument();
@@ -127,7 +130,7 @@ describe("/identities/new", () => {
     await user.type(username(), "alan{Enter}");
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Alan Turing" }),
+      await screen.findByRole("heading", { level: 1, name: "Alan Turing" }, { timeout: 10_000 }),
     ).toBeInTheDocument();
     expect(bodies).toEqual([{ displayName: "Alan Turing", username: "alan" }]);
   });
