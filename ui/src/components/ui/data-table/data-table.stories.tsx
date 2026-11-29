@@ -397,6 +397,18 @@ export const HideProperty = meta.story({
   },
 });
 
+// Without display options, as a short list in a page's tab: the toolbar keeps the search, but has
+// no Display popover.
+export const WithoutDisplayOptions = meta.story({
+  args: { hasDisplayOptions: false },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("searchbox", { name: m.dataTableSearch() })).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: m.dataTableDisplay() }),
+    ).not.toBeInTheDocument();
+  },
+});
+
 // The keyboard: the rows are one tab stop after the toolbar, the arrow keys move between the rows
 // and into a row's link, and Enter follows the row's link.
 export const Keyboard = meta.story({

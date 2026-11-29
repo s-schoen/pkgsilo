@@ -25,16 +25,20 @@ type ToolbarProps<TData extends RowData> = {
   groupingOptions: Array<DataTableGroupingOption>;
   grouping: string | undefined;
   onGroupingChange: (grouping: string | undefined) => void;
+  // Whether it offers the Display popover.
+  hasDisplayOptions: boolean;
 };
 
 // The bar above the rows, which sticks to the top of the window: the search, a chip for each
-// active filter, the selected rows' actions, and the Filters and Display popovers.
+// active filter, the selected rows' actions, and the Filters and Display popovers, each where the
+// table has a use for it.
 export function Toolbar<TData extends RowData>({
   table,
   selectionBar,
   groupingOptions,
   grouping,
   onGroupingChange,
+  hasDisplayOptions,
 }: ToolbarProps<TData>) {
   const searchRef = useRef<HTMLInputElement>(null);
   const filterColumns = table
@@ -58,12 +62,14 @@ export function Toolbar<TData extends RowData>({
       <div className={styles.actions}>
         {selectionBar}
         {filterColumns.length > 0 && <FiltersPopover table={table} columns={filterColumns} />}
-        <DisplayPopover
-          table={table}
-          groupingOptions={groupingOptions}
-          grouping={grouping}
-          onGroupingChange={onGroupingChange}
-        />
+        {hasDisplayOptions && (
+          <DisplayPopover
+            table={table}
+            groupingOptions={groupingOptions}
+            grouping={grouping}
+            onGroupingChange={onGroupingChange}
+          />
+        )}
       </div>
     </div>
   );
