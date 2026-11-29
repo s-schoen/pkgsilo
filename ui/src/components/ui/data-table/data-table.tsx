@@ -118,6 +118,9 @@ export type DataTableProps<TData extends RowData> = {
   // The rows that onDelete can delete; every row when it's missing. Delete shows while one of the
   // selected rows qualifies, onDelete gets only those, and the confirmation counts them.
   canDelete?: (row: TData) => boolean;
+  // Whether the toolbar offers the Display popover; a short list in a page's tab, whose order and
+  // properties are fixed, leaves it out.
+  hasDisplayOptions?: boolean;
 };
 
 // A page's list, as Plane's: a toolbar with the search, a chip for each filter, and the Filters and
@@ -145,6 +148,7 @@ export function DataTable<TData extends RowData>({
   bulkActions = noBulkActions,
   onDelete,
   canDelete,
+  hasDisplayOptions = true,
   groupingOptions = noGroupingOptions,
   grouping: groupingProp,
   onGroupingChange,
@@ -434,6 +438,7 @@ export function DataTable<TData extends RowData>({
         groupingOptions={availableGroupingOptions}
         grouping={groupingOption?.id}
         onGroupingChange={changeGrouping}
+        hasDisplayOptions={hasDisplayOptions}
         selectionBar={
           selectedRows.length > 0 && (
             <SelectionBar<TData>
