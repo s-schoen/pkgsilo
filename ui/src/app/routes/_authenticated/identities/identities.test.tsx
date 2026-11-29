@@ -156,7 +156,8 @@ describe("/identities", () => {
   });
 
   // The first render of the identity's page in a worker takes some seconds while task ui:test runs
-  // the stories alongside, close to the default timeout of 5 seconds.
+  // the stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second for a
+  // findBy query.
   it("links a row's title to its identity's page", { timeout: 15_000 }, async () => {
     server.use(
       ...signedIn(),
@@ -178,7 +179,9 @@ describe("/identities", () => {
     const [, , graceRow] = (await findRows()) as [HTMLElement, HTMLElement, HTMLElement];
     await user.click(within(graceRow).getByRole("link", { name: "grace" }));
 
-    expect(await screen.findByRole("heading", { level: 1, name: "grace" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "grace" }, { timeout: 10_000 }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/identities/${grace.id}`);
   });
 
