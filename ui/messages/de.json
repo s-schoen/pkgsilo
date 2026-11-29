@@ -159,5 +159,51 @@
       }
     }
   ],
-  "identitiesDeletedPartly": "{deleted} von {count} Identitäten gelöscht. Die übrigen konnten nicht gelöscht werden."
+  "identitiesDeletedPartly": "{deleted} von {count} Identitäten gelöscht. Die übrigen konnten nicht gelöscht werden.",
+  "identityTabs": "Bereiche der Identität",
+  "apiKeys": "API-Schlüssel",
+  "apiKeyName": "Name",
+  "apiKeySuffix": "Schlüssel",
+  "apiKeyExpires": "Läuft ab",
+  "apiKeyExpiresNever": "Nie",
+  "apiKeyExpired": "Abgelaufen",
+  "apiKeyLastUsed": "Zuletzt verwendet",
+  "apiKeyNeverUsed": "Nie verwendet",
+  "apiKeyCreatedBy": "Erstellt von",
+  "apiKeyCreatedAt": "Erstellt",
+  "apiKeysEmpty": "Noch keine API-Schlüssel.",
+  "apiKeyCreate": "API-Schlüssel erstellen",
+  "apiKeyDeleted": "{name} gelöscht.",
+  "apiKeysDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} API-Schlüssel gelöscht.",
+        "countPlural=other": "{count} API-Schlüssel gelöscht."
+      }
+    }
+  ],
+  "apiKeysDeletedPartly": "{deleted} von {count} API-Schlüsseln gelöscht. Die übrigen konnten nicht gelöscht werden.",
+  "apiKeysDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Der API-Schlüssel konnte nicht gelöscht werden. Versuche es gleich noch einmal.",
+        "countPlural=other": "Die API-Schlüssel konnten nicht gelöscht werden. Versuche es gleich noch einmal."
+      }
+    }
+  ],
+  "apiKeysDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst diesen API-Schlüssel nicht löschen.",
+        "countPlural=other": "Du darfst diese API-Schlüssel nicht löschen."
+      }
+    }
+  ],
+  "apiKeySuffixValue": "…{suffix}"
 }
