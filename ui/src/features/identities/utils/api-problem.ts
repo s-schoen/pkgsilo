@@ -29,13 +29,20 @@ export function isUsernameTaken(error: unknown): boolean {
   return status === 409 && info?.type === problemTypes.usernameTaken;
 }
 
+// The members of the request body that the API's 422 invalid-body points to, as "name" for
+// "#/name"; none for any other failure.
+export function invalidBodyMembers(error: unknown): Array<string> {
+  const { status, info } = apiProblem(error);
+  if (status !== 422 || info?.type !== problemTypes.invalidBody) {
+    return [];
+  }
+  return (info.errors ?? []).flatMap(({ pointer }) =>
+    pointer?.startsWith("#/") ? [pointer.slice(2)] : [],
+  );
+}
+
 // The API's 422 for a password change whose current password is missing or wrong
 // (feature/password/api), which points to the request body's currentPassword.
 export function isCurrentPasswordRejected(error: unknown): boolean {
-  const { status, info } = apiProblem(error);
-  return (
-    status === 422 &&
-    info?.type === problemTypes.invalidBody &&
-    (info.errors ?? []).some(({ pointer }) => pointer === "#/currentPassword")
-  );
+  return invalidBodyMembers(error).includes("currentPassword");
 }
