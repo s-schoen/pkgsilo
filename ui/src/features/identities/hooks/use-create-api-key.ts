@@ -25,16 +25,16 @@ export type CreateAPIKeyResult =
 const fields: ReadonlyArray<CreateAPIKeyField> = ["name", "expiresAt"];
 
 // Creates an API key of the identity identityId (POST /identities/{id}/api-keys), for the create
-// dialog, and resolves once the API has answered. Once created, the identity's list of keys
-// (apiKeysCollection, whose query key is the list's) loads again, where it shows, so that it holds
-// the new key. A denied one (403) shows a toast, and refreshes the permissions
-// (invalidateOnForbidden); a 401 shows none, since it leads to the sign-in page
-// (redirectOnUnauthorized); any other failure but a rejected member shows a toast too.
+// dialog: create resolves once the API has answered, and isPending tells whether a create runs. Once
+// created, the identity's list of keys (apiKeysCollection, whose query key is the list's) loads
+// again, where it shows, so that it holds the new key. A denied one (403) shows a toast, and
+// refreshes the permissions (invalidateOnForbidden); a 401 shows none, since it leads to the sign-in
+// page (redirectOnUnauthorized); any other failure but a rejected member shows a toast too.
 export function useCreateAPIKey(identityId: string) {
   const queryClient = useQueryClient();
-  const { mutateAsync } = useCreateAPIKeyMutation();
+  const { mutateAsync, isPending } = useCreateAPIKeyMutation();
 
-  return useCallback(
+  const create = useCallback(
     async (request: CreateKeyRequest): Promise<CreateAPIKeyResult> => {
       let key: string | undefined;
       try {
@@ -62,4 +62,5 @@ export function useCreateAPIKey(identityId: string) {
     },
     [identityId, mutateAsync, queryClient],
   );
+  return { create, isPending };
 }

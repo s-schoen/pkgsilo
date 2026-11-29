@@ -39,14 +39,16 @@ type CreateAPIKeyDialogProps = {
 // picked day after today. A member that the API rejects shows on its field; any other failure shows
 // a toast (useCreateAPIKey). Either way, the form keeps the input. Then the key itself, which no
 // other response shows, read-only with a button that copies it, and only Done, which closes the
-// dialog: while the key shows, neither Escape nor a click outside closes it. Each time the dialog
-// opens, it starts with an empty form.
+// dialog: while the key shows, neither Escape nor a click outside closes it. Nothing closes it while
+// the API creates the key, Cancel neither, since the key would then come once the dialog has gone.
+// Each time the dialog opens, it starts with an empty form.
 export function CreateAPIKeyDialog({
   identityId,
   canSetExpiry,
   isOpen,
   onOpenChange,
 }: CreateAPIKeyDialogProps) {
+  const { create, isPending: isCreating } = useCreateAPIKey(identityId);
   const [key, setKey] = useState<string>();
   // Forgets the last key once the dialog opens again; it shows until the dialog has left.
   const [wasOpen, setWasOpen] = useState(isOpen);
@@ -57,6 +59,8 @@ export function CreateAPIKeyDialog({
     }
   }
   const isRevealing = key !== undefined;
+  // Neither Escape, a click outside nor a close button closes the dialog.
+  const isLocked = isCreating || isRevealing;
 
   return (
     <Modal
@@ -64,16 +68,17 @@ export function CreateAPIKeyDialog({
       size="sm"
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      isDismissable={!isRevealing}
-      isKeyboardDismissDisabled={isRevealing}
-      hasCloseButton={!isRevealing}
+      isDismissable={!isLocked}
+      isKeyboardDismissDisabled={isLocked}
+      hasCloseButton={!isLocked}
     >
       {({ close }) =>
         isRevealing ? (
           <APIKeyReveal apiKey={key} onDone={close} />
         ) : (
           <CreateAPIKeyForm
-            identityId={identityId}
+            create={create}
+            isCreating={isCreating}
             canSetExpiry={canSetExpiry}
             onCreated={setKey}
             close={close}
@@ -85,7 +90,9 @@ export function CreateAPIKeyDialog({
 }
 
 type CreateAPIKeyFormProps = {
-  identityId: string;
+  // Creates the key (useCreateAPIKey), and whether it does so at the moment, which disables Cancel.
+  create: ReturnType<typeof useCreateAPIKey>["create"];
+  isCreating: boolean;
   canSetExpiry: boolean;
   // Gets the created key.
   onCreated: (key: string) => void;
@@ -105,8 +112,13 @@ function expiryItems(): Array<{ id: APIKeyExpiry; label: string }> {
 }
 
 // The dialog's form, inside the Modal, so that it starts anew each time the dialog opens.
-function CreateAPIKeyForm({ identityId, canSetExpiry, onCreated, close }: CreateAPIKeyFormProps) {
-  const create = useCreateAPIKey(identityId);
+function CreateAPIKeyForm({
+  create,
+  isCreating,
+  canSetExpiry,
+  onCreated,
+  close,
+}: CreateAPIKeyFormProps) {
   // The first day that a custom expiry may pick: tomorrow, whose start is in the future.
   const [minDay] = useState(() => today(getLocalTimeZone()).add({ days: 1 }));
   const defaultValues: CreateAPIKeyFormValues = {
@@ -171,7 +183,7 @@ function CreateAPIKeyForm({ identityId, canSetExpiry, onCreated, close }: Create
           </div>
         </ModalBody>
         <ModalFooter>
-          <Button variant="secondary" onPress={close}>
+          <Button variant="secondary" isDisabled={isCreating} onPress={close}>
             {m.cancel()}
           </Button>
           <form.SubmitButton label={m.apiKeyCreateSubmit()} />
