@@ -15,7 +15,7 @@ How to build a component of the UI library, style it with a CSS module and the t
   Its parts live in its folder, and `index.ts` exports `DataTable` and its types, and the URL's part: `dataTableSearchSchema` and `useDataTableSearch` (`ui/docs/agents/routing.md`).
 - A component styles itself and takes no `className` or `style`: its parent lays it out in its own CSS module, with `gap` or a grid.
 - `button/` is the reference component.
-- A field (`text-field/`, `password-field/`, `select/`, `combo-box/`, `checkbox/`, `switch/`) takes `label`, `description` and `errorMessage` as messages, shows the error while `isInvalid` is set, and renders the parts of `field/` (`Label`, `Description`, `FieldError`) inside the React Aria field that it wraps.
+- A field (`text-field/`, `password-field/`, `select/`, `combo-box/`, `date-picker/`, `checkbox/`, `switch/`) takes `label`, `description` and `errorMessage` as messages, shows the error while `isInvalid` is set, and renders the parts of `field/` (`Label`, `Description`, `FieldError`) inside the React Aria field that it wraps.
   Its `validationBehavior` is always `"aria"`: a form's schema validates it, never the browser.
   A form binds it through `@/components/form` (`ui/docs/agents/forms.md`).
 - A component that only React Aria's behavior needs, such as `MenuTrigger`, `TooltipTrigger`, `PreviewTrigger` or `DialogTrigger`, is re-exported as it is from the folder of the component it pairs with.
@@ -32,6 +32,7 @@ How to build a component of the UI library, style it with a CSS module and the t
 | A search, in a form or a toolbar                  | `search-field` (`variant="bare"` in a toolbar)                |
 | One of a few options                              | `select`                                                      |
 | One of many options, by typing                    | `combo-box`                                                   |
+| A day, typed or picked in a calendar              | `date-picker` (a `CalendarDate` of `@internationalized/date`) |
 | A yes or no that a form submits                   | `checkbox`                                                    |
 | A setting that applies at once                    | `switch`                                                      |
 | Options that show or hide something, any of them  | `toggle-button` (`ToggleButton`, `ToggleButtonGroup`)         |
@@ -41,6 +42,7 @@ How to build a component of the UI library, style it with a CSS module and the t
 | Actions of a row or a toolbar                     | `menu`                                                        |
 | Actions at the pointer, on a right-click          | `menu` (`ContextMenu`)                                        |
 | The name of an icon-only button                   | `tooltip`                                                     |
+| A value to copy, as a new secret                  | `copy-button`                                                 |
 | More about an element, on hover or focus          | `preview-card` (`PreviewCard`, `PreviewTrigger`)              |
 | A task that interrupts the page                   | `modal`                                                       |
 | A panel from the edge, as the small screen's menu | `drawer`                                                      |

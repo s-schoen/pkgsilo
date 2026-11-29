@@ -2,6 +2,7 @@ import { createFormHook } from "@tanstack/react-form";
 
 import { Checkbox } from "@/components/form/checkbox.tsx";
 import { ComboBox } from "@/components/form/combo-box.tsx";
+import { DatePicker } from "@/components/form/date-picker.tsx";
 import { fieldContext, formContext } from "@/components/form/form-contexts.ts";
 import { Form } from "@/components/form/form.tsx";
 import { InlineTextField } from "@/components/form/inline-text-field.tsx";
@@ -27,6 +28,7 @@ export const { useAppForm, withForm } = createFormHook({
     Switch,
     Select,
     ComboBox,
+    DatePicker,
   },
   formComponents: { Form, SubmitButton },
 });

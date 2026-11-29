@@ -1,0 +1,135 @@
+/* The segments and the calendar's button in a field's box: its border turns strong when hovered, and
+   the accent with a soft ring while a segment is focused or the calendar is open, the danger color
+   while invalid. React Aria sets the states on the group, and data-open on the date picker. */
+.group {
+  display: flex;
+  gap: var(--control-gap-md);
+  align-items: center;
+  inline-size: 100%;
+  block-size: var(--control-height-md);
+  padding-inline: var(--control-inset-md) var(--space-1);
+  color: var(--color-text);
+  outline: var(--focus-ring-width) solid transparent;
+  outline-offset: 0;
+  background: var(--color-layer-2);
+  border: var(--border-width) solid var(--color-border-field);
+  border-radius: var(--radius-control);
+  transition-timing-function: var(--ease-out);
+  transition-duration: var(--duration-normal);
+  transition-property: background-color, border-color, outline-color;
+
+  &[data-hovered] {
+    background: var(--color-layer-2-hovered);
+    border-color: var(--color-border-strong);
+  }
+
+  &[data-focus-within],
+  .datePicker[data-open] & {
+    outline-color: var(--color-focus-ring-field);
+    background: var(--color-layer-2);
+    border-color: var(--color-border-accent);
+  }
+
+  &[data-invalid] {
+    border-color: var(--color-border-danger);
+  }
+
+  &[data-invalid][data-focus-within],
+  .datePicker[data-open] &[data-invalid] {
+    outline-color: var(--color-focus-ring-danger);
+  }
+
+  &[data-disabled] {
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+    background: var(--color-layer-2);
+    border-color: var(--color-border-field);
+  }
+}
+
+.input {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-inline-size: 0;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-tight);
+  white-space: nowrap;
+}
+
+/* A part of the day (the month, the day, the year, or a separator between them), which the keyboard
+   focuses and edits on its own. */
+.segment {
+  padding-inline: var(--space-0-5);
+  color: inherit;
+  caret-color: transparent;
+  outline: none;
+  border-radius: var(--radius-sm);
+
+  &[data-type="literal"] {
+    padding-inline: 0;
+  }
+
+  &[data-placeholder] {
+    color: var(--color-text-placeholder);
+  }
+
+  &[data-focused] {
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+  }
+
+  &[data-disabled] {
+    color: var(--color-text-disabled);
+  }
+}
+
+/* A small ghost square, with the focus ring of a control when the keyboard reaches it. */
+.button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--control-height-sm);
+  block-size: var(--control-height-sm);
+  padding: 0;
+  margin-inline-start: auto;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  outline: var(--focus-ring-width) solid transparent;
+  outline-offset: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+
+  &[data-hovered] {
+    color: var(--color-text);
+    background: var(--color-layer-transparent-hovered);
+  }
+
+  &[data-pressed] {
+    background: var(--color-layer-transparent-pressed);
+  }
+
+  &[data-focus-visible] {
+    outline-color: var(--color-focus-ring);
+  }
+
+  &[data-disabled] {
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+    background: transparent;
+  }
+}
+
+.icon {
+  inline-size: 1.2em;
+  block-size: 1.2em;
+}
+
+.dialog {
+  padding: var(--space-2);
+  outline: none;
+}
