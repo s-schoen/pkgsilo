@@ -46,6 +46,7 @@ TanStack Router routes by the files in `src/app/routes/`: `__root.tsx` is the la
   Example: `CreateAPIKeyDialog` (`features/identities/components/create-api-key-dialog.tsx`), opened from `APIKeysTab`.
 - When the create's response holds a secret that no other response shows, the same modal turns into a reveal step: the secret read-only with a `CopyButton`, a warning that it shows only once, and one button, Done.
   While the secret shows, only Done closes the modal: `isDismissable={false}`, `isKeyboardDismissDisabled` and no close button (`hasCloseButton={false}`).
+  While the create runs, nothing closes it, and Cancel is disabled, since the secret would come once the modal has gone.
 
 ## A list page's search params
 

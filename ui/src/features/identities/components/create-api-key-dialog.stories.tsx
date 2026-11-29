@@ -1,5 +1,5 @@
 import { getLocalTimeZone, today } from "@internationalized/date";
-import { delay, http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { expect, fn, screen, spyOn, waitFor, within } from "storybook/test";
 
@@ -369,10 +369,23 @@ export const Failed = meta.story({
   },
 });
 
-// While the API creates the key, the button shows that it's pending.
+// Lets go the answer to the create, which the Pending story holds back.
+let answer = () => {};
+
+// While the API creates the key, the button shows that it's pending, and nothing closes the dialog,
+// since the key would then come once it has gone: neither Escape, a click outside nor Cancel, and
+// there's no close button. Once the API answers, the key shows.
 export const Pending = meta.story({
   beforeEach: ({ msw }) => {
-    msw.use(http.post("/api/v1/identities/:id/api-keys", () => delay("infinite")));
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    // Answers nothing itself, which leaves the request to the meta's handler once it's let go.
+    msw.use(
+      http.post("/api/v1/identities/:id/api-keys", async () => {
+        await held;
+      }),
+    );
   },
   play: async ({ userEvent }) => {
     await shownDialog(m.apiKeyCreate());
@@ -380,7 +393,18 @@ export const Pending = meta.story({
     await userEvent.click(screen.getByRole("button", { name: m.apiKeyCreateSubmit() }));
 
     await expect(await screen.findByRole("progressbar", { name: m.loading() })).toBeVisible();
-    await expect(screen.getByRole("dialog", { name: m.apiKeyCreate() })).toBeVisible();
+    const dialog = screen.getByRole("dialog", { name: m.apiKeyCreate() });
+    await expect(within(dialog).getByRole("button", { name: m.cancel() })).toBeDisabled();
+    await expect(within(dialog).queryByRole("button", { name: m.close() })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(document.body);
+    await expect(dialog).toBeVisible();
+
+    answer();
+    const revealed = await shownDialog(m.apiKeyCreatedTitle());
+    await expect(within(revealed).getByRole("textbox", { name: m.apiKey() })).toHaveValue(
+      createdKey,
+    );
   },
 });
 
