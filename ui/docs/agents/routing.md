@@ -39,6 +39,14 @@ TanStack Router routes by the files in `src/app/routes/`: `__root.tsx` is the la
   A route's component loads from its own chunk, so find it with a `findBy` query.
 - A test file in `src/app/routes/` isn't a route (`routeFileIgnorePattern` in `tsr.config.json`).
 
+## Creating a resource
+
+- A top-level resource is created on its own page, `/<resources>/new`, which looks like its details page with every field in edit mode and leads to it after the create (`features/identities/components/new-identity-page.tsx`).
+- A sub-resource, one that lives on its parent's details page, as an identity's API keys do, is created in a `Modal` opened from its tab, with no route of its own; after the create, the tab's list shows it.
+  Example: `CreateAPIKeyDialog` (`features/identities/components/create-api-key-dialog.tsx`), opened from `APIKeysTab`.
+- When the create's response holds a secret that no other response shows, the same modal turns into a reveal step: the secret read-only with a `CopyButton`, a warning that it shows only once, and one button, Done.
+  While the secret shows, only Done closes the modal: `isDismissable={false}`, `isKeyboardDismissDisabled` and no close button (`hasCloseButton={false}`).
+
 ## A list page's search params
 
 A page with a data table keeps its search, select filters, order and grouping in the URL, so that a link or a reload shows the same list.

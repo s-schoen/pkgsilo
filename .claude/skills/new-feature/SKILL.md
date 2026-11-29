@@ -81,6 +81,7 @@ Run `task ui:gen:api` for the new types, then:
 
 - add the type to `ResourceType` in `ui/src/features/permissions/types/action.ts`, and its `allowedActions` item type and its create request's `CreateActions` to `Action`;
 - write `use<Resource>Permissions` in the feature's `hooks/`, the only place with the type's action strings, with its create actions exported for the guard;
+- create a top-level resource on a "new" page, and a sub-resource (one shown on its parent's details page) in a modal from its tab, with a reveal step for a secret that the API shows once, after the identity page's API keys tab (`ui/docs/agents/routing.md`, "Creating a resource");
 - give the navigation entry `action="<type>:read"` and guard the "new" page with `requirePermission`;
 - pass the hook's booleans to the shared components' props (`isReadOnly`, `isVisible`, `canDelete`).
 
