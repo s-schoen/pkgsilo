@@ -1,0 +1,13 @@
+/* The fields, or the warning and the key, stacked. */
+.fields {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* The key's field, as wide as the dialog leaves, with its copy button level with the input. */
+.key {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}

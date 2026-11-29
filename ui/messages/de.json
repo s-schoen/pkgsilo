@@ -208,5 +208,22 @@
       }
     }
   ],
-  "apiKeySuffixValue": "…{suffix}"
+  "apiKeySuffixValue": "…{suffix}",
+  "apiKey": "API-Schlüssel",
+  "apiKeyCreateSubmit": "Erstellen",
+  "apiKeyExpiration": "Ablauf",
+  "apiKeyExpiryDays": "{days} Tage",
+  "apiKeyExpiryNever": "Nie",
+  "apiKeyExpiryCustom": "Eigenes Datum…",
+  "apiKeyExpiresOn": "Läuft ab am",
+  "apiKeyNameRequired": "Gib einen Namen ein.",
+  "apiKeyNameInvalid": "Verwende höchstens 128 Zeichen, ohne Zeilenumbrüche.",
+  "apiKeyExpiresOnRequired": "Wähle einen Tag.",
+  "apiKeyExpiresOnPast": "Wähle einen Tag nach heute.",
+  "apiKeyCreateForbidden": "Du darfst diesen API-Schlüssel nicht erstellen.",
+  "apiKeyCreateFailed": "Der API-Schlüssel konnte nicht erstellt werden. Versuche es gleich noch einmal.",
+  "apiKeyCreatedTitle": "API-Schlüssel erstellt",
+  "apiKeyCopyNow": "Kopiere diesen Schlüssel jetzt. Du wirst ihn nicht noch einmal sehen können.",
+  "apiKeyCopy": "API-Schlüssel kopieren",
+  "done": "Fertig"
 }

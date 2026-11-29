@@ -17,7 +17,7 @@ export const usernameSchema = PatchIdentityBody.shape.username
 
 // At most 128 characters and no control characters, which include line breaks. The u flag counts
 // code points, as the API counts characters, not UTF-16 units.
-const displayNamePattern = /^\P{Cc}{0,128}$/u;
+export const displayNamePattern = /^\P{Cc}{0,128}$/u;
 
 // A display name: 1 to 128 characters, not all whitespace, without control characters such as line
 // breaks.
