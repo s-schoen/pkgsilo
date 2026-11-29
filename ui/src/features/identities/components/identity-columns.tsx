@@ -18,13 +18,14 @@ import type {
   DataTableColumnDef,
   DataTableGroupingOption,
   DataTableOption,
+  DataTablePreview,
 } from "@/components/ui/data-table";
 
 // The select filters that the list keeps in the URL, by their columns' ids: ?createdBy=<id>,<id>.
 export const IDENTITY_FILTERS = ["createdBy"] as const;
 
 // The identities of the list by their ids, which resolve a createdBy to its identity.
-type IdentitiesById = ReadonlyMap<string, IdentityResponse>;
+export type IdentitiesById = ReadonlyMap<string, IdentityResponse>;
 
 // The name of a createdBy or updatedBy: "pkgsilo" for the nil UUID, the identity's name, or
 // "Unknown identity" for one that the actor can't read.
@@ -34,6 +35,35 @@ function referenceName(id: string, byId: IdentitiesById): string {
   }
   const identity = byId.get(id);
   return identity === undefined ? m.identityUnknown() : identityName(identity);
+}
+
+// The chip of a row's creator, by its name, for the identities list and the API keys tab: none for
+// a row without a createdBy.
+export function creatorChip(id: string | undefined, byId: IdentitiesById) {
+  return (
+    id !== undefined && (
+      <Badge variant="property" icon={id === PKGSILO_ID ? IconBox : IconUser}>
+        {referenceName(id, byId)}
+      </Badge>
+    )
+  );
+}
+
+// The preview of a creator's chip: the creator's card, and a link to its page, except for pkgsilo
+// or a creator the actor can't read, whose chip opens the row instead.
+export function creatorPreview<TData extends { createdBy?: string }>(
+  byId: IdentitiesById,
+): DataTablePreview<TData> {
+  return {
+    content: ({ createdBy }) =>
+      createdBy !== undefined && (
+        <IdentityCard identity={byId.get(createdBy)} isPkgsilo={createdBy === PKGSILO_ID} />
+      ),
+    href: ({ createdBy }) =>
+      createdBy !== undefined && byId.has(createdBy)
+        ? routeHref("/identities/$id", { id: createdBy })
+        : undefined,
+  };
 }
 
 // The creator that the list groups an identity by: pkgsilo's or a readable identity's id, or
@@ -107,28 +137,8 @@ export function identityColumns({
       enableGlobalFilter: false,
       enableSorting: false,
       getGroupingValue: (identity) => creatorGroup(identity, byId),
-      cell: ({ row }) => {
-        const id = row.original.createdBy;
-        return (
-          id !== undefined && (
-            <Badge variant="property" icon={id === PKGSILO_ID ? IconBox : IconUser}>
-              {referenceName(id, byId)}
-            </Badge>
-          )
-        );
-      },
-      preview: {
-        content: ({ createdBy }) =>
-          createdBy !== undefined && (
-            <IdentityCard identity={byId.get(createdBy)} isPkgsilo={createdBy === PKGSILO_ID} />
-          ),
-        // To the creator's page: not for pkgsilo or a creator the actor can't read, whose chip
-        // opens the row instead.
-        href: ({ createdBy }) =>
-          createdBy !== undefined && byId.has(createdBy)
-            ? routeHref("/identities/$id", { id: createdBy })
-            : undefined,
-      },
+      cell: ({ row }) => creatorChip(row.original.createdBy, byId),
+      preview: creatorPreview(byId),
     },
     {
       id: "createdAt",
