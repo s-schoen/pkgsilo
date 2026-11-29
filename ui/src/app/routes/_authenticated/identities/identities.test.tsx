@@ -155,7 +155,9 @@ describe("/identities", () => {
     expect(within(hiddenRow).getByText(m.identityUnknown())).toBeInTheDocument();
   });
 
-  it("links a row's title to its identity's page", async () => {
+  // The first render of the identity's page in a worker takes some seconds while task ui:test runs
+  // the stories alongside, close to the default timeout of 5 seconds.
+  it("links a row's title to its identity's page", { timeout: 15_000 }, async () => {
     server.use(...signedIn(), listIdentities());
     const user = userEvent.setup();
     const { router } = renderRoute("/identities");

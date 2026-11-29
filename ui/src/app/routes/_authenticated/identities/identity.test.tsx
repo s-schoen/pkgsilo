@@ -15,10 +15,11 @@ import { m } from "@/paraglide/messages.js";
 import { createTestClients } from "@/test/clients.ts";
 import { renderRoute } from "@/test/render.tsx";
 import { server } from "@/test/server.ts";
-import { permissions, signedIn, testIdentity } from "@/test/session.ts";
+import { permissions, signedIn, signedOut, testIdentity } from "@/test/session.ts";
 
 import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.ts";
 import type { PatchIdentityRequest } from "@/api/gen/client/model/patchIdentityRequest.ts";
+import type { SetPasswordRequest } from "@/api/gen/client/model/setPasswordRequest.ts";
 
 const hour = 60 * 60 * 1000;
 
@@ -90,6 +91,42 @@ function getPassword(setAt: string | null) {
           data: { setAt, allowedActions: ["password:reset", "password:change", "password:delete"] },
         }),
   );
+}
+
+// Answers a set of a password with the new one, records the requests' identities and bodies, and,
+// with endsSession, ends the signed-in identity's session, as the API does when it sets its
+// password.
+function setPassword(
+  requests: Array<{ id: string; body: SetPasswordRequest }>,
+  { endsSession = false } = {},
+) {
+  return http.put("/api/v1/identities/:id/password", async ({ params, request }) => {
+    requests.push({ id: String(params.id), body: (await request.json()) as SetPasswordRequest });
+    if (endsSession) {
+      server.use(signedOut());
+    }
+    return HttpResponse.json({
+      data: { setAt: new Date().toISOString(), allowedActions: ["password:change"] },
+    });
+  });
+}
+
+// Opens the page's ⋯ menu, picks the password's item with this label and fills the dialog that it
+// opens: the current password where it asks for it, the new one and its confirmation.
+async function setPasswordFromMenu(
+  user: ReturnType<typeof userEvent.setup>,
+  item: string,
+  { current, next }: { current?: string; next: string },
+) {
+  await user.click(screen.getByRole("button", { name: m.identityActions() }));
+  await user.click(await screen.findByRole("menuitem", { name: item }));
+  const dialog = await screen.findByRole("dialog");
+  if (current !== undefined) {
+    await user.type(within(dialog).getByLabelText(m.passwordCurrent()), current);
+  }
+  await user.type(within(dialog).getByLabelText(m.passwordNew()), next);
+  await user.type(within(dialog).getByLabelText(m.passwordConfirm()), next);
+  return dialog;
 }
 
 // Opens the inline field with this label, replaces its value and presses Enter.
@@ -423,11 +460,81 @@ describe("/identities/$id", () => {
   });
 
   it("doesn't offer to delete the signed-in identity", async () => {
-    server.use(...signedIn(), listIdentities());
+    server.use(...signedIn(), listIdentities(), getPassword(ada.updatedAt ?? ""));
+    const user = userEvent.setup();
     renderRoute(`/identities/${ada.id}`);
 
     await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
-    expect(screen.queryByRole("button", { name: m.identityActions() })).not.toBeInTheDocument();
+    // The menu holds only the password's item.
+    await user.click(screen.getByRole("button", { name: m.identityActions() }));
+    expect(
+      await screen.findByRole("menuitem", { name: m.identityPasswordReset() }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: m.identityDelete() })).not.toBeInTheDocument();
+  });
+
+  it("resets another identity's password from its menu, and shows the new one", async () => {
+    const requests: Array<{ id: string; body: SetPasswordRequest }> = [];
+    let loads = 0;
+    server.use(
+      ...signedIn(),
+      listIdentities(),
+      http.get("/api/v1/identities/:id/password", () => {
+        loads += 1;
+        return HttpResponse.json({
+          data: {
+            setAt: new Date(Date.now() - (loads === 1 ? 48 : 0) * hour).toISOString(),
+            allowedActions: ["password:reset", "password:change", "password:delete"],
+          },
+        });
+      }),
+      setPassword(requests),
+    );
+    const user = userEvent.setup();
+    const { router } = renderRoute(`/identities/${grace.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "grace" });
+    expect(screen.queryByRole("menuitem", { name: m.identityPasswordChange() })).toBeNull();
+    const dialog = await setPasswordFromMenu(user, m.identityPasswordReset(), {
+      next: "new secret",
+    });
+    expect(within(dialog).queryByLabelText(m.passwordCurrent())).not.toBeInTheDocument();
+    expect(within(dialog).getByText(m.passwordResetSignsOut({ name: "grace" }))).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: m.passwordReset() }));
+
+    expect(await screen.findByText(m.passwordResetDone({ name: "grace" }))).toBeInTheDocument();
+    expect(requests).toEqual([{ id: grace.id, body: { newPassword: "new secret" } }]);
+    await waitFor(() => {
+      expect(within(property(m.identityPassword())).getByRole("img")).toHaveTextContent("now");
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/identities/${grace.id}`);
+  });
+
+  it("signs out with a notice once the signed-in identity has reset its own password", async () => {
+    const requests: Array<{ id: string; body: SetPasswordRequest }> = [];
+    server.use(
+      ...signedIn(),
+      listIdentities(),
+      getPassword(ada.updatedAt ?? ""),
+      setPassword(requests, { endsSession: true }),
+    );
+    const user = userEvent.setup();
+    const { router } = renderRoute(`/identities/${ada.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
+    const dialog = await setPasswordFromMenu(user, m.identityPasswordReset(), {
+      next: "new secret",
+    });
+    // The signed-in identity gets no warning about signing another out.
+    expect(
+      within(dialog).queryByText(m.passwordResetSignsOut({ name: testIdentity.displayName })),
+    ).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: m.passwordReset() }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(m.signInPasswordChanged());
+    expect(router.state.location.pathname).toBe("/signin");
+    expect(requests).toEqual([{ id: ada.id, body: { newPassword: "new secret" } }]);
   });
 });
 
@@ -447,6 +554,9 @@ describe("/identities/$id with fewer permissions", () => {
     server.use(permissions(["identity:read"]));
   }
 
+  // The permissions of an actor that may edit only its own identity's fields.
+  const selfActions = ["identity:read", "identity:update:username", "identity:update:displayName"];
+
   // An actor that may edit only its own identity's fields.
   function signedInAsSelf() {
     server.use(
@@ -457,9 +567,7 @@ describe("/identities/$id with fewer permissions", () => {
         hidden,
       ]),
     );
-    server.use(
-      permissions(["identity:read", "identity:update:username", "identity:update:displayName"]),
-    );
+    server.use(permissions(selfActions));
   }
 
   function editButton(label: string) {
@@ -513,6 +621,53 @@ describe("/identities/$id with fewer permissions", () => {
     await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
     expect(editButton(m.identityDisplayName())).toBeInTheDocument();
     expect(editButton(m.username())).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: m.identityActions() })).not.toBeInTheDocument();
+  });
+
+  it("lets self change its own password with the current one, then signs it out", async () => {
+    const requests: Array<{ id: string; body: SetPasswordRequest }> = [];
+    signedInAsSelf();
+    server.use(
+      http.get("/api/v1/identities/:id/password", () =>
+        HttpResponse.json({
+          data: { setAt: new Date().toISOString(), allowedActions: ["password:change"] },
+        }),
+      ),
+      setPassword(requests, { endsSession: true }),
+    );
+    server.use(permissions([...selfActions, "password:read", "password:change"]));
+    const user = userEvent.setup();
+    const { router } = renderRoute(`/identities/${ada.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
+    await user.click(screen.getByRole("button", { name: m.identityActions() }));
+    expect(screen.queryByRole("menuitem", { name: m.identityPasswordReset() })).toBeNull();
+    await user.keyboard("{Escape}");
+    const dialog = await setPasswordFromMenu(user, m.identityPasswordChange(), {
+      current: "old secret",
+      next: "new secret",
+    });
+    await user.click(within(dialog).getByRole("button", { name: m.passwordChange() }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(m.signInPasswordChanged());
+    expect(router.state.location.pathname).toBe("/signin");
+    expect(requests).toEqual([
+      { id: ada.id, body: { newPassword: "new secret", currentPassword: "old secret" } },
+    ]);
+  });
+
+  it("offers no password item where the actor may neither reset nor change it", async () => {
+    signedInAsSelf();
+    server.use(
+      http.get("/api/v1/identities/:id/password", () =>
+        HttpResponse.json({ data: { setAt: new Date().toISOString(), allowedActions: [] } }),
+      ),
+      permissions([...selfActions, "password:read"]),
+    );
+    renderRoute(`/identities/${ada.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: testIdentity.displayName });
+    expect(property(m.identityPassword())).toHaveTextContent(m.identityPasswordSet());
     expect(screen.queryByRole("button", { name: m.identityActions() })).not.toBeInTheDocument();
   });
 
