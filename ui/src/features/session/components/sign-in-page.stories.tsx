@@ -14,6 +14,7 @@ import { z } from "zod/v4";
 import preview from "#.storybook/preview";
 import { getCreateSessionMockHandler } from "@/api/gen/client/sessions/sessions.msw.ts";
 import { SignInPage } from "@/features/session/components/sign-in-page.tsx";
+import { signInNotices } from "@/features/session/utils/sign-in-notice.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { Decorator } from "@storybook/react-vite";
@@ -38,7 +39,10 @@ function StoryRouter({ story: Story, url }: { story: ComponentType; url: string 
     const signInRoute = createRoute({
       getParentRoute: () => rootRoute,
       path: "signin",
-      validateSearch: z.object({ redirect: z.string().optional().catch(undefined) }),
+      validateSearch: z.object({
+        redirect: z.string().optional().catch(undefined),
+        notice: z.enum(signInNotices).optional().catch(undefined),
+      }),
       component: function SignInStory() {
         return <Story />;
       },
@@ -82,6 +86,22 @@ export const Default = meta.story({
     await expect(canvas.getByLabelText(m.username())).toBeVisible();
     await expect(canvas.getByLabelText(m.password())).toBeVisible();
     await expect(canvas.getByRole("button", { name: m.signIn() })).toBeVisible();
+  },
+});
+
+// After the user changed its own password, which ended its sessions, the page says why it shows.
+export const PasswordChanged = meta.story({
+  parameters: { url: "/signin?notice=password-changed" },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("status")).toHaveTextContent(m.signInPasswordChanged());
+  },
+});
+
+// Without a notice, there's none.
+export const WithoutNotice = meta.story({
+  play: async ({ canvas }) => {
+    await canvas.findByRole("heading", { level: 1, name: m.signInTitle() });
+    await expect(canvas.queryByText(m.signInPasswordChanged())).not.toBeInTheDocument();
   },
 });
 
