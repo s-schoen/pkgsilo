@@ -115,6 +115,8 @@
     0 10px 10px -10px rgb(41 47 61 / 4%), 0 30px 60px -12px rgb(41 47 61 / 10%);
 
   /* Spacing, for padding, margins and gaps. */
+  /* The least, as the room around a date picker's segment. */
+  --space-0-5: 0.125rem;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;

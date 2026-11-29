@@ -1,0 +1,123 @@
+/* A month: its heading between the buttons to the month before and after, above the grid of its
+   days, each a square of a control's height. */
+.calendar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.header {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.heading {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  color: var(--color-text);
+  text-align: center;
+}
+
+/* The buttons around the heading and the days share a ghost square's states. */
+.navigation,
+.day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--control-height-md);
+  block-size: var(--control-height-md);
+  padding: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  outline: var(--focus-ring-width) solid transparent;
+  outline-offset: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
+  transition-timing-function: var(--ease-out);
+  transition-duration: var(--duration-normal);
+  transition-property: background-color, color;
+
+  &[data-hovered] {
+    color: var(--color-text);
+    background: var(--color-layer-transparent-hovered);
+  }
+
+  &[data-pressed] {
+    background: var(--color-layer-transparent-pressed);
+  }
+
+  &[data-focus-visible] {
+    outline-color: var(--color-focus-ring);
+  }
+
+  &[data-disabled] {
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+    background: transparent;
+  }
+}
+
+.icon {
+  inline-size: 1.2em;
+  block-size: 1.2em;
+}
+
+.grid {
+  border-spacing: 0;
+  border-collapse: collapse;
+
+  & td {
+    padding: 0;
+  }
+}
+
+.weekday {
+  padding-block-end: var(--space-1);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-tertiary);
+  text-align: center;
+}
+
+.day {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+
+  /* The days of the months around it fill the grid's first and last week, but aren't shown. */
+  &[data-outside-month] {
+    visibility: hidden;
+  }
+
+  &[data-today] {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-accent);
+  }
+
+  &[data-selected] {
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+  }
+
+  &[data-selected][data-hovered] {
+    background: var(--color-accent-hovered);
+  }
+
+  &[data-selected][data-pressed] {
+    background: var(--color-accent-pressed);
+  }
+
+  &[data-disabled],
+  &[data-unavailable] {
+    font-weight: var(--font-weight-normal);
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+    background: transparent;
+  }
+}
