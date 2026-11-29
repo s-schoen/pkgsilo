@@ -14,3 +14,11 @@
 .page {
   display: block;
 }
+
+/* A modal's form, around its ModalBody and ModalFooter: a column, as the modal's dialog, so that the
+   body scrolls between the header and the footer. */
+.dialog {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}

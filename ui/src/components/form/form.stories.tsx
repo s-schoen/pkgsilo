@@ -30,7 +30,7 @@ function GroupForm({
   layout,
 }: {
   onSubmit: (value: Values) => void;
-  layout?: "stack" | "page";
+  layout?: "stack" | "page" | "dialog";
 }) {
   const form = useAppForm({
     defaultValues: { name: "", description: "", admin: false },
@@ -132,6 +132,26 @@ export const SubmittedWithEnter = meta.story({
 // stacked one does.
 export const PageLayout = meta.story({
   render: () => <GroupForm onSubmit={submitted} layout="page" />,
+  beforeEach: () => {
+    submitted.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(canvas.getByRole("textbox", { name: text.name }), "maintainers{Enter}");
+
+    await waitFor(async () => {
+      await expect(submitted).toHaveBeenCalledWith({
+        name: "maintainers",
+        description: "",
+        admin: false,
+      });
+    });
+  },
+});
+
+// A form that holds a modal's body and footer lays them out in a column, and submits as the stacked
+// one does.
+export const DialogLayout = meta.story({
+  render: () => <GroupForm onSubmit={submitted} layout="dialog" />,
   beforeEach: () => {
     submitted.mockClear();
   },
