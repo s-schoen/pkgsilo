@@ -20,6 +20,16 @@ const text = {
   account: "Ada Lovelace",
 };
 
+// Resolves once the browser has painted the open drawer, as it does before a user can close it: a
+// drawer that closes before its first frame is stuck in its exit.
+function painted() {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(resolve);
+    });
+  });
+}
+
 // The router that React Aria's links navigate through, and its preloadRoute, as root-layout.tsx
 // provides them.
 const navigate = fn();
@@ -183,6 +193,7 @@ export const Mobile = meta.story({
     await expect(drawer).toContainElement(
       screen.getByRole("navigation", { name: text.navigation }),
     );
+    await painted();
 
     await userEvent.click(screen.getByRole("link", { name: text.groups }));
 
@@ -238,13 +249,7 @@ export const DrawerClosedOnWideScreen = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: m.openNavigation() }));
     await screen.findByRole("dialog", { name: m.navigation() });
-    // The browser paints the open drawer before the screen turns, as it does for a user: a drawer
-    // that closes before its first frame is stuck in its exit.
-    await new Promise((resolve) => {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(resolve);
-      });
-    });
+    await painted();
 
     sideMenuQuery.turnWide();
 
