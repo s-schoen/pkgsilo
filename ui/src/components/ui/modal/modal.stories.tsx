@@ -123,3 +123,27 @@ export const Small = meta.story({
     await expect(await screen.findByRole("dialog", { name: args.title })).toBeInTheDocument();
   },
 });
+
+// Without the close button, and dismissable neither by Escape nor by a click outside: only the
+// dialog's own buttons close it.
+export const OnlyItsButtonsClose = meta.story({
+  args: {
+    hasCloseButton: false,
+    isDismissable: false,
+    isKeyboardDismissDisabled: true,
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: text.open }));
+    const dialog = await screen.findByRole("dialog", { name: args.title });
+
+    await expect(screen.queryByRole("button", { name: m.close() })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(document.body);
+    await expect(dialog).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: text.cancel }));
+    await waitFor(async () => {
+      await expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  },
+});

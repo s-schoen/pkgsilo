@@ -45,6 +45,10 @@ type ModalProps = Omit<ModalOverlayProps, "children" | "position"> & {
   // The content, usually a ModalBody and a ModalFooter, or a function of close for the buttons
   // that close the dialog.
   children: ReactNode | ((renderProps: { close: () => void }) => ReactNode);
+  // Whether the heading has the close button; without it, as with isDismissable={false} and
+  // isKeyboardDismissDisabled, only the dialog's own buttons close it, as when the user must take
+  // something from it first.
+  hasCloseButton?: boolean;
 };
 
 // A modal dialog with its heading and a close button:
@@ -59,9 +63,16 @@ type ModalProps = Omit<ModalOverlayProps, "children" | "position"> & {
 //     )}
 //   </Modal>
 // </DialogTrigger>.
-// It closes on Escape, the close button and, unless isDismissable is false, a click outside; isOpen
-// and onOpenChange control it without a trigger.
-export function Modal({ title, children, isDismissable = true, ...props }: ModalProps) {
+// It closes on Escape, unless isKeyboardDismissDisabled, the close button, unless hasCloseButton is
+// false, and, unless isDismissable is false, a click outside; isOpen and onOpenChange control it
+// without a trigger.
+export function Modal({
+  title,
+  children,
+  isDismissable = true,
+  hasCloseButton = true,
+  ...props
+}: ModalProps) {
   return (
     <ModalOverlay {...props} isDismissable={isDismissable}>
       <Dialog className={styles.dialog}>
@@ -71,13 +82,15 @@ export function Modal({ title, children, isDismissable = true, ...props }: Modal
               <Heading slot="title" className={styles.title}>
                 {title}
               </Heading>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={IconX}
-                aria-label={m.close()}
-                onPress={close}
-              />
+              {hasCloseButton && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={IconX}
+                  aria-label={m.close()}
+                  onPress={close}
+                />
+              )}
             </header>
             {typeof children === "function" ? children({ close }) : children}
           </>
