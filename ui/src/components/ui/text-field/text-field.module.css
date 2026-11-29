@@ -63,6 +63,11 @@
   line-height: var(--line-height-tight);
 }
 
+/* A key or a token, whose characters the monospace font tells apart. */
+.code {
+  font-family: var(--font-mono);
+}
+
 .textArea {
   padding-block: var(--space-2);
   padding-inline: var(--space-3);
