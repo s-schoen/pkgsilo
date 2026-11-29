@@ -27,9 +27,10 @@ type FieldProps = Omit<
 
 type TextFieldProps = FieldProps & {
   type?: "text" | "email" | "password" | "search" | "url" | "tel";
-  // The size: default for a form's field, title for a page's large title, as a new object's name
-  // in a details layout, in the size of InlineTextField's title.
-  variant?: "default" | "title";
+  // The size and font: default for a form's field, title for a page's large title, as a new
+  // object's name in a details layout, in the size of InlineTextField's title, and code for a
+  // form's field in the monospace font, as a key or a token.
+  variant?: "default" | "title" | "code";
   // Names the input without showing the label, where the page shows its name already, as a
   // PropertyItem's label, or a title whose placeholder names it.
   isLabelHidden?: boolean;
@@ -62,7 +63,7 @@ export function TextField({
       <Input
         ref={ref}
         placeholder={placeholder}
-        className={`${styles.control} ${variant === "title" ? styles.title : styles.input}`}
+        className={`${styles.control} ${variant === "title" ? styles.title : styles.input} ${variant === "code" ? styles.code : ""}`}
       />
       {description && <Description>{description}</Description>}
       <FieldError>{errorMessage}</FieldError>

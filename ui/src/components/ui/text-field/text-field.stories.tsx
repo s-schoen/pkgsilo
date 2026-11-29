@@ -107,6 +107,18 @@ export const Title = meta.story({
   },
 });
 
+// A key, read-only, in the monospace font.
+export const CodeReadOnly = meta.story({
+  args: { label: "API key", variant: "code", isReadOnly: true, value: "psk_3f9a0c1e7b2d4a68" },
+  play: async ({ args, canvas }) => {
+    const input = canvas.getByRole("textbox", { name: args.label });
+
+    await expect(input).toHaveValue(args.value);
+    await expect(input).toHaveAttribute("readonly");
+    await expect(getComputedStyle(input).fontFamily).toMatch(/mono/i);
+  },
+});
+
 // Without its label, where the page names the field already, as a property's row: the label still
 // names the input.
 export const LabelHidden = meta.story({
