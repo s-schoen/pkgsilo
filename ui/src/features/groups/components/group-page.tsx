@@ -1,4 +1,5 @@
 import IconTrash from "@tabler/icons-react/icons/IconTrash";
+import IconUsers from "@tabler/icons-react/icons/IconUsers";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -9,23 +10,31 @@ import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ActionMenu } from "@/components/ui/menu";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { groupsCollection } from "@/features/groups/api/groups-collection.ts";
 import { GroupProperties } from "@/features/groups/components/group-properties.tsx";
+import { MembersTab } from "@/features/groups/components/members-tab.tsx";
 import { useDeleteGroups } from "@/features/groups/hooks/use-delete-groups.ts";
 import { useGroupPermissions } from "@/features/groups/hooks/use-group-permissions.ts";
 import { useSaveGroupField } from "@/features/groups/hooks/use-save-group-field.ts";
 import { groupName } from "@/features/groups/utils/group-name.ts";
 import { groupNameSchema } from "@/features/groups/utils/group-schema.ts";
+import { groupTabs } from "@/features/groups/utils/group-tabs.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { GroupResponse } from "@/api/gen/client/model/groupResponse.ts";
+import type { GroupPermissions } from "@/features/groups/hooks/use-group-permissions.ts";
+import type { GroupTab } from "@/features/groups/utils/group-tabs.ts";
+import type { Key } from "react";
 
 const route = getRouteApi("/_authenticated/groups/$id");
 
 // A group's page, at /groups/<id>: its name as the title and its properties in the sidebar, from
 // groupsCollection, which the route's loader has loaded. The user edits the name in place, where
 // the actor may update it. A group that isn't there, since it doesn't exist or the actor can't read
-// it, is a page that doesn't exist. The header's ⋯ menu deletes the group, where the actor may
+// it, is a page that doesn't exist. Below the title, the group's tabs: its members, where the actor
+// may read or add them; the selected tab is the URL's ?tab=, and without a visible tab there's no
+// tab bar. The header's ⋯ menu deletes the group, where the actor may
 // (useGroupPermissions); without it, there's no menu. The breadcrumb "Groups" links to the list
 // only where the actor may open it.
 export function GroupPage() {
@@ -57,7 +66,8 @@ type GroupDetailsProps = {
 function GroupDetails({ group, onDeletingChange }: GroupDetailsProps) {
   const save = useSaveGroupField(group.id);
   const permissions = useGroupPermissions();
-  const { canDelete, canEdit } = permissions.of(group);
+  const groupPermissions = permissions.of(group);
+  const { canDelete, canEdit } = groupPermissions;
   const name = groupName(group);
 
   return (
@@ -93,8 +103,45 @@ function GroupDetails({ group, onDeletingChange }: GroupDetailsProps) {
           )
         }
         sidebar={<GroupProperties group={group} />}
-      />
+      >
+        <GroupTabs groupId={group.id} permissions={groupPermissions} />
+      </DetailLayout>
     </>
+  );
+}
+
+type GroupTabsProps = {
+  groupId: string;
+  // What the signed-in identity may do to the group, which decides the visible tabs.
+  permissions: GroupPermissions;
+};
+
+// The tabs of a group's page, which the URL's ?tab= selects; a missing or hidden one selects the
+// first visible tab. Without a visible tab, it renders nothing.
+function GroupTabs({ groupId, permissions }: GroupTabsProps) {
+  const { tab } = route.useSearch();
+  const navigate = route.useNavigate();
+  const visibleTabs: Array<GroupTab> = permissions.canViewMembers ? ["members"] : [];
+  const selected = tab !== undefined && visibleTabs.includes(tab) ? tab : visibleTabs.at(0);
+
+  if (selected === undefined) {
+    return undefined;
+  }
+  const select = (key: Key) => {
+    const next = groupTabs.find((id) => id === key);
+    void navigate({ search: (previous) => ({ ...previous, tab: next }), replace: true });
+  };
+  return (
+    <Tabs selectedKey={selected} onSelectionChange={select}>
+      <TabList aria-label={m.groupTabs()}>
+        <Tab id="members" icon={IconUsers}>
+          {m.groupMembers()}
+        </Tab>
+      </TabList>
+      <TabPanel id="members">
+        <MembersTab groupId={groupId} permissions={permissions} />
+      </TabPanel>
+    </Tabs>
   );
 }
 

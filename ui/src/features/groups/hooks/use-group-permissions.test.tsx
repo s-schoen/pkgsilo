@@ -25,6 +25,7 @@ const nothing = {
   canReadMembers: false,
   canAddMember: false,
   canRemoveMember: false,
+  canViewMembers: false,
 };
 
 // Renders the hook once the permissions list has loaded.
@@ -83,6 +84,7 @@ describe("useGroupPermissions", () => {
       canReadMembers: true,
       canAddMember: true,
       canRemoveMember: true,
+      canViewMembers: true,
     });
     expect(result.current.of({ ...admins, allowedActions: [] })).toEqual(nothing);
   });
@@ -90,8 +92,8 @@ describe("useGroupPermissions", () => {
   it.each([
     ["group:delete", { canDelete: true }],
     ["group:update:name", { canEdit: { name: true } }],
-    ["group:readMembers", { canReadMembers: true }],
-    ["group:addMember", { canAddMember: true }],
+    ["group:readMembers", { canReadMembers: true, canViewMembers: true }],
+    ["group:addMember", { canAddMember: true, canViewMembers: true }],
     ["group:removeMember", { canRemoveMember: true }],
   ] as const)("allows only what %s allows", async (action, expected) => {
     server.use(...signedIn());

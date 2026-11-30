@@ -279,5 +279,56 @@
   "groupActions": "Aktionen der Gruppe",
   "groupDelete": "Löschen",
   "groupDeleteTitle": "{name} löschen?",
-  "groupDeleteDescription": "Die Gruppe und ihre Mitgliedschaften werden gelöscht. Ihre Mitglieder behalten ihre Identitäten. Das lässt sich nicht rückgängig machen."
+  "groupDeleteDescription": "Die Gruppe und ihre Mitgliedschaften werden gelöscht. Ihre Mitglieder behalten ihre Identitäten. Das lässt sich nicht rückgängig machen.",
+  "groupTabs": "Bereiche der Gruppe",
+  "groupMembers": "Mitglieder",
+  "groupMemberName": "Name",
+  "groupMemberAddedBy": "Hinzugefügt von",
+  "groupMemberAddedAt": "Hinzugefügt",
+  "groupMembersEmpty": "Noch keine Mitglieder.",
+  "groupMemberAdd": "Mitglied hinzufügen",
+  "groupMemberRemove": "Entfernen",
+  "groupMembersRemoveTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Mitglied aus der Gruppe entfernen?",
+        "countPlural=other": "{count} Mitglieder aus der Gruppe entfernen?"
+      }
+    }
+  ],
+  "groupMembersRemoveDescription": "Sie behalten ihre Identitäten und können wieder hinzugefügt werden.",
+  "groupMemberRemoved": "{name} aus der Gruppe entfernt.",
+  "groupMembersRemoved": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Mitglied entfernt.",
+        "countPlural=other": "{count} Mitglieder entfernt."
+      }
+    }
+  ],
+  "groupMembersRemovedPartly": "{removed} von {count} Mitgliedern entfernt. Die übrigen konnten nicht entfernt werden.",
+  "groupMembersRemoveFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Das Mitglied konnte nicht entfernt werden. Versuche es gleich noch einmal.",
+        "countPlural=other": "Die Mitglieder konnten nicht entfernt werden. Versuche es gleich noch einmal."
+      }
+    }
+  ],
+  "groupMembersRemoveForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst dieses Mitglied nicht entfernen.",
+        "countPlural=other": "Du darfst diese Mitglieder nicht entfernen."
+      }
+    }
+  ]
 }

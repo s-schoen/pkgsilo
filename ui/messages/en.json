@@ -279,5 +279,56 @@
   "groupActions": "Group actions",
   "groupDelete": "Delete",
   "groupDeleteTitle": "Delete {name}?",
-  "groupDeleteDescription": "The group and its memberships are deleted. Its members keep their identities. This can't be undone."
+  "groupDeleteDescription": "The group and its memberships are deleted. Its members keep their identities. This can't be undone.",
+  "groupTabs": "Group sections",
+  "groupMembers": "Members",
+  "groupMemberName": "Name",
+  "groupMemberAddedBy": "Added by",
+  "groupMemberAddedAt": "Added",
+  "groupMembersEmpty": "No members yet.",
+  "groupMemberAdd": "Add member",
+  "groupMemberRemove": "Remove",
+  "groupMembersRemoveTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Remove {count} member from the group?",
+        "countPlural=other": "Remove {count} members from the group?"
+      }
+    }
+  ],
+  "groupMembersRemoveDescription": "They keep their identities and can be added again.",
+  "groupMemberRemoved": "Removed {name} from the group.",
+  "groupMembersRemoved": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Removed {count} member.",
+        "countPlural=other": "Removed {count} members."
+      }
+    }
+  ],
+  "groupMembersRemovedPartly": "Removed {removed} of {count} members. The others couldn't be removed.",
+  "groupMembersRemoveFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Removing the member failed. Try again in a moment.",
+        "countPlural=other": "Removing the members failed. Try again in a moment."
+      }
+    }
+  ],
+  "groupMembersRemoveForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not remove this member.",
+        "countPlural=other": "You may not remove these members."
+      }
+    }
+  ]
 }
