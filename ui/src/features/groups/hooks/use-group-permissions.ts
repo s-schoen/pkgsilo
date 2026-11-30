@@ -10,6 +10,12 @@ import type { Action } from "@/features/permissions/types/action.ts";
 // /groups/new guards with them too (requirePermission).
 export const groupCreateActions = ["group:create:name"] as const satisfies ReadonlyArray<Action>;
 
+// Whether the signed-in identity may read the group's members, for the route's loader, which loads
+// them only then (preloadGroupMembers); the JSX takes of(group).canReadMembers.
+export function canReadGroupMembers(group: GroupResponse): boolean {
+  return allows(group, "group:readMembers");
+}
+
 // What the signed-in identity may do to one group.
 export type GroupPermissions = {
   canDelete: boolean;
@@ -17,6 +23,9 @@ export type GroupPermissions = {
   canReadMembers: boolean;
   canAddMember: boolean;
   canRemoveMember: boolean;
+  // Whether the group's page shows its Members tab, which it does to an actor that may read or add
+  // members.
+  canViewMembers: boolean;
 };
 
 // What the signed-in identity may do with groups, as named booleans for the JSX: canList, to open
@@ -32,9 +41,10 @@ export function useGroupPermissions() {
     (group: GroupResponse): GroupPermissions => ({
       canDelete: allows(group, "group:delete"),
       canEdit: { name: allows(group, "group:update:name") },
-      canReadMembers: allows(group, "group:readMembers"),
+      canReadMembers: canReadGroupMembers(group),
       canAddMember: allows(group, "group:addMember"),
       canRemoveMember: allows(group, "group:removeMember"),
+      canViewMembers: canReadGroupMembers(group) || allows(group, "group:addMember"),
     }),
     [],
   );

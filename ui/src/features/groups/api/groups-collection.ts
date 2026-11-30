@@ -34,6 +34,13 @@ function isInsertGroupMetadata(metadata: unknown): metadata is InsertGroupMetada
   );
 }
 
+// The query key of the groups that the identity identityId is a member of (GET
+// /groups?member=<id>), which the identity page's Groups tab lists: a change of the identity's
+// memberships invalidates it.
+export function identityGroupsQueryKey(identityId: string) {
+  return getListGroupsQueryKey({ member: identityId });
+}
+
 // The most groups that a page of the API's list holds.
 const pageSize = 100;
 

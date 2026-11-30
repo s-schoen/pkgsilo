@@ -4,7 +4,14 @@ import { apiProblem } from "@/features/identities/utils/api-problem.ts";
 export const groupProblemTypes = {
   groupNotFound: "https://pkgsilo/problems/group-not-found",
   groupNameTaken: "https://pkgsilo/problems/group-name-taken",
+  memberNotFound: "https://pkgsilo/problems/member-not-found",
 };
+
+// The API's 404 for removing an identity that isn't a member of the group.
+export function isMemberNotFound(error: unknown): boolean {
+  const { status, info } = apiProblem(error);
+  return status === 404 && info?.type === groupProblemTypes.memberNotFound;
+}
 
 // The API's 404 for a group that doesn't exist, or that the actor can't read, which it answers
 // alike.
