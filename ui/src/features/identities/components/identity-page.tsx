@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { useGetCurrentSession } from "@/api/gen/client/sessions/sessions.ts";
 import { NotFound } from "@/components/errors/not-found.tsx";
+import { InlineTextFieldForm } from "@/components/form/inline-text-field-form.tsx";
 import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -17,7 +18,6 @@ import { identitiesCollection } from "@/features/identities/api/identities-colle
 import { passwordQueryOptions } from "@/features/identities/api/password-query.ts";
 import { APIKeysTab } from "@/features/identities/components/api-keys-tab.tsx";
 import { IdentityProperties } from "@/features/identities/components/identity-properties.tsx";
-import { IdentityTextField } from "@/features/identities/components/identity-text-field.tsx";
 import { PasswordDialog } from "@/features/identities/components/password-dialog.tsx";
 import { useAPIKeyPermissions } from "@/features/identities/hooks/use-api-key-permissions.ts";
 import { useDeleteIdentities } from "@/features/identities/hooks/use-delete-identities.ts";
@@ -123,7 +123,7 @@ function IdentityDetails({ identity, onDeletingChange }: IdentityDetailsProps) {
           identity.displayName === undefined ? (
             <h1>{name}</h1>
           ) : (
-            <IdentityTextField
+            <InlineTextFieldForm
               value={identity.displayName}
               schema={displayNameSchema}
               label={m.identityDisplayName()}

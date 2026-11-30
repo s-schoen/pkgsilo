@@ -5,10 +5,10 @@ import IconLock from "@tabler/icons-react/icons/IconLock";
 import IconUserEdit from "@tabler/icons-react/icons/IconUserEdit";
 import IconUserPlus from "@tabler/icons-react/icons/IconUserPlus";
 
+import { InlineTextFieldForm } from "@/components/form/inline-text-field-form.tsx";
 import { PropertyItem, PropertyList } from "@/components/ui/property-list";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { IdentityReference } from "@/features/identities/components/identity-reference.tsx";
-import { IdentityTextField } from "@/features/identities/components/identity-text-field.tsx";
 import { usernameSchema } from "@/features/identities/utils/identity-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
@@ -44,7 +44,7 @@ export function IdentityProperties({
     <PropertyList>
       {username !== undefined && (
         <PropertyItem icon={IconAt} label={m.username()}>
-          <IdentityTextField
+          <InlineTextFieldForm
             value={username}
             schema={usernameSchema}
             label={m.username()}
