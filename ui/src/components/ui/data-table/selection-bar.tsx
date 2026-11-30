@@ -1,4 +1,3 @@
-import IconTrash from "@tabler/icons-react/icons/IconTrash";
 import IconX from "@tabler/icons-react/icons/IconX";
 
 import { Button } from "@/components/ui/button";
@@ -6,7 +5,7 @@ import { applicableActions } from "@/components/ui/data-table/bulk-actions.ts";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { m } from "@/paraglide/messages.js";
 
-import type { DataTableBulkAction } from "@/components/ui/data-table/types.ts";
+import type { DataTableBulkAction, DataTableDeleteText } from "@/components/ui/data-table/types.ts";
 import type { RowData } from "@tanstack/react-table";
 
 import styles from "@/components/ui/data-table/data-table.module.css";
@@ -24,6 +23,8 @@ type SelectionBarProps<TData extends RowData> = {
   deletable: Array<TData>;
   // Asks before it deletes the rows.
   onDelete: (rows: Array<TData>) => void;
+  // Delete's words and icon.
+  deleteText: DataTableDeleteText;
   onClear: () => void;
 };
 
@@ -36,6 +37,7 @@ export function SelectionBar<TData extends RowData>({
   onAction,
   deletable,
   onDelete,
+  deleteText,
   onClear,
 }: SelectionBarProps<TData>) {
   const isRunning = runningAction !== undefined;
@@ -72,13 +74,13 @@ export function SelectionBar<TData extends RowData>({
       {deletable.length > 0 && (
         <Button
           variant="danger-outline"
-          icon={IconTrash}
+          icon={deleteText.icon}
           isDisabled={isRunning}
           onPress={() => {
             onDelete(deletable);
           }}
         >
-          {m.dataTableDelete()}
+          {deleteText.label()}
         </Button>
       )}
     </div>
