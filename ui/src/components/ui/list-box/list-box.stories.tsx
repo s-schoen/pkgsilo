@@ -1,3 +1,4 @@
+import IconUsers from "@tabler/icons-react/icons/IconUsers";
 import { expect, fn } from "storybook/test";
 
 import preview from "#.storybook/preview";
@@ -7,9 +8,9 @@ import { m } from "@/paraglide/messages.js";
 import type { ComponentProps } from "react";
 
 const groups = [
-  { id: "admins", name: "Administrators" },
-  { id: "maintainers", name: "Maintainers" },
-  { id: "readers", name: "Readers" },
+  { id: "admins", name: "Administrators", members: "2 members" },
+  { id: "maintainers", name: "Maintainers", members: "5 members" },
+  { id: "readers", name: "Readers", members: "12 members" },
 ];
 
 type Group = (typeof groups)[number];
@@ -72,5 +73,37 @@ export const Empty = meta.story({
   args: { items: [] },
   play: async ({ canvas }) => {
     await expect(canvas.getByText(m.noResults())).toBeVisible();
+  },
+});
+
+// The options of the groups with a leading icon and their member counts as descriptions.
+function DescribedGroupListBox(props: Omit<ComponentProps<typeof ListBox<Group>>, "children">) {
+  return (
+    <ListBox {...props}>
+      {(group) => (
+        <ListBoxItem
+          id={group.id}
+          description={group.members}
+          leading={<IconUsers aria-hidden width="1.2em" height="1.2em" />}
+        >
+          {group.name}
+        </ListBoxItem>
+      )}
+    </ListBox>
+  );
+}
+
+// An option with a leading element and a description below its text, which both name it; the
+// leading icon is decorative.
+export const WithDescription = meta.story({
+  render: (args) => <DescribedGroupListBox {...args} />,
+  play: async ({ args, canvas, userEvent }) => {
+    const option = canvas.getByRole("option", { name: "Maintainers 5 members" });
+    await expect(canvas.getByText("12 members")).toBeVisible();
+
+    await userEvent.click(option);
+
+    await expect(option).toHaveAttribute("aria-selected", "true");
+    await expect(args.onSelectionChange).toHaveBeenCalledOnce();
   },
 });

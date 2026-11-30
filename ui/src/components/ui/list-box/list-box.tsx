@@ -6,6 +6,7 @@ import {
 
 import { m } from "@/paraglide/messages.js";
 
+import type { ReactNode } from "react";
 import type {
   ListBoxItemProps as AriaListBoxItemProps,
   ListBoxProps as AriaListBoxProps,
@@ -30,15 +31,28 @@ export function ListBox<T extends object>(props: ListBoxProps<T>) {
 }
 
 type ListBoxItemProps = Omit<AriaListBoxItemProps, "children" | "className" | "style"> & {
-  // The option's text: a name of the API's data, or a message.
+  // The option's text: a name of the API's data, or a message. It's what a ComboBox's input shows
+  // once the option is picked, and what it filters by.
   children: string;
+  // A second line below the text, smaller, as an identity's @username: the API's data, or a
+  // message. The option's name is its content, the text and this line: React Aria's label and
+  // description slots would name it by the text alone, which axe rejects, since its visible text
+  // must be part of its name (label-content-name-mismatch).
+  description?: string;
+  // A decorative element before the text, as an avatar, hidden from screen readers (aria-hidden).
+  leading?: ReactNode;
 };
 
-// An option of a ListBox: its text, and a check while it's selected.
-export function ListBoxItem({ children, ...props }: ListBoxItemProps) {
+// An option of a ListBox: its text, and a check while it's selected; with a leading element and a
+// description where it has them.
+export function ListBoxItem({ children, description, leading, ...props }: ListBoxItemProps) {
   return (
     <AriaListBoxItem {...props} textValue={props.textValue ?? children} className={styles.item}>
-      <span className={styles.label}>{children}</span>
+      {leading}
+      <span className={styles.texts}>
+        <span className={styles.label}>{children}</span>
+        {description !== undefined && <span className={styles.description}>{description}</span>}
+      </span>
       <IconCheck aria-hidden className={styles.check} />
     </AriaListBoxItem>
   );
