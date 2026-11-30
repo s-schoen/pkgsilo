@@ -265,5 +265,15 @@
         "countPlural=other": "Du darfst diese Gruppen nicht löschen."
       }
     }
-  ]
+  ],
+  "groupUpdatedBy": "Aktualisiert von",
+  "groupNameRequired": "Gib einen Namen ein.",
+  "groupNameInvalid": "Verwende höchstens 128 Zeichen, ohne Zeilenumbrüche.",
+  "groupNameTaken": "Eine andere Gruppe hat diesen Namen.",
+  "groupSaveFailed": "Die Änderung konnte nicht gespeichert werden. Versuche es gleich noch einmal.",
+  "groupSaveForbidden": "Du darfst diese Änderung nicht vornehmen.",
+  "groupActions": "Aktionen der Gruppe",
+  "groupDelete": "Löschen",
+  "groupDeleteTitle": "{name} löschen?",
+  "groupDeleteDescription": "Die Gruppe und ihre Mitgliedschaften werden gelöscht. Ihre Mitglieder behalten ihre Identitäten. Das lässt sich nicht rückgängig machen."
 }
