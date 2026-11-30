@@ -1,3 +1,4 @@
+import { GroupResponseAllowedActionsItem } from "@/api/gen/client/model/groupResponseAllowedActionsItem.ts";
 import { IdentityResponseAllowedActionsItem } from "@/api/gen/client/model/identityResponseAllowedActionsItem.ts";
 import { KeyResponseAllowedActionsItem } from "@/api/gen/client/model/keyResponseAllowedActionsItem.ts";
 import { PasswordResponseAllowedActionsItem } from "@/api/gen/client/model/passwordResponseAllowedActionsItem.ts";
@@ -77,6 +78,14 @@ export function identityActions(
   id: string,
 ): Array<IdentityResponseAllowedActionsItem> {
   return Object.values(IdentityResponseAllowedActionsItem).filter((action) =>
+    isAllowed(actor, action, id),
+  );
+}
+
+// The allowedActions of the group with this id, as actor reads it: the admin may do everything,
+// the others only read its members.
+export function groupActions(actor: Actor, id: string): Array<GroupResponseAllowedActionsItem> {
+  return Object.values(GroupResponseAllowedActionsItem).filter((action) =>
     isAllowed(actor, action, id),
   );
 }

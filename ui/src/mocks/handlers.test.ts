@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { listAPIKeys } from "@/api/gen/client/api-keys/api-keys.ts";
-import { listIdentities, patchIdentity } from "@/api/gen/client/identities/identities.ts";
+import { listGroupMembers, listGroups } from "@/api/gen/client/groups/groups.ts";
+import {
+  deleteIdentity,
+  listIdentities,
+  patchIdentity,
+} from "@/api/gen/client/identities/identities.ts";
 import { getPassword, setPassword } from "@/api/gen/client/passwords/passwords.ts";
 import { listPermissions } from "@/api/gen/client/permissions/permissions.ts";
 import {
@@ -11,6 +16,7 @@ import {
 } from "@/api/gen/client/sessions/sessions.ts";
 import { allActions } from "@/mocks/actions.ts";
 import { fixedPassword } from "@/mocks/credentials-data.ts";
+import { fixedGroups } from "@/mocks/groups-data.ts";
 import { createHandlers } from "@/mocks/handlers.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
 import { errorOf } from "@/test/api-error.ts";
@@ -111,6 +117,19 @@ describe("createHandlers", () => {
 
     expect((await errorOf(getCurrentSession())).status).toBe(401);
     expect((await createSession({ username: "self", password: "new" })).status).toBe(201);
+  });
+
+  it("serves the fixed groups, and drops a deleted identity's memberships", async () => {
+    const readerGroups = await listGroups({ member: readerId });
+    const [group] = readerGroups.data.data;
+
+    expect(fixedGroups.map(({ id }) => id)).toContain(group.id);
+    expect(group.allowedActions).toContain("group:delete");
+    await deleteIdentity(readerId);
+
+    expect((await listGroups({ member: readerId })).data.data).toEqual([]);
+    const members = await listGroupMembers(group.id);
+    expect(members.data.data.map(({ identityId }) => identityId)).not.toContain(readerId);
   });
 
   it("lists only the actor's own permissions", async () => {
