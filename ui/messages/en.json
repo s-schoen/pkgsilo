@@ -226,5 +226,44 @@
   "apiKeyCreatedTitle": "API key created",
   "apiKeyCopyNow": "Copy this key now. You won't be able to see it again.",
   "apiKeyCopy": "Copy API key",
-  "done": "Done"
+  "done": "Done",
+  "groups": "Groups",
+  "groupName": "Name",
+  "groupCreatedBy": "Created by",
+  "groupCreatedAt": "Created",
+  "groupUpdatedAt": "Updated",
+  "groupNew": "New group",
+  "groupsEmpty": "No groups yet.",
+  "groupDeleted": "Deleted {name}.",
+  "groupsDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleted {count} group.",
+        "countPlural=other": "Deleted {count} groups."
+      }
+    }
+  ],
+  "groupsDeletedPartly": "Deleted {deleted} of {count} groups. The others couldn't be deleted.",
+  "groupsDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleting the group failed. Try again in a moment.",
+        "countPlural=other": "Deleting the groups failed. Try again in a moment."
+      }
+    }
+  ],
+  "groupsDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not delete this group.",
+        "countPlural=other": "You may not delete these groups."
+      }
+    }
+  ]
 }

@@ -1,5 +1,6 @@
 import IconHome from "@tabler/icons-react/icons/IconHome";
 import IconUsers from "@tabler/icons-react/icons/IconUsers";
+import IconUsersGroup from "@tabler/icons-react/icons/IconUsersGroup";
 import { useMatchRoute } from "@tanstack/react-router";
 
 import { NavItem, NavList, NavSection } from "@/components/ui/nav-list";
@@ -32,6 +33,14 @@ export function AppNavigation({ onNavigate }: { onNavigate?: () => void }) {
           isCurrent={matchRoute({ to: "/identities", fuzzy: true }) !== false}
         >
           {m.identities()}
+        </NavItem>
+        <NavItem
+          href="/groups"
+          icon={IconUsersGroup}
+          action="group:read"
+          isCurrent={matchRoute({ to: "/groups", fuzzy: true }) !== false}
+        >
+          {m.groups()}
         </NavItem>
       </NavSection>
     </NavList>

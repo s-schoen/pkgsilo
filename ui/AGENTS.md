@@ -55,7 +55,9 @@ The prek hooks `oxfmt` and `oxlint`, which runs `task ui:lint` and so stylelint 
 Rules:
 
 - Imports go one way: shared code (`api`, `components`, `hooks`, `lib`, `utils`) → `features` → `app`; `no-restricted-imports` in `oxlint.config.ts` checks it.
-  A route composes features: a feature imports no other feature, which no lint rule checks, except the permissions feature, which a resource's permissions hook imports (`ui/docs/agents/permissions.md`).
+  A route composes features, and a feature may import another, as the groups feature imports the identities feature's names and avatars, but never in a cycle: `import/no-cycle` checks it.
+  Every resource feature imports the permissions feature in its permissions hook (`ui/docs/agents/permissions.md`).
+  When two features would need each other, the one that knows the other provides its component, and the route passes it into the other's page, such as a tab through a slot of the page.
 - Import the file itself through the `@/` alias, as in `@/features/home/components/home-page.tsx`.
   A component of the UI library is the exception: import it by its folder, as `@/components/ui/button`, whose `index.ts` is its public API; `no-restricted-imports` checks it.
 - File names are kebab-case, except the route files, whose names are the URL's syntax.

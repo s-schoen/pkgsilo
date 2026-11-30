@@ -31,7 +31,7 @@ Where an object is in hand, ask its `allowedActions`; ask the list only for what
 - `utils/require-permission.ts`: the route guard (below).
 - `utils/invalidate-on-forbidden.ts`: the freshness rule (below).
 
-The resource features import the permissions feature in their permissions hook, the one exception to "a feature imports no other feature".
+The resource features import the permissions feature in their permissions hook; features may import each other as long as no cycle forms (`import/no-cycle`), and the permissions feature imports no resource feature.
 
 ## A resource's permissions hook
 

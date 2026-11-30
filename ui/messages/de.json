@@ -226,5 +226,44 @@
   "apiKeyCreatedTitle": "API-Schlüssel erstellt",
   "apiKeyCopyNow": "Kopiere diesen Schlüssel jetzt. Du wirst ihn nicht noch einmal sehen können.",
   "apiKeyCopy": "API-Schlüssel kopieren",
-  "done": "Fertig"
+  "done": "Fertig",
+  "groups": "Gruppen",
+  "groupName": "Name",
+  "groupCreatedBy": "Erstellt von",
+  "groupCreatedAt": "Erstellt",
+  "groupUpdatedAt": "Aktualisiert",
+  "groupNew": "Neue Gruppe",
+  "groupsEmpty": "Noch keine Gruppen.",
+  "groupDeleted": "{name} gelöscht.",
+  "groupsDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Gruppe gelöscht.",
+        "countPlural=other": "{count} Gruppen gelöscht."
+      }
+    }
+  ],
+  "groupsDeletedPartly": "{deleted} von {count} Gruppen gelöscht. Die übrigen konnten nicht gelöscht werden.",
+  "groupsDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Die Gruppe konnte nicht gelöscht werden. Versuche es gleich noch einmal.",
+        "countPlural=other": "Die Gruppen konnten nicht gelöscht werden. Versuche es gleich noch einmal."
+      }
+    }
+  ],
+  "groupsDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst diese Gruppe nicht löschen.",
+        "countPlural=other": "Du darfst diese Gruppen nicht löschen."
+      }
+    }
+  ]
 }
