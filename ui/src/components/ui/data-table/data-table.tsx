@@ -1,3 +1,4 @@
+import IconTrash from "@tabler/icons-react/icons/IconTrash";
 import { functionalUpdate, useTable } from "@tanstack/react-table";
 import { useTanStackTableDevtools } from "@tanstack/react-table-devtools";
 import { useMemo, useRef, useState } from "react";
@@ -28,6 +29,7 @@ import type { RowMenuItems } from "@/components/ui/data-table/row-menu-items.ts"
 import type {
   DataTableBulkAction,
   DataTableColumnDef,
+  DataTableDeleteText,
   DataTableFeatures,
   DataTableFilterState,
   DataTableGroupingOption,
@@ -50,6 +52,14 @@ const allVisible: ColumnVisibilityState = {};
 const noBulkActions: Array<never> = [];
 const noSelection: RowSelectionState = {};
 const noGroupingOptions: Array<never> = [];
+
+// The delete's own words and icon.
+const deleteDefaults: DataTableDeleteText = {
+  label: m.dataTableDelete,
+  title: (count) => m.dataTableDeleteTitle({ count }),
+  description: m.dataTableDeleteDescription,
+  icon: IconTrash,
+};
 
 // A row's context menu: the rows it acts on, its name and its items, which it keeps while it
 // closes.
@@ -118,6 +128,9 @@ export type DataTableProps<TData extends RowData> = {
   // The rows that onDelete can delete; every row when it's missing. Delete shows while one of the
   // selected rows qualifies, onDelete gets only those, and the confirmation counts them.
   canDelete?: (row: TData) => boolean;
+  // The words and icon of onDelete's button, menu item and confirmation, for rows that leave the
+  // list without being deleted, such as "Remove" for a group's members; Delete's by default.
+  deleteText?: DataTableDeleteText;
   // Whether the toolbar offers the Display popover; a short list in a page's tab, whose order and
   // properties are fixed, leaves it out.
   hasDisplayOptions?: boolean;
@@ -151,6 +164,7 @@ export function DataTable<TData extends RowData>({
   bulkActions = noBulkActions,
   onDelete,
   canDelete,
+  deleteText = deleteDefaults,
   hasDisplayOptions = true,
   toolbarActions,
   groupingOptions = noGroupingOptions,
@@ -452,6 +466,7 @@ export function DataTable<TData extends RowData>({
               runningAction={runningAction}
               onAction={runAction}
               deletable={deletableRows(selectedRows.map((row) => row.original))}
+              deleteText={deleteText}
               onDelete={askDelete}
               onClear={clearSelection}
             />
@@ -474,15 +489,16 @@ export function DataTable<TData extends RowData>({
           items={menu.items}
           onAction={runAction}
           onDelete={askDelete}
+          deleteText={deleteText}
         />
       )}
       {onDelete && (
         <ConfirmDialog
           isOpen={isDeleteOpen}
           onOpenChange={setDeleteOpen}
-          title={m.dataTableDeleteTitle({ count: deleting.length })}
-          description={m.dataTableDeleteDescription()}
-          confirmLabel={m.dataTableDelete()}
+          title={deleteText.title(deleting.length)}
+          description={deleteText.description()}
+          confirmLabel={deleteText.label()}
           onConfirm={async () => {
             await onDelete(deleting);
             table.resetRowSelection();

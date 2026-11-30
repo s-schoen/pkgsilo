@@ -6,6 +6,7 @@ import IconClock from "@tabler/icons-react/icons/IconClock";
 import IconKey from "@tabler/icons-react/icons/IconKey";
 import IconShield from "@tabler/icons-react/icons/IconShield";
 import IconUser from "@tabler/icons-react/icons/IconUser";
+import IconUserMinus from "@tabler/icons-react/icons/IconUserMinus";
 // Only the package root exports RouterProvider.
 import { RouterProvider } from "react-aria-components";
 import { expect, fireEvent, fn, screen, waitFor, within } from "storybook/test";
@@ -52,6 +53,8 @@ const text = {
   revoked: "Revoked",
   empty: "No API keys yet. Create one to publish packages from CI.",
   revoke: "Revoke",
+  remove: "Remove",
+  removeDescription: "The keys stay; only the team loses them.",
   emptyMessage: "No API keys yet.",
   create: "New API key",
 };
@@ -1047,6 +1050,46 @@ export const ContextMenuMixedSelection = meta.story({
     await userEvent.click(within(dialog).getByRole("button", { name: m.dataTableDelete() }));
 
     await expect(args.onDelete).toHaveBeenCalledWith([keys[2]]);
+  },
+});
+
+// With deleteText, the delete has the page's words and icon, as "Remove" for rows that leave the list
+// without being deleted: the selection's button, the row's menu and the confirmation use them.
+export const DeleteWithOwnText = meta.story({
+  args: {
+    onDelete: fn(),
+    deleteText: {
+      label: () => text.remove,
+      title: (count) => `Remove ${String(count)} keys from the team?`,
+      description: () => text.removeDescription,
+      icon: IconUserMinus,
+    },
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const menu = await rightClick(userEvent, canvas.getByRole("row", { name: "ci-publish" }));
+    await expect(menuItemNames(menu)).toEqual([
+      m.dataTableOpen(),
+      m.dataTableOpenInNewTab(),
+      text.remove,
+    ]);
+    await userEvent.keyboard("{Escape}");
+    await waitForMenuToClose();
+
+    // The menu selected ci-publish; backup-mirror joins it.
+    await userEvent.click(selectionBox(canvas.getByRole("row", { name: "backup-mirror" })));
+    await expect(canvas.getByText(selectedCount(2))).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: m.dataTableDelete() }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: text.remove }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Remove 2 keys from the team?",
+    });
+    await expect(within(dialog).getByText(text.removeDescription)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: text.remove }));
+
+    await expect(args.onDelete).toHaveBeenCalledWith([keys[0], keys[2]]);
   },
 });
 

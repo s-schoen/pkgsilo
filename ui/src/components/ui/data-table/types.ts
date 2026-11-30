@@ -152,6 +152,19 @@ export type DataTableGroupingOption = {
   compareValues?: (left: unknown, right: unknown) => number;
 };
 
+// The words and icon of the table's delete, for rows that leave a list without being deleted, such
+// as a group's members, whom the group's page removes: the selection's button, the row menu's item
+// and the confirmation all use them.
+export type DataTableDeleteText = {
+  // The button's, the menu item's and the confirmation's text: a message.
+  label: Message;
+  // The confirmation's title, by how many rows it asks about.
+  title: (count: number) => string;
+  // The confirmation's text below its title: a message.
+  description: Message;
+  icon: TablerIcon;
+};
+
 // An action on the selected rows, besides delete, such as revoking API keys: the toolbar offers it
 // while one of the selected rows qualifies.
 export type DataTableBulkAction<TData extends RowData> = {

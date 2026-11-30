@@ -8,6 +8,7 @@ export type {
   DataTableColumn,
   DataTableColumnDef,
   DataTableColumnMeta,
+  DataTableDeleteText,
   DataTableFilterState,
   DataTableGroupingOption,
   DataTableOption,

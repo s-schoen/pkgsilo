@@ -1,12 +1,11 @@
 import IconArrowRight from "@tabler/icons-react/icons/IconArrowRight";
 import IconExternalLink from "@tabler/icons-react/icons/IconExternalLink";
-import IconTrash from "@tabler/icons-react/icons/IconTrash";
 
 import { ContextMenu, MenuItem, MenuSection, MenuSeparator } from "@/components/ui/menu";
 import { m } from "@/paraglide/messages.js";
 
 import type { RowMenuItems } from "@/components/ui/data-table/row-menu-items.ts";
-import type { DataTableBulkAction } from "@/components/ui/data-table/types.ts";
+import type { DataTableBulkAction, DataTableDeleteText } from "@/components/ui/data-table/types.ts";
 import type { ContextMenuPoint } from "@/components/ui/menu";
 import type { RowData } from "@tanstack/react-table";
 import type { ReactNode, RefObject } from "react";
@@ -25,6 +24,8 @@ type RowMenuProps<TData extends RowData> = {
   onAction: (action: DataTableBulkAction<TData>, rows: Array<TData>) => Promise<void>;
   // Asks before it deletes the rows.
   onDelete: (rows: Array<TData>) => void;
+  // Delete's words and icon.
+  deleteText: DataTableDeleteText;
 };
 
 // The menu of a right-click, Shift+F10 or the context-menu key on a row: Open, Open in new tab, the
@@ -40,6 +41,7 @@ export function RowMenu<TData extends RowData>({
   items,
   onAction,
   onDelete,
+  deleteText,
 }: RowMenuProps<TData>) {
   const groups: Array<ReactNode> = [];
   if (items.open ?? items.href) {
@@ -95,13 +97,13 @@ export function RowMenu<TData extends RowData>({
       <MenuItem
         key="delete"
         id="delete"
-        icon={IconTrash}
+        icon={deleteText.icon}
         variant="danger"
         onAction={() => {
           onDelete(items.deletable);
         }}
       >
-        {m.dataTableDelete()}
+        {deleteText.label()}
       </MenuItem>,
     );
   }
