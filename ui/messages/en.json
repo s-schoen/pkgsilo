@@ -287,6 +287,14 @@
   "groupMemberAddedAt": "Added",
   "groupMembersEmpty": "No members yet.",
   "groupMemberAdd": "Add member",
+  "groupMemberIdentity": "Identity",
+  "groupMemberIdentitySearch": "Search by name or username",
+  "groupMemberIdentityRequired": "Pick an identity.",
+  "groupMemberIdentityNotFound": "This identity doesn't exist anymore.",
+  "groupMemberAddSubmit": "Add",
+  "groupMemberAdded": "Added {name} to the group.",
+  "groupMemberAddForbidden": "You may not add this member.",
+  "groupMemberAddFailed": "Adding the member failed. Try again in a moment.",
   "groupMemberRemove": "Remove",
   "groupMembersRemoveTitle": [
     {
