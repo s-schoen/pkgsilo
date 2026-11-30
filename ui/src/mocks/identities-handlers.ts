@@ -31,8 +31,13 @@ function deniedFields(
 // The handlers of the identities endpoints over store, for the mock API of `task ui:dev:mock`, as
 // actor: every identity carries the actions that actor may do to it (allowedActions), and a write
 // that actor may not do answers 403, a write of fields with fields-denied. Every identity is
-// readable to every persona. me in a path stands for actor.
-export function createIdentitiesHandlers(store: IdentitiesStore, actor: () => Actor) {
+// readable to every persona. me in a path stands for actor. onDelete hears of each deleted identity,
+// so that the stores that refer to identities drop what the API deletes with it.
+export function createIdentitiesHandlers(
+  store: IdentitiesStore,
+  actor: () => Actor,
+  onDelete: (id: string) => void = () => {},
+) {
   const withActions = (identity: IdentityResponse): IdentityResponse => ({
     ...identity,
     allowedActions: identityActions(actor(), identity.id),
@@ -116,7 +121,11 @@ export function createIdentitiesHandlers(store: IdentitiesStore, actor: () => Ac
         return problemResponse(forbidden);
       }
       const result = store.remove(id);
-      return result.ok ? new HttpResponse(null, { status: 204 }) : problemResponse(result.problem);
+      if (!result.ok) {
+        return problemResponse(result.problem);
+      }
+      onDelete(id);
+      return new HttpResponse(null, { status: 204 });
     }),
   ];
 }
