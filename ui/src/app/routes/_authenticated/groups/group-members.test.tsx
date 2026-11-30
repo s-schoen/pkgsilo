@@ -96,6 +96,36 @@ function removeMembers(removed: Array<string>, failing: Partial<Record<string, n
   });
 }
 
+// Answers an add with 204, or with a problem of this status and type, and records the added
+// identities' ids, whom the list handler then answers too.
+function addMembers(added: Array<string>, failure?: { status: number; type?: string }) {
+  return http.put("/api/v1/groups/:id/members/:identityId", ({ params }) => {
+    if (failure !== undefined) {
+      return HttpResponse.json(
+        { type: failure.type ?? "about:blank", title: "Failed", status: failure.status },
+        { status: failure.status, headers: { "Content-Type": "application/problem+json" } },
+      );
+    }
+    const id = String(params.identityId);
+    added.push(id);
+    stored = [
+      ...stored,
+      { identityId: id, createdBy: ada.id, createdAt: new Date().toISOString() },
+    ];
+    return new HttpResponse(null, { status: 204 });
+  });
+}
+
+// Opens the add member dialog from the toolbar, or the empty state, and picks the identity of this
+// name.
+async function pickMember(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole("button", { name: m.groupMemberAdd() }));
+  const dialog = await screen.findByRole("dialog", { name: m.groupMemberAdd() });
+  await user.type(within(dialog).getByRole("combobox", { name: m.groupMemberIdentity() }), name);
+  await user.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+  return dialog;
+}
+
 async function findMembers() {
   const grid = await screen.findByRole("grid", { name: m.groupMembers() });
   return within(grid).getAllByRole("row");
@@ -314,5 +344,115 @@ describe("/groups/$id's members", () => {
       expect(permissionRequests).toBeGreaterThan(before);
     });
     server.events.removeListener("request:start", onRequest);
+  });
+
+  it("adds a member, says so, and refreshes the members and the identity's groups", async () => {
+    stored = [adaMember];
+    const added: Array<string> = [];
+    server.use(...signedIn(), ...lists(builders), addMembers(added));
+    const clients = createTestClients();
+    const user = userEvent.setup();
+    renderRoute(`/groups/${builders.id}`, clients);
+    // The identity page's list of grace's groups, as if it had loaded.
+    clients.queryClient.setQueryData(identityGroupsQueryKey(grace.id), []);
+
+    await findMembers();
+    const dialog = await pickMember(user, grace.displayName);
+    await user.click(within(dialog).getByRole("button", { name: m.groupMemberAddSubmit() }));
+
+    expect(
+      await screen.findByText(m.groupMemberAdded({ name: grace.displayName })),
+    ).toBeInTheDocument();
+    expect(added).toEqual([grace.id]);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: m.groupMemberAdd() })).not.toBeInTheDocument();
+    });
+    expect(await screen.findByRole("row", { name: grace.displayName })).toBeInTheDocument();
+    expect(clients.queryClient.getQueryState(identityGroupsQueryKey(grace.id))?.isInvalidated).toBe(
+      true,
+    );
+  });
+
+  it("offers only the identities that aren't members yet", async () => {
+    server.use(...signedIn(), ...lists(builders));
+    const user = userEvent.setup();
+    renderRoute(`/groups/${builders.id}`);
+
+    await findMembers();
+    await user.click(screen.getByRole("button", { name: m.groupMemberAdd() }));
+    const dialog = await screen.findByRole("dialog", { name: m.groupMemberAdd() });
+    await user.type(within(dialog).getByRole("combobox", { name: m.groupMemberIdentity() }), "a");
+
+    // Its options would be named by grace's and ada's names.
+    expect(await screen.findByText(m.noResults())).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Grace|Ada/ })).not.toBeInTheDocument();
+  });
+
+  it("refreshes the permissions after adding the signed-in identity", async () => {
+    stored = [];
+    const added: Array<string> = [];
+    let permissionRequests = 0;
+    server.use(...signedIn(), ...lists(builders), addMembers(added));
+    const onRequest = ({ request }: { request: Request }) => {
+      if (new URL(request.url).pathname.endsWith("/permissions")) {
+        permissionRequests += 1;
+      }
+    };
+    server.events.on("request:start", onRequest);
+    const user = userEvent.setup();
+    renderRoute(`/groups/${builders.id}`);
+
+    // From the empty state.
+    expect(await screen.findByText(m.groupMembersEmpty())).toBeInTheDocument();
+    const dialog = await pickMember(user, ada.displayName);
+    const before = permissionRequests;
+    await user.click(within(dialog).getByRole("button", { name: m.groupMemberAddSubmit() }));
+
+    expect(
+      await screen.findByText(m.groupMemberAdded({ name: ada.displayName })),
+    ).toBeInTheDocument();
+    expect(added).toEqual([ada.id]);
+    await waitFor(() => {
+      expect(permissionRequests).toBeGreaterThan(before);
+    });
+    server.events.removeListener("request:start", onRequest);
+  });
+
+  it("shows an identity that the API doesn't find on the field, and keeps the dialog", async () => {
+    stored = [adaMember];
+    server.use(
+      ...signedIn(),
+      ...lists(builders),
+      addMembers([], { status: 404, type: "https://pkgsilo/problems/identity-not-found" }),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/groups/${builders.id}`);
+
+    await findMembers();
+    const dialog = await pickMember(user, grace.displayName);
+    await user.click(within(dialog).getByRole("button", { name: m.groupMemberAddSubmit() }));
+
+    const input = within(dialog).getByRole("combobox", { name: m.groupMemberIdentity() });
+    await waitFor(() => {
+      expect(input).toHaveAccessibleDescription(m.groupMemberIdentityNotFound());
+    });
+    expect(input).toHaveValue(grace.displayName);
+    expect(screen.getByRole("dialog", { name: m.groupMemberAdd() })).toBeInTheDocument();
+  });
+
+  it("says so when the actor may not add the member, and keeps the dialog", async () => {
+    stored = [adaMember];
+    server.use(...signedIn(), ...lists(builders), addMembers([], { status: 403 }));
+    const user = userEvent.setup();
+    renderRoute(`/groups/${builders.id}`);
+
+    await findMembers();
+    const dialog = await pickMember(user, grace.displayName);
+    await user.click(within(dialog).getByRole("button", { name: m.groupMemberAddSubmit() }));
+
+    expect(await screen.findByText(m.groupMemberAddForbidden())).toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox", { name: m.groupMemberIdentity() })).toHaveValue(
+      grace.displayName,
+    );
   });
 });

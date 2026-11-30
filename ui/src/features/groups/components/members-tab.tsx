@@ -2,7 +2,7 @@ import IconPlus from "@tabler/icons-react/icons/IconPlus";
 import IconUserMinus from "@tabler/icons-react/icons/IconUserMinus";
 import IconUsers from "@tabler/icons-react/icons/IconUsers";
 import { useLiveQuery } from "@tanstack/react-db";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { useGetCurrentSession } from "@/api/gen/client/sessions/sessions.ts";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import {
   groupMembersCollection,
   memberKey,
 } from "@/features/groups/api/group-members-collection.ts";
+import { AddMemberDialog } from "@/features/groups/components/add-member-dialog.tsx";
 import {
   memberColumns,
   memberName,
@@ -47,12 +48,15 @@ type MembersTabProps = {
 // route's loader has loaded into groupMembersCollection where the actor may read them, with the
 // search but without filters, grouping or display options. Each row links to the member's identity.
 // The user removes members, one or the selected ones, after a confirmation, where the actor may.
-// "Add member", in the toolbar and the empty state, shows where the actor may add members. An actor
-// that may only add members sees no list, only the empty state.
+// "Add member", in the toolbar and the empty state where the actor may add members, opens the dialog
+// that adds one (AddMemberDialog). An actor that may only add members sees no list, only the empty
+// state, whose button adds one.
 export function MembersTab({ groupId, permissions }: MembersTabProps) {
   const { canReadMembers, canAddMember, canRemoveMember } = permissions;
-  // TODO(groups-ui 07): opens the dialog that adds a member.
-  const openAdd = () => {};
+  const [isAdding, setAdding] = useState(false);
+  const openAdd = () => {
+    setAdding(true);
+  };
   const emptyState = (
     <DataTableEmptyState icon={IconUsers} message={m.groupMembersEmpty()}>
       {canAddMember && (
@@ -68,15 +72,27 @@ export function MembersTab({ groupId, permissions }: MembersTabProps) {
     </Button>
   );
 
-  return canReadMembers ? (
-    <MemberList
-      groupId={groupId}
-      canRemove={canRemoveMember}
-      emptyState={emptyState}
-      toolbarActions={addButton}
-    />
-  ) : (
-    emptyState
+  return (
+    <>
+      {canReadMembers ? (
+        <MemberList
+          groupId={groupId}
+          canRemove={canRemoveMember}
+          emptyState={emptyState}
+          toolbarActions={addButton}
+        />
+      ) : (
+        emptyState
+      )}
+      {canAddMember && (
+        <AddMemberDialog
+          groupId={groupId}
+          canReadMembers={canReadMembers}
+          isOpen={isAdding}
+          onOpenChange={setAdding}
+        />
+      )}
+    </>
   );
 }
 
