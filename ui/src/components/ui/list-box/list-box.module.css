@@ -11,6 +11,7 @@
   gap: var(--control-gap-md);
   align-items: center;
   min-block-size: var(--control-height-lg);
+  padding-block: var(--space-1);
   padding-inline: var(--space-2);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-tight);
@@ -29,12 +30,29 @@
   }
 }
 
-.label {
+/* The text and the description below it, as wide as the row leaves. */
+.texts {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-inline-size: 0;
+}
+
+.label,
+.description {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Metadata, as an identity's @username: smaller and quieter than the text. */
+.description {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+
+  .item[data-disabled] & {
+    color: var(--color-text-disabled);
+  }
 }
 
 .check {
