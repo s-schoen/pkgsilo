@@ -26,7 +26,12 @@ func Docs() openapi.Section {
 			{
 				Method: http.MethodGet, Pattern: "/", ID: "listGroups", Summary: "List groups",
 				Description: "Lists the groups that the caller may read, oldest first. The others are left out, as " +
-					"if they didn't exist.",
+					"if they didn't exist. With member, it lists only the groups that the identity is a member of " +
+					"and whose members the caller may read too; an identity that the caller may not read, or that " +
+					"doesn't exist, is a member of none.",
+				Parameters: []openapi.Parameter{
+					openapi.QueryIdentityID(memberParam, "The identity whose groups to list."),
+				},
 				Responses: []openapi.Response{openapi.Collection[GroupResponse]("A page of groups.")},
 			},
 			{

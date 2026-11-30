@@ -155,11 +155,22 @@ func TestTools_List(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mcp, svc := newTestClient(t)
-			svc.EXPECT().List(mock.Anything, apitest.Actor, tt.offset, tt.limit).Return(tt.page, nil)
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, tt.offset, tt.limit).Return(tt.page, nil)
 
 			mcp.Call("group_list", tt.args).AssertOutput(tt.want)
 		})
 	}
+}
+
+// TestTools_List_Member checks that group_list passes the member to the service.
+func TestTools_List_Member(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	member := uuid.MustParse("7c8d9e0f-1a2b-4c3d-9e4f-5a6b7c8d9e0f")
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Member: &member}, 0, 50).
+		Return(pagination.Page[service.Group]{Items: []service.Group{maintainers}}, nil)
+
+	mcp.Call("group_list", `{"member":"`+member.String()+`"}`).AssertOutput(`{"items":[` + maintainersJSON + `]}`)
 }
 
 func TestTools_Get(t *testing.T) {
@@ -320,6 +331,12 @@ func TestTools_InvalidArguments(t *testing.T) {
 			want: validation.Errors{"limit": errors.New("must be no greater than 100")},
 		},
 		{
+			name: "list malformed member",
+			tool: "group_list",
+			args: `{"member":"me"}`,
+			want: validation.Errors{"member": errors.New("must be a UUID")},
+		},
+		{
 			name: "list members",
 			tool: "group_list_members",
 			args: `{"groupId":"` + maintainers.ID.String() + `","offset":-1,"limit":101}`,
@@ -438,7 +455,8 @@ func TestTools_ServiceErrors(t *testing.T) {
 		wantInternal         = func(r *mcptest.Result) { r.AssertInternalError() }
 
 		expectList = func(svc *mocks.MockGroupService, err error) {
-			svc.EXPECT().List(mock.Anything, apitest.Actor, 0, 50).Return(pagination.Page[service.Group]{}, err)
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 0, 50).
+				Return(pagination.Page[service.Group]{}, err)
 		}
 		expectGet = func(svc *mocks.MockGroupService, err error) {
 			svc.EXPECT().Get(mock.Anything, apitest.Actor, maintainers.ID).Return(service.Group{}, err)

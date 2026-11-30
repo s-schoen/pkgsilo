@@ -42,6 +42,9 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 		Name: "group_list",
 		Description: "Lists the groups that the policies allow you to read, oldest first, one page at a time. " +
 			groupTerm + "Use it to find a group, such as by its name, since there is no search. " +
+			"With member, it lists only the groups that this identity is a member of, and only those whose " +
+			"members the policies allow you to read too; an identity that does not exist, or that the policies " +
+			"do not allow you to read, is a member of none. " +
 			mcpserver.PagingDescription + "Groups that you may not read are left out, as if they did not exist. " +
 			masking,
 		Kind: mcpserver.Read,
@@ -108,10 +111,10 @@ func (t *Tools) registerMembers(reg *mcpserver.Registry) {
 }
 
 func (t *Tools) list(
-	ctx context.Context, actor uuid.UUID, in mcpserver.ListInput,
+	ctx context.Context, actor uuid.UUID, in ListInput,
 ) (mcpserver.ListOutput[GroupOutput], error) {
 	page := in.Pagination()
-	groups, err := t.service.List(ctx, actor, page.Offset, page.Limit)
+	groups, err := t.service.List(ctx, actor, in.toFilter(), page.Offset, page.Limit)
 	if err != nil {
 		return mcpserver.ListOutput[GroupOutput]{}, translateError(err)
 	}

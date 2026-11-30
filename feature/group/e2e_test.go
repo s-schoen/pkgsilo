@@ -30,6 +30,7 @@ var (
 	memberNotFound   = envelope.DefineProblemType("member-not-found", "Member not found", http.StatusNotFound)
 	fieldsDenied     = envelope.DefineProblemType("fields-denied", "Fields denied", http.StatusForbidden)
 	invalidBody      = envelope.DefineProblemType("invalid-body", "Invalid request body", http.StatusUnprocessableEntity)
+	invalidQuery     = envelope.DefineProblemType("invalid-query", "Invalid query parameters", http.StatusBadRequest)
 	forbidden        = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
 )
 
@@ -326,6 +327,73 @@ func TestGroups_MemberReferences(t *testing.T) {
 	// 6. Delete ada.
 	api.Delete(identitiesPath + "/" + ada.String()).AssertNoContent()
 	assert.Empty(t, memberIDs(api, maintainersPath))
+}
+
+// TestGroups_ListByMember checks that the member filter lists an identity's groups, and only those whose
+// members the caller may read, of an identity that the caller may read:
+//
+//  1. Create ada with an API key, grace, and the groups maintainers with ada and grace as members, reviewers
+//     with ada, and empty: 201 and 204.
+//  2. As admin, list by ada: maintainers, then reviewers. By grace: maintainers. By an identity that doesn't
+//     exist: none. By me: administrators. By a value that is neither a UUID nor me: 400 invalid-query.
+//  3. Add a policy that lets ada read the groups that she is a member of, but not their members: 201. As ada,
+//     list all groups: maintainers and reviewers. List by me: none.
+//  4. Add a policy that lets ada read the members of maintainers: 201. As ada, list by me: maintainers. Its
+//     member list holds grace, but listing by grace, whom ada may not read, answers none.
+func TestGroups_ListByMember(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	grace := createIdentity(api, "grace")
+	maintainers, maintainersPath := createGroup(api, "maintainers")
+	addMembers(api, maintainersPath, ada.ID, grace)
+	reviewers, reviewersPath := createGroup(api, "reviewers")
+	addMembers(api, reviewersPath, ada.ID)
+	createGroup(api, "empty")
+
+	// 2. List by member as admin.
+	assert.Equal(t, withActions([]group{maintainers, reviewers}, allActions...),
+		listGroupsBy(api, ada.ID.String()))
+	assert.Equal(t, []uuid.UUID{maintainers.ID}, groupIDs(listGroupsBy(api, grace.String())))
+	assert.Empty(t, listGroupsBy(api, uuid.NewV4().String()))
+	assert.Equal(t, []uuid.UUID{apptest.AdministratorsGroup(t, api)}, groupIDs(listGroupsBy(api, "me")))
+	api.Get(groupsPath + "?member=ada").AssertProblemType(invalidQuery)
+
+	// 3. Read the groups, without their members.
+	addPolicy(t, api, `permit (
+		principal,
+		action in [Action::"group:read", Action::"group:readFields"],
+		resource is Group
+	) when { principal in resource };`)
+	assert.Equal(t, []uuid.UUID{maintainers.ID, reviewers.ID}, groupIDs(listGroups(asAda)))
+	assert.Empty(t, listGroupsBy(asAda, "me"))
+
+	// 4. Read the members of maintainers.
+	addPolicy(t, api, `permit (
+		principal == Identity::"`+ada.ID.String()+`",
+		action == Action::"group:readMembers",
+		resource == Group::"`+maintainers.ID.String()+`"
+	);`)
+	assert.Equal(t, []uuid.UUID{maintainers.ID}, groupIDs(listGroupsBy(asAda, "me")))
+	assert.Equal(t, []uuid.UUID{ada.ID, grace}, memberIDs(asAda, maintainersPath))
+	assert.Empty(t, listGroupsBy(asAda, grace.String()))
+}
+
+// listGroupsBy returns the groups of the member, an identity ID or me, that the client may read.
+func listGroupsBy(api *apitest.Client, member string) []group {
+	return api.Get(groupsPath + "?member=" + member).DecodeCollection[group](http.StatusOK).Data
+}
+
+// groupIDs returns the IDs of the groups, in order.
+func groupIDs(groups []group) []uuid.UUID {
+	ids := make([]uuid.UUID, len(groups))
+	for i, g := range groups {
+		ids[i] = g.ID
+	}
+
+	return ids
 }
 
 // addMembers adds the identities to the group at groupPath through the client.
@@ -772,6 +840,12 @@ func TestGroups_PatchByPolicy(t *testing.T) {
 var errMemberNotFound = mcpserver.DefineError("member_not_found",
 	"The identity is not a member of the group, or the policies do not allow you to read it. Nothing was changed.")
 
+// groupPage is the output of group_list.
+type groupPage struct {
+	Items      []group `json:"items"`
+	NextOffset *int    `json:"nextOffset"`
+}
+
 // memberPage is the output of group_list_members.
 type memberPage struct {
 	Items      []member `json:"items"`
@@ -786,7 +860,7 @@ type memberPage struct {
 //  2. Create grace through the API: 201.
 //  3. Add grace to maintainers with group_add_member, twice: an empty output for both.
 //  4. List the members of maintainers with group_list_members: grace alone, added by admin, without a
-//     nextOffset.
+//     nextOffset. List the groups of grace with group_list: maintainers, as the API returns it.
 //  5. Remove grace from maintainers with group_remove_member: an empty output.
 //  6. List the members again: none. Remove grace again: member_not_found.
 func TestGroups_MCP(t *testing.T) {
@@ -816,6 +890,8 @@ func TestGroups_MCP(t *testing.T) {
 	assert.Equal(t, envelope.Visible(grace), members.Items[0].IdentityID)
 	assert.Equal(t, envelope.Visible(adminID(api)), members.Items[0].CreatedBy)
 	assert.Nil(t, members.NextOffset)
+	groups := mcp.Call("group_list", `{"member":"`+grace.String()+`"}`).Decode[groupPage]()
+	assert.Equal(t, []group{maintainers}, groups.Items)
 
 	// 5. Remove grace.
 	mcp.Call("group_remove_member", args).AssertOutput(`{}`)
