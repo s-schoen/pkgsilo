@@ -1,4 +1,4 @@
-import { PatchGroupBody } from "@/api/gen/zod/groups/groups.zod.ts";
+import { CreateGroupBody, PatchGroupBody } from "@/api/gen/zod/groups/groups.zod.ts";
 import { m } from "@/paraglide/messages.js";
 
 // The rules of a group's fields, as the API's service checks them (feature/group/service, NameRules):
@@ -15,3 +15,8 @@ export const groupNameSchema = PatchGroupBody.shape.name
   .unwrap()
   .refine((value) => value.trim() !== "", { error: () => m.groupNameRequired() })
   .regex(namePattern, { error: () => m.groupNameInvalid() });
+
+// A new group: the generated schema of the create request, with the rules of its fields.
+export const createGroupSchema = CreateGroupBody.extend({
+  name: groupNameSchema,
+});

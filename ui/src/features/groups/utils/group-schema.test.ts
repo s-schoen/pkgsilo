@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupNameSchema } from "@/features/groups/utils/group-schema.ts";
+import { createGroupSchema, groupNameSchema } from "@/features/groups/utils/group-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
 // The first message for value, or undefined for a valid one.
@@ -19,5 +19,17 @@ describe("groupNameSchema", () => {
 
   it.each(["release\nbuilders", "release\tbuilders", "a".repeat(129)])("rejects %j", (value) => {
     expect(errorOf(value)).toBe(m.groupNameInvalid());
+  });
+});
+
+describe("createGroupSchema", () => {
+  it("accepts a valid name", () => {
+    expect(createGroupSchema.safeParse({ name: "builders" }).success).toBe(true);
+  });
+
+  it("checks the name's rules", () => {
+    expect(createGroupSchema.safeParse({ name: " " }).error?.issues[0]?.message).toBe(
+      m.groupNameRequired(),
+    );
   });
 });
