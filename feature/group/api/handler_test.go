@@ -83,7 +83,7 @@ func newTestClient(t *testing.T, logger *slog.Logger) (*apitest.Client, *mocks.M
 func TestHandler_List(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().List(mock.Anything, apitest.Actor, 0, 50).
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 0, 50).
 		Return(pagination.Page[service.Group]{Items: []service.Group{maintainers}}, nil)
 
 	api.Get("/groups").AssertCollection(`[`+maintainersJSON+`]`, envelope.Pagination{Offset: 0, Limit: 50})
@@ -93,7 +93,7 @@ func TestHandler_List_NextPage(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
 	page := pagination.Page[service.Group]{Items: []service.Group{maintainers}, HasMore: true}
-	svc.EXPECT().List(mock.Anything, apitest.Actor, 2, 1).Return(page, nil)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 2, 1).Return(page, nil)
 
 	api.Get("/groups?offset=2&limit=1").
 		AssertCollection(`[`+maintainersJSON+`]`, envelope.Pagination{Offset: 2, Limit: 1, NextOffset: new(3)})
@@ -102,9 +102,43 @@ func TestHandler_List_NextPage(t *testing.T) {
 func TestHandler_List_Empty(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().List(mock.Anything, apitest.Actor, 0, 50).Return(pagination.Page[service.Group]{}, nil)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 0, 50).
+		Return(pagination.Page[service.Group]{}, nil)
 
 	api.Get("/groups").AssertCollection(`[]`, envelope.Pagination{Offset: 0, Limit: 50})
+}
+
+func TestHandler_List_Member(t *testing.T) {
+	t.Parallel()
+	member := uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")
+	tests := []struct {
+		name       string
+		target     string
+		wantMember uuid.UUID
+	}{
+		{name: "identity", target: "/groups?member=" + member.String(), wantMember: member},
+		{name: "me", target: "/groups?member=me", wantMember: apitest.Actor},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Member: &tt.wantMember}, 0, 50).
+				Return(pagination.Page[service.Group]{Items: []service.Group{maintainers}}, nil)
+
+			api.For(t).Get(tt.target).
+				AssertCollection(`[`+maintainersJSON+`]`, envelope.Pagination{Offset: 0, Limit: 50})
+		})
+	}
+}
+
+func TestHandler_List_InvalidMember(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	api, _ := newTestClient(t, loggertest.Discard())
+
+	api.Get("/groups?member=not-a-uuid").
+		AssertInvalidQuery(envelope.ValidationError{Parameter: "member", Detail: `must be a UUID or "me"`})
 }
 
 func TestHandler_Create(t *testing.T) {
@@ -426,7 +460,7 @@ func TestHandler_ServiceErrors(t *testing.T) {
 		list = endpoint{
 			method: http.MethodGet, target: "/groups",
 			expect: func(svc *mocks.MockGroupService, err error) {
-				svc.EXPECT().List(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+				svc.EXPECT().List(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 					Return(pagination.Page[service.Group]{}, err)
 			},
 		}

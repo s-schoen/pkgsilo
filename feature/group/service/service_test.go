@@ -371,7 +371,7 @@ func TestGroupService_List_Pages(t *testing.T) {
 				},
 			).Maybe()
 
-			got, err := svc.List(t.Context(), actor, tt.offset, tt.limit)
+			got, err := svc.List(t.Context(), actor, ListFilter{}, tt.offset, tt.limit)
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
@@ -392,7 +392,7 @@ func TestGroupService_List_TranslatesRecords(t *testing.T) {
 	svc, repo := newTestService(t)
 	repo.EXPECT().ListAll(mock.Anything).Return([]repository.GroupRecord{stored}, nil)
 
-	got, err := svc.List(t.Context(), actor, 0, 10)
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 10)
 	require.NoError(t, err)
 
 	assert.Equal(t, pagination.Page[Group]{Items: []Group{storedGroup}}, got)
@@ -405,7 +405,7 @@ func TestGroupService_List_NothingReadable(t *testing.T) {
 	repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2), nil)
 	decider.EXPECT().Can(actions.Read(), mock.Anything).Return(false, nil)
 
-	got, err := svc.List(t.Context(), actor, 0, 5)
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
 	require.NoError(t, err)
 
 	assert.Empty(t, got.Items)
@@ -417,7 +417,7 @@ func TestGroupService_List_Empty(t *testing.T) {
 	svc, repo := newTestService(t)
 	repo.EXPECT().ListAll(mock.Anything).Return(nil, nil)
 
-	got, err := svc.List(t.Context(), actor, 0, 5)
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
 	require.NoError(t, err)
 
 	assert.Empty(t, got.Items)
@@ -438,9 +438,146 @@ func TestGroupService_List_ChecksContextBetweenRows(t *testing.T) {
 		},
 	).Once()
 
-	_, err := svc.List(ctx, actor, 0, 5)
+	_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
 
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// TestGroupService_List_Member checks that the member filter keeps only the identity's groups, in the order of
+// all groups, and of those only the ones whose members the actor may read too.
+func TestGroupService_List_Member(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	memberOf := []uuid.UUID{{15: 8}, {15: 3}, {15: 6}, {15: 4}, {15: 2}}
+	repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return(memberOf, nil)
+	decider.EXPECT().Can(readIdentity, authz.Resource{Type: "Identity", ID: identity, Groups: memberOf}).
+		Return(true, nil)
+	repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3, 4, 5, 6, 7, 8, 9), nil)
+	reads := map[byte]bool{}
+	decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+		func(_ authz.Action, resource authz.Resource) (bool, error) {
+			reads[resource.ID[15]] = true
+			return resource.ID[15]%2 == 0, nil
+		},
+	)
+	memberReads := map[byte]bool{}
+	decider.EXPECT().Can(actionReadMembers, mock.Anything).RunAndReturn(
+		func(_ authz.Action, resource authz.Resource) (bool, error) {
+			memberReads[resource.ID[15]] = true
+			return resource.ID[15] != 6, nil
+		},
+	)
+	decider.EXPECT().Can(mock.MatchedBy(isReadField), mock.Anything).Return(true, nil).Maybe()
+	decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+	got, err := svc.List(t.Context(), actor, ListFilter{Member: &identity}, 0, 5)
+	require.NoError(t, err)
+
+	assert.Equal(t, []byte{2, 4, 8}, idsOf(got.Items))
+	assert.False(t, got.HasMore)
+	assert.Equal(t, map[byte]bool{2: true, 3: true, 4: true, 6: true, 8: true}, reads,
+		"only the identity's groups must be checked")
+	assert.Equal(t, map[byte]bool{2: true, 4: true, 6: true, 8: true}, memberReads,
+		"the members of every readable group must be checked")
+}
+
+// TestGroupService_List_MemberPages checks that the member filter is applied before the page is cut out, so
+// that only the last page can be short.
+func TestGroupService_List_MemberPages(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return([]uuid.UUID{{15: 2}, {15: 4}, {15: 6}}, nil)
+	repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3, 4, 5, 6), nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{Member: &identity}, 1, 1)
+	require.NoError(t, err)
+
+	assert.Equal(t, []byte{4}, idsOf(got.Items))
+	assert.True(t, got.HasMore)
+}
+
+// TestGroupService_List_MemberHidden checks that an identity that the actor may not read is a member of no
+// group, without looking at any group, so that the list reveals none of its memberships.
+func TestGroupService_List_MemberHidden(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mock fails the test if the groups are loaded.
+	svc, repo := newTestServiceWith(t, authorizer)
+	repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return([]uuid.UUID{identityGroup}, nil)
+	decider.EXPECT().Can(readIdentity, identityResource).Return(false, nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{Member: &identity}, 0, 5)
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Items)
+	assert.False(t, got.HasMore)
+}
+
+// TestGroupService_List_MemberOfNone checks that an identity without groups, such as one that doesn't exist,
+// lists no group.
+func TestGroupService_List_MemberOfNone(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return(nil, nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{Member: &identity}, 0, 5)
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Items)
+	assert.False(t, got.HasMore)
+}
+
+// TestGroupService_List_MemberFails checks that failing to load or decide on the member's groups is an error,
+// never an empty list.
+func TestGroupService_List_MemberFails(t *testing.T) {
+	t.Parallel()
+	errDecision := errors.New("policy failed")
+
+	t.Run("identity groups", func(t *testing.T) {
+		t.Parallel()
+		svc, repo := newTestService(t)
+		repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return(nil, errDB)
+
+		_, err := svc.List(t.Context(), actor, ListFilter{Member: &identity}, 0, 5)
+
+		assert.ErrorIs(t, err, errDB)
+	})
+	t.Run("identity decision", func(t *testing.T) {
+		t.Parallel()
+		authorizer, decider := newDeciding(t)
+		svc, repo := newTestServiceWith(t, authorizer)
+		repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return([]uuid.UUID{identityGroup}, nil)
+		decider.EXPECT().Can(readIdentity, identityResource).Return(false, errDecision)
+
+		_, err := svc.List(t.Context(), actor, ListFilter{Member: &identity}, 0, 5)
+
+		assert.ErrorIs(t, err, errDecision)
+	})
+	t.Run("groups", func(t *testing.T) {
+		t.Parallel()
+		svc, repo := newTestService(t)
+		repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return([]uuid.UUID{stored.ID}, nil)
+		repo.EXPECT().ListAll(mock.Anything).Return(nil, errDB)
+
+		_, err := svc.List(t.Context(), actor, ListFilter{Member: &identity}, 0, 5)
+
+		assert.ErrorIs(t, err, errDB)
+	})
+	t.Run("members decision", func(t *testing.T) {
+		t.Parallel()
+		authorizer, decider := newDeciding(t)
+		svc, repo := newTestServiceWith(t, authorizer)
+		repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return([]uuid.UUID{stored.ID}, nil)
+		decider.EXPECT().Can(readIdentity, mock.Anything).Return(true, nil)
+		repo.EXPECT().ListAll(mock.Anything).Return([]repository.GroupRecord{stored}, nil)
+		decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+		decider.EXPECT().Can(actionReadMembers, storedResource).Return(false, errDecision)
+
+		_, err := svc.List(t.Context(), actor, ListFilter{Member: &identity}, 0, 5)
+
+		assert.ErrorIs(t, err, errDecision)
+	})
 }
 
 func TestGroupService_Replace(t *testing.T) {
@@ -758,7 +895,7 @@ func TestGroupService_TranslatesRepositoryErrors(t *testing.T) {
 	}
 	list := func(ctx context.Context, svc *groupService, repo *mocks.MockGroupRepository, repoErr error) error {
 		repo.EXPECT().ListAll(mock.Anything).Return(nil, repoErr)
-		_, err := svc.List(ctx, actor, 0, 5)
+		_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
 		return err
 	}
 	replaceGet := func(ctx context.Context, svc *groupService, repo *mocks.MockGroupRepository, repoErr error) error {
@@ -922,7 +1059,7 @@ func TestGroupService_AuthorizationFails(t *testing.T) {
 		return err
 	}
 	all["list"] = func(svc *groupService) error {
-		_, err := svc.List(t.Context(), actor, 0, 5)
+		_, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
 		return err
 	}
 	assertFailed := func(t *testing.T, err error) {

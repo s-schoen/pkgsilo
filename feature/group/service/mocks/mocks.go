@@ -326,8 +326,8 @@ func (_c *MockGroupService_Get_Call) RunAndReturn(run func(ctx context.Context, 
 }
 
 // List provides a mock function for the type MockGroupService
-func (_mock *MockGroupService) List(ctx context.Context, actor uuid.UUID, offset int, limit int) (pagination.Page[service.Group], error) {
-	ret := _mock.Called(ctx, actor, offset, limit)
+func (_mock *MockGroupService) List(ctx context.Context, actor uuid.UUID, filter service.ListFilter, offset int, limit int) (pagination.Page[service.Group], error) {
+	ret := _mock.Called(ctx, actor, filter, offset, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for List")
@@ -335,16 +335,16 @@ func (_mock *MockGroupService) List(ctx context.Context, actor uuid.UUID, offset
 
 	var r0 pagination.Page[service.Group]
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, int, int) (pagination.Page[service.Group], error)); ok {
-		return returnFunc(ctx, actor, offset, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, service.ListFilter, int, int) (pagination.Page[service.Group], error)); ok {
+		return returnFunc(ctx, actor, filter, offset, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, int, int) pagination.Page[service.Group]); ok {
-		r0 = returnFunc(ctx, actor, offset, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, service.ListFilter, int, int) pagination.Page[service.Group]); ok {
+		r0 = returnFunc(ctx, actor, filter, offset, limit)
 	} else {
 		r0 = ret.Get(0).(pagination.Page[service.Group])
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, int, int) error); ok {
-		r1 = returnFunc(ctx, actor, offset, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, service.ListFilter, int, int) error); ok {
+		r1 = returnFunc(ctx, actor, filter, offset, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -359,13 +359,14 @@ type MockGroupService_List_Call struct {
 // List is a helper method to define mock.On call
 //   - ctx context.Context
 //   - actor uuid.UUID
+//   - filter service.ListFilter
 //   - offset int
 //   - limit int
-func (_e *MockGroupService_Expecter) List(ctx any, actor any, offset any, limit any) *MockGroupService_List_Call {
-	return &MockGroupService_List_Call{Call: _e.mock.On("List", ctx, actor, offset, limit)}
+func (_e *MockGroupService_Expecter) List(ctx any, actor any, filter any, offset any, limit any) *MockGroupService_List_Call {
+	return &MockGroupService_List_Call{Call: _e.mock.On("List", ctx, actor, filter, offset, limit)}
 }
 
-func (_c *MockGroupService_List_Call) Run(run func(ctx context.Context, actor uuid.UUID, offset int, limit int)) *MockGroupService_List_Call {
+func (_c *MockGroupService_List_Call) Run(run func(ctx context.Context, actor uuid.UUID, filter service.ListFilter, offset int, limit int)) *MockGroupService_List_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -375,19 +376,24 @@ func (_c *MockGroupService_List_Call) Run(run func(ctx context.Context, actor uu
 		if args[1] != nil {
 			arg1 = args[1].(uuid.UUID)
 		}
-		var arg2 int
+		var arg2 service.ListFilter
 		if args[2] != nil {
-			arg2 = args[2].(int)
+			arg2 = args[2].(service.ListFilter)
 		}
 		var arg3 int
 		if args[3] != nil {
 			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -398,7 +404,7 @@ func (_c *MockGroupService_List_Call) Return(page pagination.Page[service.Group]
 	return _c
 }
 
-func (_c *MockGroupService_List_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, offset int, limit int) (pagination.Page[service.Group], error)) *MockGroupService_List_Call {
+func (_c *MockGroupService_List_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, filter service.ListFilter, offset int, limit int) (pagination.Page[service.Group], error)) *MockGroupService_List_Call {
 	_c.Call.Return(run)
 	return _c
 }

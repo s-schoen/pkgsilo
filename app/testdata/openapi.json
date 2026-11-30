@@ -46,9 +46,28 @@
           "Groups"
         ],
         "summary": "List groups",
-        "description": "Lists the groups that the caller may read, oldest first. The others are left out, as if they didn't exist.",
+        "description": "Lists the groups that the caller may read, oldest first. The others are left out, as if they didn't exist. With member, it lists only the groups that the identity is a member of and whose members the caller may read too; an identity that the caller may not read, or that doesn't exist, is a member of none.",
         "operationId": "listGroups",
         "parameters": [
+          {
+            "name": "member",
+            "in": "query",
+            "description": "The identity whose groups to list. \"me\" stands for the caller's own.",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "me"
+                  ]
+                }
+              ]
+            }
+          },
           {
             "name": "offset",
             "in": "query",
@@ -5954,7 +5973,8 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "The unique name of the group, such as maintainers: 1 to 128 characters, not blank, without control characters such as line breaks."
           }
         },
         "required": [
@@ -6357,7 +6377,8 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "The new name, with the rules of the name of a new group."
           }
         },
         "additionalProperties": false
@@ -6500,7 +6521,8 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "The unique name of the group, such as maintainers: 1 to 128 characters, not blank, without control characters such as line breaks."
           }
         },
         "required": [

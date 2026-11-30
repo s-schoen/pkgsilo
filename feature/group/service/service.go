@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 	"uuid"
 
@@ -25,8 +26,12 @@ type GroupService interface {
 	// Get returns the group with the given ID.
 	Get(ctx context.Context, actor, id uuid.UUID) (Group, error)
 	// List returns the page of up to limit groups that skips the first offset, out of those that the
-	// actor may read, ordered by creation time. Only the last page can be short.
-	List(ctx context.Context, actor uuid.UUID, offset, limit int) (pagination.Page[Group], error)
+	// actor may read and that the filter keeps, ordered by creation time. Only the last page can be short.
+	//
+	// With a member, it keeps only the groups whose members the actor may read too, so that the filter
+	// reveals no membership that the group's member list would hide. An identity that the actor may not
+	// read, or that doesn't exist, is a member of no group.
+	List(ctx context.Context, actor uuid.UUID, filter ListFilter, offset, limit int) (pagination.Page[Group], error)
 	// Replace overwrites all caller-set fields of the group with the given ID. It returns an
 	// *authz.FieldsDeniedError, without writing anything, if the actor may not set any of the fields, even
 	// to their current values.
@@ -119,20 +124,15 @@ func (s *groupService) Get(ctx context.Context, actor, id uuid.UUID) (Group, err
 	return toGroup.Map(rec, access), nil
 }
 
-func (s *groupService) List(ctx context.Context, actor uuid.UUID, offset, limit int) (pagination.Page[Group], error) {
+func (s *groupService) List(
+	ctx context.Context, actor uuid.UUID, filter ListFilter, offset, limit int,
+) (pagination.Page[Group], error) {
 	decider, err := s.authorizer.For(ctx, actor)
 	if err != nil {
 		return pagination.Page[Group]{}, fmt.Errorf("list groups: %w", err)
 	}
 
-	recs, err := s.repo.ListAll(ctx)
-	if err != nil {
-		return pagination.Page[Group]{}, fmt.Errorf("list groups: %w", err)
-	}
-
-	readable, err := authz.Filter(ctx, decider, actions.Read(), recs, func(rec repository.GroupRecord) authz.Resource {
-		return toResource(rec.ID)
-	})
+	readable, err := s.listReadable(ctx, decider, filter)
 	if err != nil {
 		return pagination.Page[Group]{}, fmt.Errorf("list groups: %w", err)
 	}
@@ -369,21 +369,91 @@ func (s *groupService) checkAction(
 func (s *groupService) checkIdentityReadable(
 	ctx context.Context, decider authz.Decider, id uuid.UUID, missing error,
 ) error {
-	groups, err := s.repo.ListIdentityGroups(ctx, id)
+	_, can, err := s.readableIdentityGroups(ctx, decider, id)
 	if err != nil {
-		return fmt.Errorf("load identity groups: %w", err)
-	}
-
-	can, err := decider.Can(identityservice.Actions().Read(),
-		authz.Resource{Type: authz.IdentityType, ID: id, Groups: groups})
-	if err != nil {
-		return fmt.Errorf("check identity read: %w", err)
+		return err
 	}
 	if !can {
 		return missing
 	}
 
 	return nil
+}
+
+// readableIdentityGroups returns the IDs of the groups that the identity with the given ID is a member of,
+// and whether the decider allows reading the identity, with those groups. It returns no groups for an
+// identity that it doesn't allow to read. An identity that doesn't exist is a member of no group.
+func (s *groupService) readableIdentityGroups(
+	ctx context.Context, decider authz.Decider, id uuid.UUID,
+) ([]uuid.UUID, bool, error) {
+	groups, err := s.repo.ListIdentityGroups(ctx, id)
+	if err != nil {
+		return nil, false, fmt.Errorf("load identity groups: %w", err)
+	}
+
+	can, err := decider.Can(identityservice.Actions().Read(),
+		authz.Resource{Type: authz.IdentityType, ID: id, Groups: groups})
+	if err != nil {
+		return nil, false, fmt.Errorf("check identity read: %w", err)
+	}
+	if !can {
+		return nil, false, nil
+	}
+
+	return groups, true, nil
+}
+
+// listReadable returns the records of the groups that the decider allows to read and that the filter
+// keeps, ordered by creation time. It checks every candidate, so that the time it takes doesn't depend on
+// where the hidden rows sit.
+func (s *groupService) listReadable(
+	ctx context.Context, decider authz.Decider, filter ListFilter,
+) ([]repository.GroupRecord, error) {
+	var memberOf []uuid.UUID
+	if filter.Member != nil {
+		groups, can, err := s.readableIdentityGroups(ctx, decider, *filter.Member)
+		if err != nil {
+			return nil, err
+		}
+		if !can || len(groups) == 0 {
+			return nil, nil
+		}
+		memberOf = groups
+	}
+
+	recs, err := s.repo.ListAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load groups: %w", err)
+	}
+
+	if filter.Member != nil {
+		// Filtering ListAll's records keeps its order.
+		recs = slices.DeleteFunc(recs, func(rec repository.GroupRecord) bool {
+			return !slices.Contains(memberOf, rec.ID)
+		})
+	}
+
+	readable, err := authz.Filter(ctx, decider, actions.Read(), recs, groupResource)
+	if err != nil {
+		return nil, fmt.Errorf("check group reads: %w", err)
+	}
+
+	if filter.Member == nil {
+		return readable, nil
+	}
+
+	// A membership is part of the group's member list, so the actor must be allowed to read that too.
+	readable, err = authz.Filter(ctx, decider, actionReadMembers, readable, groupResource)
+	if err != nil {
+		return nil, fmt.Errorf("check group member reads: %w", err)
+	}
+
+	return readable, nil
+}
+
+// groupResource returns the group of a record as a resource of decisions.
+func groupResource(rec repository.GroupRecord) authz.Resource {
+	return toResource(rec.ID)
 }
 
 // toResource returns the group with the given ID as a resource of a decision. A group is a member of no

@@ -13,7 +13,7 @@ import (
 
 // CreateGroupRequest is the body of a request that creates a group.
 type CreateGroupRequest struct {
-	Name string `json:"name"`
+	Name string `json:"name" jsonschema:"The unique name of the group, such as maintainers: 1 to 128 characters, not blank, without control characters such as line breaks."`
 }
 
 // Validate reports the invalid members of r as validation.Errors.
@@ -29,7 +29,7 @@ func (r CreateGroupRequest) toInput() service.GroupInput {
 
 // ReplaceGroupRequest is the body of a request that replaces all settable fields of a group.
 type ReplaceGroupRequest struct {
-	Name string `json:"name"`
+	Name string `json:"name" jsonschema:"The unique name of the group, such as maintainers: 1 to 128 characters, not blank, without control characters such as line breaks."`
 }
 
 // Validate reports the invalid members of r as validation.Errors.
@@ -46,7 +46,7 @@ func (r ReplaceGroupRequest) toInput() service.GroupInput {
 // PatchGroupRequest is the body of a request that changes some settable fields of a group, a JSON Merge
 // Patch: a member that it leaves out stays unchanged.
 type PatchGroupRequest struct {
-	Name request.Optional[string] `json:"name,omitzero"`
+	Name request.Optional[string] `json:"name,omitzero" jsonschema:"The new name, with the rules of the name of a new group."`
 }
 
 // Validate reports the invalid members of r as validation.Errors.

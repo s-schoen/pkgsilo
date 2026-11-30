@@ -51,6 +51,12 @@ type GroupPatch struct {
 	Name *string `authz:"name"`
 }
 
+// ListFilter narrows the groups that List returns. Its zero value lists every group that the actor may read.
+type ListFilter struct {
+	// Member, if set, keeps only the groups that the identity with this ID is a member of.
+	Member *uuid.UUID
+}
+
 // Member is the membership of an identity in a group.
 type Member struct {
 	IdentityID uuid.UUID
