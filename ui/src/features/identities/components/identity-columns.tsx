@@ -66,11 +66,13 @@ export function creatorPreview<TData extends { createdBy?: string }>(
   };
 }
 
-// The creator that the list groups an identity by: pkgsilo's or a readable identity's id, or
-// undefined for a creator that the actor can't know, whether it can't read the creator or the
-// identity's createdBy. Those form a single group, "Unknown identity".
-function creatorGroup(identity: IdentityResponse, byId: IdentitiesById): string | undefined {
-  const { createdBy } = identity;
+// The creator that a list groups a row by: pkgsilo's or a readable identity's id, or undefined for
+// a creator that the actor can't know, whether it can't read the creator or the row's createdBy.
+// Those form a single group, "Unknown identity".
+export function creatorGroup(
+  { createdBy }: { createdBy?: string },
+  byId: IdentitiesById,
+): string | undefined {
   return createdBy !== undefined && (createdBy === PKGSILO_ID || byId.has(createdBy))
     ? createdBy
     : undefined;
@@ -82,7 +84,7 @@ function creatorGroupName(value: unknown, byId: IdentitiesById): string {
 }
 
 // Orders names in the locale's collation, ignoring case and accents.
-function compareNames(left: string, right: string): number {
+export function compareNames(left: string, right: string): number {
   return left.localeCompare(right, getLocale(), { sensitivity: "base" });
 }
 
@@ -131,7 +133,7 @@ export function identityColumns({
         label: m.identityCreatedBy,
         placement: "property",
         filterVariant: "select",
-        options: creatorOptions(byId),
+        options: creatorOptions(byId.values(), byId),
       },
       // The value is an id, which neither the search nor the order makes sense of.
       enableGlobalFilter: false,
@@ -171,13 +173,16 @@ export function identityColumns({
   ];
 }
 
-// The creators that the Filters popover offers: those of the identities in the list, by name,
-// with pkgsilo first.
-function creatorOptions(byId: IdentitiesById): Array<DataTableOption> {
+// The creators that the Filters popover offers: those of a list's rows, by name, with pkgsilo
+// first.
+export function creatorOptions(
+  rows: Iterable<{ createdBy?: string }>,
+  byId: IdentitiesById,
+): Array<DataTableOption> {
   const ids = new Set<string>();
-  for (const identity of byId.values()) {
-    if (identity.createdBy !== undefined) {
-      ids.add(identity.createdBy);
+  for (const { createdBy } of rows) {
+    if (createdBy !== undefined) {
+      ids.add(createdBy);
     }
   }
   return [...ids]
@@ -195,16 +200,20 @@ function creatorOptions(byId: IdentitiesById): Array<DataTableOption> {
     );
 }
 
-// What the Display popover's Group by offers: the creator, whose groups show their name and avatar.
+// The Display popover's Group by of a createdBy column, whose groups show the creator's name and
+// avatar.
+export function creatorGroupingOption(byId: IdentitiesById): DataTableGroupingOption {
+  return {
+    id: "createdBy",
+    label: m.identityCreatedBy,
+    formatValue: (value) => creatorGroupName(value, byId),
+    renderIcon: (value) => (
+      <IdentityAvatar name={creatorGroupName(value, byId)} isPkgsilo={value === PKGSILO_ID} />
+    ),
+  };
+}
+
+// What the Display popover's Group by offers: the creator.
 export function identityGroupingOptions(byId: IdentitiesById): Array<DataTableGroupingOption> {
-  return [
-    {
-      id: "createdBy",
-      label: m.identityCreatedBy,
-      formatValue: (value) => creatorGroupName(value, byId),
-      renderIcon: (value) => (
-        <IdentityAvatar name={creatorGroupName(value, byId)} isPkgsilo={value === PKGSILO_ID} />
-      ),
-    },
-  ];
+  return [creatorGroupingOption(byId)];
 }
