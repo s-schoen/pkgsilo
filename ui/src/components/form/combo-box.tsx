@@ -3,13 +3,16 @@ import { useFieldErrors } from "@/components/form/use-field-errors.ts";
 import { ComboBox as UiComboBox } from "@/components/ui/combo-box";
 
 import type { ReactNode } from "react";
-import type { Key } from "react-aria-components/ComboBox";
+import type { ComboBoxProps as AriaComboBoxProps, Key } from "react-aria-components/ComboBox";
 
 type ComboBoxProps<T> = {
   label: string;
   description?: string;
   placeholder?: string;
   items?: Iterable<T>;
+  // Whether an option's text (its textValue) matches what the user typed; React Aria's
+  // case-insensitive "contains" by default.
+  defaultFilter?: AriaComboBoxProps<T>["defaultFilter"];
   children: ReactNode | ((item: T) => ReactNode);
 };
 
