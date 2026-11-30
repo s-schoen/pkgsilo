@@ -233,6 +233,10 @@
   "groupCreatedAt": "Erstellt",
   "groupUpdatedAt": "Aktualisiert",
   "groupNew": "Neue Gruppe",
+  "groupCreate": "Erstellen",
+  "groupCreated": "{name} erstellt.",
+  "groupCreateFailed": "Die Gruppe konnte nicht erstellt werden. Versuche es gleich noch einmal.",
+  "groupCreateForbidden": "Du darfst keine Gruppen erstellen.",
   "groupsEmpty": "Noch keine Gruppen.",
   "groupDeleted": "{name} gelöscht.",
   "groupsDeleted": [
