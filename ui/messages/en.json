@@ -265,5 +265,15 @@
         "countPlural=other": "You may not delete these groups."
       }
     }
-  ]
+  ],
+  "groupUpdatedBy": "Updated by",
+  "groupNameRequired": "Enter a name.",
+  "groupNameInvalid": "Use at most 128 characters, without line breaks.",
+  "groupNameTaken": "Another group has this name.",
+  "groupSaveFailed": "Saving the change failed. Try again in a moment.",
+  "groupSaveForbidden": "You may not make this change.",
+  "groupActions": "Group actions",
+  "groupDelete": "Delete",
+  "groupDeleteTitle": "Delete {name}?",
+  "groupDeleteDescription": "The group and its memberships are deleted. Its members keep their identities. This can't be undone."
 }
