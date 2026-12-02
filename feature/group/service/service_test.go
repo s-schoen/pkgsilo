@@ -444,7 +444,8 @@ func TestGroupService_List_ChecksContextBetweenRows(t *testing.T) {
 }
 
 // TestGroupService_List_Member checks that the member filter keeps only the identity's groups, in the order of
-// all groups, and of those only the ones whose members the actor may read too.
+// all groups, and of those only the ones whose members the actor may read too. It checks every group, so that
+// the time it takes reveals none of the identity's groups.
 func TestGroupService_List_Member(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
@@ -476,10 +477,10 @@ func TestGroupService_List_Member(t *testing.T) {
 
 	assert.Equal(t, []byte{2, 4, 8}, idsOf(got.Items))
 	assert.False(t, got.HasMore)
-	assert.Equal(t, map[byte]bool{2: true, 3: true, 4: true, 6: true, 8: true}, reads,
-		"only the identity's groups must be checked")
+	assert.Equal(t, map[byte]bool{1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true, 8: true, 9: true},
+		reads, "every group must be checked, not only the identity's")
 	assert.Equal(t, map[byte]bool{2: true, 4: true, 6: true, 8: true}, memberReads,
-		"the members of every readable group must be checked")
+		"the members of every readable group must be checked, not only the identity's")
 }
 
 // TestGroupService_List_MemberPages checks that the member filter is applied before the page is cut out, so
@@ -515,11 +516,19 @@ func TestGroupService_List_MemberHidden(t *testing.T) {
 }
 
 // TestGroupService_List_MemberOfNone checks that an identity without groups, such as one that doesn't exist,
-// lists no group.
+// lists no group, after checking every group and its members all the same, so that the time it takes doesn't
+// reveal that the identity is in none.
 func TestGroupService_List_MemberOfNone(t *testing.T) {
 	t.Parallel()
-	svc, repo := newTestService(t)
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
 	repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return(nil, nil)
+	decider.EXPECT().Can(readIdentity, authz.Resource{Type: "Identity", ID: identity}).Return(true, nil)
+	repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2), nil)
+	decider.EXPECT().Can(actions.Read(), toResource(uuid.UUID{15: 1})).Return(true, nil).Once()
+	decider.EXPECT().Can(actions.Read(), toResource(uuid.UUID{15: 2})).Return(true, nil).Once()
+	decider.EXPECT().Can(actionReadMembers, toResource(uuid.UUID{15: 1})).Return(true, nil).Once()
+	decider.EXPECT().Can(actionReadMembers, toResource(uuid.UUID{15: 2})).Return(true, nil).Once()
 
 	got, err := svc.List(t.Context(), actor, ListFilter{Member: &identity}, 0, 5)
 	require.NoError(t, err)

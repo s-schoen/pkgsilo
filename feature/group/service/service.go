@@ -404,8 +404,9 @@ func (s *groupService) readableIdentityGroups(
 }
 
 // listReadable returns the records of the groups that the decider allows to read and that the filter
-// keeps, ordered by creation time. It checks every candidate, so that the time it takes doesn't depend on
-// where the hidden rows sit.
+// keeps, ordered by creation time. It checks every group, so that the time it takes doesn't depend on where
+// the hidden rows sit. With a member, it checks the members of every readable group too, and only then
+// keeps the member's groups, so that the time doesn't depend on how many groups the member is in either.
 func (s *groupService) listReadable(
 	ctx context.Context, decider authz.Decider, filter ListFilter,
 ) ([]repository.GroupRecord, error) {
@@ -415,7 +416,9 @@ func (s *groupService) listReadable(
 		if err != nil {
 			return nil, err
 		}
-		if !can || len(groups) == 0 {
+		// Answering early reveals only that the actor may not read the identity, which reading it reveals
+		// too.
+		if !can {
 			return nil, nil
 		}
 		memberOf = groups
@@ -424,13 +427,6 @@ func (s *groupService) listReadable(
 	recs, err := s.repo.ListAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load groups: %w", err)
-	}
-
-	if filter.Member != nil {
-		// Filtering ListAll's records keeps its order.
-		recs = slices.DeleteFunc(recs, func(rec repository.GroupRecord) bool {
-			return !slices.Contains(memberOf, rec.ID)
-		})
 	}
 
 	readable, err := authz.Filter(ctx, decider, actions.Read(), recs, groupResource)
@@ -448,7 +444,10 @@ func (s *groupService) listReadable(
 		return nil, fmt.Errorf("check group member reads: %w", err)
 	}
 
-	return readable, nil
+	// Filtering ListAll's records keeps its order.
+	return slices.DeleteFunc(readable, func(rec repository.GroupRecord) bool {
+		return !slices.Contains(memberOf, rec.ID)
+	}), nil
 }
 
 // groupResource returns the group of a record as a resource of decisions.
