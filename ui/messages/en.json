@@ -394,5 +394,10 @@
   "policySourceSave": "Save",
   "policySourceRequired": "Enter the policy's source.",
   "policySourceTooLong": "Use at most 16 KiB.",
-  "policySourceInvalid": "The source isn't a valid policy."
+  "policySourceInvalid": "The source isn't a valid policy.",
+  "policyNew": "New policy",
+  "policyCreate": "Create",
+  "policyCreated": "Created {name}.",
+  "policyCreateFailed": "Creating the policy failed. Try again in a moment.",
+  "policyCreateForbidden": "You may not create policies."
 }

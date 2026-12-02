@@ -135,6 +135,7 @@ describe("/policies", () => {
     // Ordered by the shown name: the id's digits before the letters.
     expect(await rowIds()).toEqual([hidden.id, administrators.id, readers.id]);
     expect(screen.getByText(hidden.id)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: m.policyNew() })).toBeInTheDocument();
   });
 
   it("shows the creator and the last change as chips", async () => {
@@ -189,6 +190,8 @@ describe("/policies", () => {
     renderRoute("/policies");
 
     expect(await screen.findByText(m.policiesEmpty())).toBeInTheDocument();
+    // The header's button and the empty state's.
+    expect(screen.getAllByRole("button", { name: m.policyNew() })).toHaveLength(2);
   });
 
   it("deletes a policy, says so in a toast, and reloads the permissions", async () => {
@@ -256,9 +259,31 @@ describe("/policies as a reader", () => {
     stored = policies.map((policy) => ({ ...policy, allowedActions: [] }));
   });
 
-  it("doesn't offer to delete", async () => {
+  function signedInAsReader() {
     server.use(...signedIn(), ...lists());
+    // After signedIn(), whose permissions it replaces.
     server.use(permissions(["policy:read", "identity:read"]));
+  }
+
+  it("doesn't offer to create a policy", async () => {
+    signedInAsReader();
+    renderRoute("/policies");
+
+    await findRows();
+    expect(screen.queryByRole("button", { name: m.policyNew() })).not.toBeInTheDocument();
+  });
+
+  it("doesn't offer to create the first policy either", async () => {
+    stored = [];
+    signedInAsReader();
+    renderRoute("/policies");
+
+    expect(await screen.findByText(m.policiesEmpty())).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: m.policyNew() })).not.toBeInTheDocument();
+  });
+
+  it("doesn't offer to delete", async () => {
+    signedInAsReader();
     const user = userEvent.setup();
     renderRoute("/policies");
 
