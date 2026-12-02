@@ -340,5 +340,43 @@
         "countPlural=other": "Du darfst diese Mitglieder nicht entfernen."
       }
     }
+  ],
+  "policies": "Richtlinien",
+  "policyName": "Name",
+  "policyCreatedBy": "Erstellt von",
+  "policyCreatedAt": "Erstellt",
+  "policyUpdatedAt": "Aktualisiert",
+  "policiesEmpty": "Noch keine Richtlinien.",
+  "policyDeleted": "{name} gelöscht.",
+  "policiesDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Richtlinie gelöscht.",
+        "countPlural=other": "{count} Richtlinien gelöscht."
+      }
+    }
+  ],
+  "policiesDeletedPartly": "{deleted} von {count} Richtlinien gelöscht. Die übrigen konnten nicht gelöscht werden.",
+  "policiesDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Die Richtlinie konnte nicht gelöscht werden. Versuche es gleich noch einmal.",
+        "countPlural=other": "Die Richtlinien konnten nicht gelöscht werden. Versuche es gleich noch einmal."
+      }
+    }
+  ],
+  "policiesDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst diese Richtlinie nicht löschen.",
+        "countPlural=other": "Du darfst diese Richtlinien nicht löschen."
+      }
+    }
   ]
 }
