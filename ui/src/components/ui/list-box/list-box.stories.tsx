@@ -4,6 +4,7 @@ import { expect, fn } from "storybook/test";
 import preview from "#.storybook/preview";
 import { ListBox, ListBoxItem } from "@/components/ui/list-box";
 import { m } from "@/paraglide/messages.js";
+import { initials } from "@/utils/initials.ts";
 
 import type { ComponentProps } from "react";
 
@@ -92,6 +93,29 @@ function DescribedGroupListBox(props: Omit<ComponentProps<typeof ListBox<Group>>
     </ListBox>
   );
 }
+
+// The options of the groups with their initials before the names, as an avatar shows them.
+function InitialsGroupListBox(props: Omit<ComponentProps<typeof ListBox<Group>>, "children">) {
+  return (
+    <ListBox {...props}>
+      {(group) => (
+        <ListBoxItem id={group.id} leading={<span>{initials(group.name)}</span>}>
+          {group.name}
+        </ListBoxItem>
+      )}
+    </ListBox>
+  );
+}
+
+// A leading element is decorative, hidden from screen readers even with text, such as an avatar's
+// initials: the option's name is its text alone.
+export const WithLeading = meta.story({
+  render: (args) => <InitialsGroupListBox {...args} />,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("M")).toBeVisible();
+    await expect(canvas.getByRole("option", { name: "Maintainers" })).toBeVisible();
+  },
+});
 
 // An option with a leading element and a description below its text, which both name it; the
 // leading icon is decorative.
