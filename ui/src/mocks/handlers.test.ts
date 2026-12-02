@@ -9,6 +9,7 @@ import {
 } from "@/api/gen/client/identities/identities.ts";
 import { getPassword, setPassword } from "@/api/gen/client/passwords/passwords.ts";
 import { listPermissions } from "@/api/gen/client/permissions/permissions.ts";
+import { listPolicies } from "@/api/gen/client/policies/policies.ts";
 import {
   createSession,
   deleteCurrentSession,
@@ -19,6 +20,7 @@ import { fixedPassword } from "@/mocks/credentials-data.ts";
 import { fixedGroups } from "@/mocks/groups-data.ts";
 import { createHandlers } from "@/mocks/handlers.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
+import { fixedPolicies } from "@/mocks/policies-data.ts";
 import { errorOf } from "@/test/api-error.ts";
 import { server } from "@/test/server.ts";
 
@@ -130,6 +132,20 @@ describe("createHandlers", () => {
     expect((await listGroups({ member: readerId })).data.data).toEqual([]);
     const members = await listGroupMembers(group.id);
     expect(members.data.data.map(({ identityId }) => identityId)).not.toContain(readerId);
+  });
+
+  it("serves the fixed policies, with the actions of the persona", async () => {
+    const asAdmin = (await listPolicies()).data.data;
+
+    expect(asAdmin.map(({ id }) => id)).toEqual(fixedPolicies.map(({ id }) => id));
+    expect(asAdmin[0].allowedActions).toEqual([
+      "policy:delete",
+      "policy:update:name",
+      "policy:update:source",
+    ]);
+    await signInAs("reader");
+
+    expect((await listPolicies()).data.data[0].allowedActions).toEqual([]);
   });
 
   it("lists only the actor's own permissions", async () => {

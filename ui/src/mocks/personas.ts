@@ -2,6 +2,7 @@ import { GroupResponseAllowedActionsItem } from "@/api/gen/client/model/groupRes
 import { IdentityResponseAllowedActionsItem } from "@/api/gen/client/model/identityResponseAllowedActionsItem.ts";
 import { KeyResponseAllowedActionsItem } from "@/api/gen/client/model/keyResponseAllowedActionsItem.ts";
 import { PasswordResponseAllowedActionsItem } from "@/api/gen/client/model/passwordResponseAllowedActionsItem.ts";
+import { PolicyResponseAllowedActionsItem } from "@/api/gen/client/model/policyResponseAllowedActionsItem.ts";
 import { allActions, isOwnedAction } from "@/mocks/actions.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
 
@@ -86,6 +87,14 @@ export function identityActions(
 // the others only read its members.
 export function groupActions(actor: Actor, id: string): Array<GroupResponseAllowedActionsItem> {
   return Object.values(GroupResponseAllowedActionsItem).filter((action) =>
+    isAllowed(actor, action, id),
+  );
+}
+
+// The allowedActions of the policy with this id, as actor reads it: the admin may do everything,
+// the others nothing.
+export function policyActions(actor: Actor, id: string): Array<PolicyResponseAllowedActionsItem> {
+  return Object.values(PolicyResponseAllowedActionsItem).filter((action) =>
     isAllowed(actor, action, id),
   );
 }

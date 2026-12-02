@@ -9,6 +9,8 @@ import { createIdentitiesHandlers } from "@/mocks/identities-handlers.ts";
 import { createIdentitiesStore } from "@/mocks/identities-store.ts";
 import { createPasswordsHandlers } from "@/mocks/passwords-handlers.ts";
 import { createPasswordsStore } from "@/mocks/passwords-store.ts";
+import { createPoliciesHandlers } from "@/mocks/policies-handlers.ts";
+import { createPoliciesStore } from "@/mocks/policies-store.ts";
 import { createSessionHandlers, requireActor } from "@/mocks/session-handlers.ts";
 import { createMockSession } from "@/mocks/session.ts";
 
@@ -19,14 +21,14 @@ import { createMockSession } from "@/mocks/session.ts";
 //
 // The session starts signed in as the admin, so that the UI needs no sign-in; signing in again
 // picks a persona by its username (admin, reader or self, personas.ts), which decides the
-// permissions, the allowedActions of identities, passwords, API keys and groups, and which of their
-// writes answer 403. The other resources' generated handlers don't check them. Setting or deleting
-// the signed-in identity's password signs it out, as the API ends the identity's sessions; deleting
-// an identity drops its group memberships.
+// permissions, the allowedActions of identities, passwords, API keys, groups and policies, and
+// which of their writes answer 403. The other resources' generated handlers don't check them.
+// Setting or deleting the signed-in identity's password signs it out, as the API ends the
+// identity's sessions; deleting an identity drops its group memberships.
 //
-// The session, the identities, their credentials and the groups live in the page: each call starts
-// anew with the fixed data, and browser.ts calls it once per page load, so the changes last until a
-// reload.
+// The session, the identities, their credentials, the groups and the policies live in the page:
+// each call starts anew with the fixed data, and browser.ts calls it once per page load, so the
+// changes last until a reload.
 export function createHandlers() {
   const session = createMockSession();
   const actor = () => requireActor(session);
@@ -38,6 +40,7 @@ export function createHandlers() {
     ...createAPIKeysHandlers(createAPIKeysStore(), store, actor),
     ...createIdentitiesHandlers(store, actor, groups.removeIdentity),
     ...createGroupsHandlers(groups, store, actor),
+    ...createPoliciesHandlers(createPoliciesStore({ actorId: () => actor().id }), actor),
     ...getGroupsMock(),
     ...getPoliciesMock(),
     ...getHealthMock(),
