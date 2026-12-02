@@ -30,6 +30,12 @@
   }
 }
 
+/* The decorative element before the text, at its own size. */
+.leading {
+  display: flex;
+  flex-shrink: 0;
+}
+
 /* The text and the description below it, as wide as the row leaves. */
 .texts {
   display: flex;

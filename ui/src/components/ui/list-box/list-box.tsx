@@ -39,7 +39,8 @@ type ListBoxItemProps = Omit<AriaListBoxItemProps, "children" | "className" | "s
   // description slots would name it by the text alone, which axe rejects, since its visible text
   // must be part of its name (label-content-name-mismatch).
   description?: string;
-  // A decorative element before the text, as an avatar, hidden from screen readers (aria-hidden).
+  // A decorative element before the text, as an avatar, which the option hides from screen readers
+  // (aria-hidden), so that it's never part of the option's name.
   leading?: ReactNode;
 };
 
@@ -48,7 +49,11 @@ type ListBoxItemProps = Omit<AriaListBoxItemProps, "children" | "className" | "s
 export function ListBoxItem({ children, description, leading, ...props }: ListBoxItemProps) {
   return (
     <AriaListBoxItem {...props} textValue={props.textValue ?? children} className={styles.item}>
-      {leading}
+      {leading !== undefined && (
+        <span aria-hidden className={styles.leading}>
+          {leading}
+        </span>
+      )}
       <span className={styles.texts}>
         <span className={styles.label}>{children}</span>
         {description !== undefined && <span className={styles.description}>{description}</span>}
