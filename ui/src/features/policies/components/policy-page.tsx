@@ -25,7 +25,7 @@ const route = getRouteApi("/_authenticated/policies/$id");
 
 // A policy's page, at /policies/<id>: its name as the title, its properties in the sidebar and its
 // Cedar source below the title, from policiesCollection, which the route's loader has loaded. The
-// user edits the name in place, where the actor may update it. A policy that isn't there, since it
+// user edits the name in place and the source in its editor, where the actor may update them. A policy that isn't there, since it
 // doesn't exist or the actor can't read it, is a page that doesn't exist. A source that the actor
 // can't read leaves its section out. The header's ⋯ menu deletes the policy, where the actor may
 // (usePolicyPermissions); without it, there's no menu. The breadcrumb "Policies" links to the list
@@ -96,7 +96,13 @@ function PolicyDetails({ policy, onDeletingChange }: PolicyDetailsProps) {
         }
         sidebar={<PolicyProperties policy={policy} />}
       >
-        {policy.source !== undefined && <PolicySource source={policy.source} />}
+        {policy.source !== undefined && (
+          <PolicySource
+            source={policy.source}
+            canEdit={canEdit.source}
+            onSave={async (value) => save("source", value)}
+          />
+        )}
       </DetailLayout>
     </>
   );

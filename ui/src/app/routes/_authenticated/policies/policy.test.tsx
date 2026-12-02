@@ -75,13 +75,14 @@ function problem(status: number, type: string, title: string) {
   );
 }
 
-// Answers a patch with the patched policy and records the bodies of the requests.
+// Answers a patch with the patched policy, which the API keeps, so that the list's refetch after a
+// change of a source lists it, and records the bodies of the requests.
 function patchPolicy(bodies: Array<PatchPolicyRequest>) {
   return http.patch("/api/v1/policies/:id", async ({ params, request }) => {
     const body = (await request.json()) as PatchPolicyRequest;
     bodies.push(body);
-    const policy = stored.find(({ id }) => id === params.id);
-    return HttpResponse.json({ data: { ...policy, ...body } });
+    stored = stored.map((policy) => (policy.id === params.id ? { ...policy, ...body } : policy));
+    return HttpResponse.json({ data: stored.find(({ id }) => id === params.id) });
   });
 }
 
@@ -278,6 +279,109 @@ describe("/policies/$id", () => {
     expect(screen.getByRole("region", { name: m.policySource() })).toHaveTextContent(
       "forbid (principal, action, resource);",
     );
+  });
+
+  it("edits the source and saves only it", async () => {
+    const bodies: Array<PatchPolicyRequest> = [];
+    server.use(...signedIn(), ...lists(), patchPolicy(bodies));
+    const user = userEvent.setup();
+    renderRoute(`/policies/${admins.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "admins" });
+    await user.click(screen.getByRole("button", { name: m.policySourceEdit() }));
+    const editor = screen.getByRole("textbox", { name: m.policySource() });
+    expect(editor).toHaveValue(source);
+    await user.clear(editor);
+    await user.type(editor, "forbid (principal, action, resource);");
+    await user.click(screen.getByRole("button", { name: m.policySourceSave() }));
+
+    const section = screen.getByRole("region", { name: m.policySource() });
+    await waitFor(() => {
+      expect(section.querySelector("pre")?.textContent).toBe(
+        "forbid (principal, action, resource);",
+      );
+    });
+    expect(screen.queryByRole("textbox", { name: m.policySource() })).not.toBeInTheDocument();
+    expect(bodies).toEqual([{ source: "forbid (principal, action, resource);" }]);
+  });
+
+  it("shows why the API rejects a source under the editor, which keeps the draft", async () => {
+    const detail = "failed to parse policy set: unexpected token `permitt`";
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      http.patch("/api/v1/policies/:id", () =>
+        HttpResponse.json(
+          {
+            type: "https://pkgsilo/problems/invalid-policy",
+            title: "Invalid policy",
+            status: 422,
+            detail,
+          },
+          { status: 422, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/policies/${admins.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "admins" });
+    await user.click(screen.getByRole("button", { name: m.policySourceEdit() }));
+    const editor = screen.getByRole("textbox", { name: m.policySource() });
+    await user.clear(editor);
+    await user.type(editor, "permitt (principal, action, resource);");
+    await user.click(screen.getByRole("button", { name: m.policySourceSave() }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    expect(editor).toBeInvalid();
+    expect(editor).toHaveValue("permitt (principal, action, resource);");
+  });
+
+  it("keeps the draft when the save is denied, which a toast shows", async () => {
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      http.patch("/api/v1/policies/:id", () =>
+        problem(403, "https://pkgsilo/problems/fields-denied", "Fields denied"),
+      ),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/policies/${admins.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "admins" });
+    await user.click(screen.getByRole("button", { name: m.policySourceEdit() }));
+    const editor = screen.getByRole("textbox", { name: m.policySource() });
+    await user.type(editor, "\nforbid (principal, action, resource);");
+    await user.click(screen.getByRole("button", { name: m.policySourceSave() }));
+
+    expect(await screen.findByText(m.policySaveForbidden())).toBeInTheDocument();
+    expect(editor).toHaveValue(`${source}\nforbid (principal, action, resource);`);
+  });
+
+  it("discards the draft on Cancel without saving", async () => {
+    const bodies: Array<PatchPolicyRequest> = [];
+    server.use(...signedIn(), ...lists(), patchPolicy(bodies));
+    const user = userEvent.setup();
+    renderRoute(`/policies/${admins.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "admins" });
+    await user.click(screen.getByRole("button", { name: m.policySourceEdit() }));
+    await user.clear(screen.getByRole("textbox", { name: m.policySource() }));
+    await user.click(screen.getByRole("button", { name: m.cancel() }));
+
+    expect(screen.queryByRole("textbox", { name: m.policySource() })).not.toBeInTheDocument();
+    const section = screen.getByRole("region", { name: m.policySource() });
+    expect(section.querySelector("pre")?.textContent).toBe(source);
+    expect(bodies).toEqual([]);
+  });
+
+  it("offers no Edit where the actor may not change the source", async () => {
+    server.use(...signedIn(), ...lists());
+    renderRoute(`/policies/${auditors.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "auditors" });
+    expect(screen.getByRole("region", { name: m.policySource() })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: m.policySourceEdit() })).not.toBeInTheDocument();
   });
 
   it("deletes the policy from its menu and goes to the list", async () => {

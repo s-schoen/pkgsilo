@@ -389,5 +389,10 @@
   "policyDelete": "Delete",
   "policyDeleteTitle": "Delete {name}?",
   "policyDeleteDescription": "The policy is deleted, and with it what it permits or forbids. This can't be undone.",
-  "policySource": "Source"
+  "policySource": "Source",
+  "policySourceEdit": "Edit",
+  "policySourceSave": "Save",
+  "policySourceRequired": "Enter the policy's source.",
+  "policySourceTooLong": "Use at most 16 KiB.",
+  "policySourceInvalid": "The source isn't a valid policy."
 }

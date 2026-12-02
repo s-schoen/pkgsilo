@@ -389,5 +389,10 @@
   "policyDelete": "Löschen",
   "policyDeleteTitle": "{name} löschen?",
   "policyDeleteDescription": "Die Richtlinie wird gelöscht und mit ihr, was sie erlaubt oder verbietet. Das lässt sich nicht rückgängig machen.",
-  "policySource": "Quelltext"
+  "policySource": "Quelltext",
+  "policySourceEdit": "Bearbeiten",
+  "policySourceSave": "Speichern",
+  "policySourceRequired": "Gib den Quelltext der Richtlinie ein.",
+  "policySourceTooLong": "Verwende höchstens 16 KiB.",
+  "policySourceInvalid": "Der Quelltext ist keine gültige Richtlinie."
 }
