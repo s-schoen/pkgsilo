@@ -394,5 +394,10 @@
   "policySourceSave": "Speichern",
   "policySourceRequired": "Gib den Quelltext der Richtlinie ein.",
   "policySourceTooLong": "Verwende höchstens 16 KiB.",
-  "policySourceInvalid": "Der Quelltext ist keine gültige Richtlinie."
+  "policySourceInvalid": "Der Quelltext ist keine gültige Richtlinie.",
+  "policyNew": "Neue Richtlinie",
+  "policyCreate": "Erstellen",
+  "policyCreated": "{name} erstellt.",
+  "policyCreateFailed": "Die Richtlinie konnte nicht erstellt werden. Versuche es gleich noch einmal.",
+  "policyCreateForbidden": "Du darfst keine Richtlinien erstellen."
 }

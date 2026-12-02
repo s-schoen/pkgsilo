@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createPolicySchema,
   policyNameSchema,
   policySourceMaxBytes,
   policySourceSchema,
@@ -52,4 +53,23 @@ describe("policySourceSchema", () => {
       expect(sourceErrorOf(value)).toBe(m.policySourceTooLong());
     },
   );
+});
+
+describe("createPolicySchema", () => {
+  it("accepts a valid name and source", () => {
+    expect(
+      createPolicySchema.safeParse({
+        name: "readers",
+        source: "permit (principal, action, resource);",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("checks the rules of both fields", () => {
+    const issues = createPolicySchema.safeParse({ name: " ", source: "" }).error?.issues;
+    expect(issues?.map(({ path, message }) => [path, message])).toEqual([
+      [["name"], m.policyNameRequired()],
+      [["source"], m.policySourceRequired()],
+    ]);
+  });
 });

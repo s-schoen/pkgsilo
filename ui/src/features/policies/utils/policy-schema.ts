@@ -1,4 +1,4 @@
-import { PatchPolicyBody } from "@/api/gen/zod/policies/policies.zod.ts";
+import { CreatePolicyBody, PatchPolicyBody } from "@/api/gen/zod/policies/policies.zod.ts";
 import { m } from "@/paraglide/messages.js";
 
 // The rules of a policy's fields, as the API's service checks them (feature/policy/service, the
@@ -30,3 +30,9 @@ export const policySourceSchema = PatchPolicyBody.shape.source
   .refine((value) => encoder.encode(value).length <= policySourceMaxBytes, {
     error: () => m.policySourceTooLong(),
   });
+
+// A new policy: the generated schema of the create request, with the rules of its fields.
+export const createPolicySchema = CreatePolicyBody.extend({
+  name: policyNameSchema,
+  source: policySourceSchema,
+});
