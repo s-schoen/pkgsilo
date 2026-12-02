@@ -74,6 +74,12 @@ export function TextField({
 type TextAreaProps = FieldProps & {
   // The height in lines of text, which the user can drag larger.
   rows?: number;
+  // The font: default for prose, code for a text in the monospace font, as a policy's Cedar
+  // source.
+  variant?: "default" | "code";
+  // Names the text area without showing the label, where the page shows its name already, as a
+  // section's heading.
+  isLabelHidden?: boolean;
   // For a parent that focuses the text area.
   ref?: Ref<HTMLTextAreaElement>;
 };
@@ -86,17 +92,26 @@ export function TextArea({
   errorMessage,
   placeholder,
   rows = 4,
+  variant = "default",
+  isLabelHidden = false,
   ref,
   ...props
 }: TextAreaProps) {
   return (
-    <AriaTextField {...props} validationBehavior="aria" className={fieldClassName}>
-      <Label>{label}</Label>
+    <AriaTextField
+      {...props}
+      aria-label={isLabelHidden ? label : undefined}
+      validationBehavior="aria"
+      className={fieldClassName}
+    >
+      {!isLabelHidden && <Label>{label}</Label>}
       <AriaTextArea
         ref={ref}
         rows={rows}
         placeholder={placeholder}
-        className={`${styles.control} ${styles.textArea}`}
+        // The textarea's own spellcheck flags Cedar's keywords and ids, which aren't words.
+        spellCheck={variant === "code" ? false : undefined}
+        className={`${styles.control} ${styles.textArea} ${variant === "code" ? styles.code : ""}`}
       />
       {description && <Description>{description}</Description>}
       <FieldError>{errorMessage}</FieldError>
