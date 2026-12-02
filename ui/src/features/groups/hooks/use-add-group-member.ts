@@ -7,10 +7,12 @@ import {
 } from "@/api/gen/client/groups/groups.ts";
 import { useGetCurrentSession } from "@/api/gen/client/sessions/sessions.ts";
 import { showToast } from "@/components/ui/toast";
-import { identityGroupsQueryKey } from "@/features/groups/api/groups-collection.ts";
+import {
+  identityGroupsQueryKey,
+  invalidateOwnAccess,
+} from "@/features/groups/api/groups-collection.ts";
 import { apiProblem, isIdentityNotFound } from "@/features/identities/utils/api-problem.ts";
 import { identityName } from "@/features/identities/utils/identity-name.ts";
-import { permissionsQueryKeyPrefix } from "@/features/permissions/api/permissions-query.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.ts";
@@ -27,7 +29,8 @@ export type AddGroupMemberResult =
 // dialog: add resolves once the API has answered, and isPending tells whether an add runs. Once
 // added, a toast says so, and the group's members (groupMembersCollection, whose query key is the
 // list's) and the identity's groups load again where they show; adding the signed-in identity
-// changes what it may do, so its permissions refetch too. A denied add (403) shows a toast, and
+// changes what it may do, so its permissions and the groups' allowedActions refetch too
+// (invalidateOwnAccess). A denied add (403) shows a toast, and
 // refreshes the permissions (invalidateOnForbidden); a 401 shows none, since it leads to the sign-in
 // page (redirectOnUnauthorized); any other failure but a missing identity shows a toast too.
 export function useAddGroupMember(groupId: string) {
@@ -55,7 +58,7 @@ export function useAddGroupMember(groupId: string) {
       void queryClient.invalidateQueries({ queryKey: getListGroupMembersQueryKey(groupId) });
       void queryClient.invalidateQueries({ queryKey: identityGroupsQueryKey(identity.id) });
       if (identity.id === currentId) {
-        void queryClient.invalidateQueries({ queryKey: permissionsQueryKeyPrefix });
+        invalidateOwnAccess(queryClient);
       }
       showToast({
         title: m.groupMemberAdded({ name: identityName(identity) }),

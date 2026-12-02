@@ -8,8 +8,8 @@ import {
   groupMembersCollection,
   memberKey,
 } from "@/features/groups/api/group-members-collection.ts";
+import { invalidateOwnAccess } from "@/features/groups/api/groups-collection.ts";
 import { apiProblem } from "@/features/identities/utils/api-problem.ts";
-import { permissionsQueryKeyPrefix } from "@/features/permissions/api/permissions-query.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { MemberResponse } from "@/api/gen/client/model/memberResponse.ts";
@@ -19,8 +19,8 @@ import type { MemberResponse } from "@/api/gen/client/model/memberResponse.ts";
 // removal to the API, and resolves once the API has answered for every one. A failed removal, a
 // denied one (403) too, puts that member back alone. A toast reports the outcome: the removed member
 // by its name (nameOf) or the count of them, "Removed n of m" when some failed, or the failure when
-// none was removed. Removing the signed-in identity changes what it may do, so its permissions
-// refetch.
+// none was removed. Removing the signed-in identity changes what it may do, so its permissions and
+// the groups' allowedActions refetch (invalidateOwnAccess).
 export function useRemoveGroupMembers(groupId: string, nameOf: (member: MemberResponse) => string) {
   const collection = useDbClient().collection(groupMembersCollection(groupId));
   const queryClient = useQueryClient();
@@ -35,7 +35,7 @@ export function useRemoveGroupMembers(groupId: string, nameOf: (member: MemberRe
         (member, index) => memberKey(member) === currentId && results[index].status === "fulfilled",
       );
       if (isSelfRemoved) {
-        void queryClient.invalidateQueries({ queryKey: permissionsQueryKeyPrefix });
+        invalidateOwnAccess(queryClient);
       }
       const failures = results.flatMap((result) =>
         result.status === "rejected" ? [result.reason] : [],

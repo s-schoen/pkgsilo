@@ -36,9 +36,29 @@ function isInsertGroupMetadata(metadata: unknown): metadata is InsertGroupMetada
 
 // The query key of the groups that the identity identityId is a member of (GET
 // /groups?member=<id>), which the identity page's Groups tab lists: a change of the identity's
-// memberships invalidates it.
+// memberships invalidates it, and a group's rename or deletion every identity's
+// (invalidateIdentityGroups).
 export function identityGroupsQueryKey(identityId: string) {
   return getListGroupsQueryKey({ member: identityId });
+}
+
+// Invalidates the groups of every identity (identityGroupsQueryKey), which show a group's name and
+// list it as long as it exists, but not groupsCollection's own list, whose rows the change wrote
+// already.
+function invalidateIdentityGroups(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({
+    queryKey: getListGroupsQueryKey(),
+    predicate: ({ queryKey: [, params] }) =>
+      typeof params === "object" && params !== null && "member" in params,
+  });
+}
+
+// Refreshes what the signed-in identity may do once its own memberships changed: its permissions,
+// and the allowedActions of the groups (groupsCollection and the identities' groups), which a
+// policy on membership decides, such as one that lets a group's members rename it.
+export function invalidateOwnAccess(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: permissionsQueryKeyPrefix });
+  void queryClient.invalidateQueries({ queryKey: getListGroupsQueryKey() });
 }
 
 // The most groups that a page of the API's list holds.
@@ -97,6 +117,7 @@ export const groupsCollection = collectionOptions("groups", (client) => {
       for (const { id } of updated) {
         void queryClient.invalidateQueries({ queryKey: getGetGroupQueryKey(id) });
       }
+      invalidateIdentityGroups(queryClient);
     },
     onDelete: async ({ transaction, collection }) => {
       const keys = transaction.mutations.map(({ key }) => String(key));
@@ -113,8 +134,9 @@ export const groupsCollection = collectionOptions("groups", (client) => {
         }),
       );
       // The group's memberships went with it, maybe the signed-in identity's too, which changes
-      // what it may do.
+      // what it may do, and the identities' lists of their groups no longer hold it.
       void queryClient.invalidateQueries({ queryKey: permissionsQueryKeyPrefix });
+      invalidateIdentityGroups(queryClient);
       await Promise.all(
         keys.map(async (id) => {
           try {

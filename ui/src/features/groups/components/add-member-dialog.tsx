@@ -1,5 +1,6 @@
 import { useLiveQuery } from "@tanstack/react-db";
-import { useCallback, useMemo } from "react";
+import { useStore } from "@tanstack/react-form";
+import { useMemo, useState } from "react";
 import { useFilter } from "react-aria-components/Autocomplete";
 
 import { useAppForm } from "@/components/form/use-app-form.ts";
@@ -75,6 +76,12 @@ type AddMemberFormProps = {
   close: () => void;
 };
 
+// Keeps every option: the dialog filters them itself, by the identity, which an option's text alone
+// doesn't tell, as identities may share a name.
+function keepAll() {
+  return true;
+}
+
 // The identities that the dialog offers: those not in memberIds, by name.
 function candidates(
   identities: ReadonlyArray<IdentityResponse>,
@@ -101,36 +108,14 @@ function AddMemberForm({ groupId, canReadMembers, add, isAdding, close }: AddMem
     [identities, members],
   );
 
-  // An option's text is its identity's name, which the input shows once it's picked; the search
-  // matches the usernames of the identities of that name too, with or without the @.
-  const { contains } = useFilter({ sensitivity: "base" });
-  const usernamesByName = useMemo(() => {
-    const byName = new Map<string, Array<string>>();
-    for (const identity of items) {
-      if (identity.username !== undefined) {
-        const name = identityName(identity);
-        byName.set(name, [...(byName.get(name) ?? []), identity.username]);
-      }
-    }
-    return byName;
-  }, [items]);
-  const filter = useCallback(
-    (textValue: string, input: string) => {
-      const username = input.replace(/^@/, "");
-      return (
-        contains(textValue, input) ||
-        (usernamesByName.get(textValue) ?? []).some((name) => contains(name, username))
-      );
-    },
-    [contains, usernamesByName],
-  );
-
   const defaultValues: AddMemberFormValues = { identityId: null };
   const form = useAppForm({
     defaultValues,
     validators: { onChange: addMemberFormSchema },
     onSubmit: async ({ value, formApi }) => {
-      const identity = items.find(({ id }) => id === value.identityId);
+      // Among every identity, not only the options: the picked one may have become a member since,
+      // which leaves the options, and adding it again changes nothing.
+      const identity = identities.find(({ id }) => id === value.identityId);
       const result =
         identity === undefined ? ({ status: "notFound" } as const) : await add(identity);
       if (result.status === "notFound") {
@@ -146,6 +131,26 @@ function AddMemberForm({ groupId, canReadMembers, add, isAdding, close }: AddMem
     },
   });
 
+  // The options are the identities whose name or username, with or without the @, matches what
+  // the user typed. While the input shows the picked identity's name, as once it's picked, they're
+  // every identity, as when the menu opens from its button.
+  const [inputText, setInputText] = useState("");
+  const pickedId = useStore(form.store, (state) => state.values.identityId);
+  const picked = identities.find(({ id }) => id === pickedId);
+  const search = picked !== undefined && inputText === identityName(picked) ? "" : inputText;
+  const { contains } = useFilter({ sensitivity: "base" });
+  const options = useMemo(() => {
+    if (search === "") {
+      return items;
+    }
+    const username = search.replace(/^@/, "");
+    return items.filter(
+      (identity) =>
+        contains(identityName(identity), search) ||
+        (identity.username !== undefined && contains(identity.username, username)),
+    );
+  }, [items, search, contains]);
+
   return (
     <form.AppForm>
       <form.Form layout="dialog">
@@ -155,8 +160,9 @@ function AddMemberForm({ groupId, canReadMembers, add, isAdding, close }: AddMem
               <field.ComboBox
                 label={m.groupMemberIdentity()}
                 placeholder={m.groupMemberIdentitySearch()}
-                items={items}
-                defaultFilter={filter}
+                items={options}
+                defaultFilter={keepAll}
+                onInputChange={setInputText}
               >
                 {(identity) => (
                   <ListBoxItem
