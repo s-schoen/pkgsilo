@@ -1,4 +1,5 @@
 import IconHome from "@tabler/icons-react/icons/IconHome";
+import IconShieldLock from "@tabler/icons-react/icons/IconShieldLock";
 import IconUsers from "@tabler/icons-react/icons/IconUsers";
 import IconUsersGroup from "@tabler/icons-react/icons/IconUsersGroup";
 import { useMatchRoute } from "@tanstack/react-router";
@@ -41,6 +42,14 @@ export function AppNavigation({ onNavigate }: { onNavigate?: () => void }) {
           isCurrent={matchRoute({ to: "/groups", fuzzy: true }) !== false}
         >
           {m.groups()}
+        </NavItem>
+        <NavItem
+          href="/policies"
+          icon={IconShieldLock}
+          action="policy:read"
+          isCurrent={matchRoute({ to: "/policies", fuzzy: true }) !== false}
+        >
+          {m.policies()}
         </NavItem>
       </NavSection>
     </NavList>

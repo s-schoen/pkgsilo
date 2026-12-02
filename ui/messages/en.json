@@ -340,5 +340,43 @@
         "countPlural=other": "You may not remove these members."
       }
     }
+  ],
+  "policies": "Policies",
+  "policyName": "Name",
+  "policyCreatedBy": "Created by",
+  "policyCreatedAt": "Created",
+  "policyUpdatedAt": "Updated",
+  "policiesEmpty": "No policies yet.",
+  "policyDeleted": "Deleted {name}.",
+  "policiesDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleted {count} policy.",
+        "countPlural=other": "Deleted {count} policies."
+      }
+    }
+  ],
+  "policiesDeletedPartly": "Deleted {deleted} of {count} policies. The others couldn't be deleted.",
+  "policiesDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleting the policy failed. Try again in a moment.",
+        "countPlural=other": "Deleting the policies failed. Try again in a moment."
+      }
+    }
+  ],
+  "policiesDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not delete this policy.",
+        "countPlural=other": "You may not delete these policies."
+      }
+    }
   ]
 }
