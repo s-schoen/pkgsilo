@@ -378,5 +378,16 @@
         "countPlural=other": "Du darfst diese Richtlinien nicht löschen."
       }
     }
-  ]
+  ],
+  "policyUpdatedBy": "Aktualisiert von",
+  "policyNameRequired": "Gib einen Namen ein.",
+  "policyNameInvalid": "Verwende höchstens 128 Zeichen, ohne Zeilenumbrüche.",
+  "policyNameTaken": "Eine andere Richtlinie hat diesen Namen.",
+  "policySaveFailed": "Die Änderung konnte nicht gespeichert werden. Versuche es gleich noch einmal.",
+  "policySaveForbidden": "Du darfst diese Änderung nicht vornehmen.",
+  "policyActions": "Aktionen der Richtlinie",
+  "policyDelete": "Löschen",
+  "policyDeleteTitle": "{name} löschen?",
+  "policyDeleteDescription": "Die Richtlinie wird gelöscht und mit ihr, was sie erlaubt oder verbietet. Das lässt sich nicht rückgängig machen.",
+  "policySource": "Quelltext"
 }

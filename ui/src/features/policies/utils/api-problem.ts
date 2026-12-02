@@ -13,3 +13,9 @@ export function isPolicyNotFound(error: unknown): boolean {
   const { status, info } = apiProblem(error);
   return status === 404 && info?.type === policyProblemTypes.policyNotFound;
 }
+
+// The API's 409 for a name that another policy has.
+export function isPolicyNameTaken(error: unknown): boolean {
+  const { status, info } = apiProblem(error);
+  return status === 409 && info?.type === policyProblemTypes.policyNameTaken;
+}
