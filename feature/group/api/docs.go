@@ -33,6 +33,7 @@ func Docs() openapi.Section {
 					openapi.QueryIdentityID(memberParam, "The identity whose groups to list."),
 				},
 				Responses: []openapi.Response{openapi.Collection[GroupResponse]("A page of groups.")},
+				Problems:  []envelope.ProblemType{request.InvalidQueryType},
 			},
 			{
 				Method: http.MethodPost, Pattern: "/", ID: "createGroup", Summary: "Create a group",

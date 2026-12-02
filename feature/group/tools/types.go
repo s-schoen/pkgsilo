@@ -74,7 +74,7 @@ func (in ListInput) toFilter() service.ListFilter {
 }
 
 // ListMembersInput is the input of group_list_members: the group, and the page of its members. Its
-// Validate is ListInput's, since any group ID can be looked up.
+// Validate is mcpserver.ListInput's, since any group ID can be looked up.
 type ListMembersInput struct {
 	mcpserver.ListInput
 
