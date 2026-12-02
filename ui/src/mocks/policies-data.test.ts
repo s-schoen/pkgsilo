@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+
+import { fixedGroups } from "@/mocks/groups-data.ts";
+import { fixedIdentities, pkgsiloId } from "@/mocks/identities-data.ts";
+import { fixedPolicies } from "@/mocks/policies-data.ts";
+
+describe("fixedPolicies", () => {
+  it("holds uniquely named policies that refer to fixed identities or to pkgsilo", () => {
+    const identityIds = [...fixedIdentities.map(({ id }) => id), pkgsiloId];
+    const ids = new Set(fixedPolicies.map(({ id }) => id));
+    const names = new Set(fixedPolicies.map(({ name }) => name));
+
+    expect(ids.size).toBe(fixedPolicies.length);
+    expect(names.size).toBe(fixedPolicies.length);
+    for (const { createdBy, updatedBy } of fixedPolicies) {
+      expect(identityIds).toContain(createdBy);
+      expect(identityIds).toContain(updatedBy);
+    }
+    expect(fixedPolicies.some(({ createdBy }) => createdBy === pkgsiloId)).toBe(true);
+  });
+
+  it("has sources with a permit and a forbid, which name only fixed groups", () => {
+    const groupIds = fixedGroups.map(({ id }) => id);
+    const sources = fixedPolicies.map(({ source }) => source ?? "");
+
+    expect(sources.some((source) => source.includes("permit ("))).toBe(true);
+    expect(sources.some((source) => source.includes("forbid ("))).toBe(true);
+    for (const source of sources) {
+      for (const [, id] of source.matchAll(/Group::"([^"]+)"/g)) {
+        expect(groupIds).toContain(id);
+      }
+    }
+  });
+});

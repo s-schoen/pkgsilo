@@ -19,8 +19,9 @@ export type MembershipRecord = {
   createdAt: string;
 };
 
-// The ids of the fixed groups, by a short name, so that their memberships can name them.
-const ids = {
+// The ids of the fixed groups, by a short name, so that their memberships and the fixed policies
+// can name them.
+export const fixedGroupIds = {
   administrators: "00000000-0000-4000-8000-000000000201",
   maintainers: "00000000-0000-4000-8000-000000000202",
   ci: "00000000-0000-4000-8000-000000000203",
@@ -36,7 +37,7 @@ const ids = {
 // order the API lists them: by creation.
 export const fixedGroups: ReadonlyArray<GroupResponse> = [
   {
-    id: ids.administrators,
+    id: fixedGroupIds.administrators,
     name: "administrators",
     createdBy: pkgsiloId,
     updatedBy: pkgsiloId,
@@ -44,7 +45,7 @@ export const fixedGroups: ReadonlyArray<GroupResponse> = [
     updatedAt: "2026-01-05T09:00:30Z",
   },
   {
-    id: ids.maintainers,
+    id: fixedGroupIds.maintainers,
     name: "maintainers",
     createdBy: adminId,
     updatedBy: idOf("grace.hopper"),
@@ -52,7 +53,7 @@ export const fixedGroups: ReadonlyArray<GroupResponse> = [
     updatedAt: "2026-03-03T09:00:00Z",
   },
   {
-    id: ids.ci,
+    id: fixedGroupIds.ci,
     name: "ci",
     createdBy: pkgsiloId,
     updatedBy: adminId,
@@ -60,7 +61,7 @@ export const fixedGroups: ReadonlyArray<GroupResponse> = [
     updatedAt: "2026-02-02T11:50:00Z",
   },
   {
-    id: ids.releaseManagers,
+    id: fixedGroupIds.releaseManagers,
     name: "release-managers",
     createdBy: idOf("grace.hopper"),
     updatedBy: idOf("grace.hopper"),
@@ -68,7 +69,7 @@ export const fixedGroups: ReadonlyArray<GroupResponse> = [
     updatedAt: "2026-02-20T10:00:00Z",
   },
   {
-    id: ids.security,
+    id: fixedGroupIds.security,
     name: "Security Team",
     createdBy: adminId,
     updatedBy: idOf("barbara.liskov"),
@@ -76,7 +77,7 @@ export const fixedGroups: ReadonlyArray<GroupResponse> = [
     updatedAt: "2026-06-04T10:00:00Z",
   },
   {
-    id: ids.documentation,
+    id: fixedGroupIds.documentation,
     name: "documentation",
     createdBy: idOf("ada.lovelace"),
     updatedBy: idOf("ada.lovelace"),
@@ -84,7 +85,7 @@ export const fixedGroups: ReadonlyArray<GroupResponse> = [
     updatedAt: "2026-05-20T14:00:00Z",
   },
   {
-    id: ids.auditors,
+    id: fixedGroupIds.auditors,
     name: "auditors",
     createdBy: adminId,
     updatedBy: adminId,
@@ -92,7 +93,7 @@ export const fixedGroups: ReadonlyArray<GroupResponse> = [
     updatedAt: "2026-08-10T09:30:00Z",
   },
   {
-    id: ids.legacyMirrors,
+    id: fixedGroupIds.legacyMirrors,
     name: "legacy-mirrors",
     createdBy: idOf("margaret.hamilton"),
     updatedBy: adminId,
@@ -105,11 +106,11 @@ export const fixedGroups: ReadonlyArray<GroupResponse> = [
 type FixedMember = [username: string, addedBy: string, addedAt: string];
 
 const fixedMembers: Record<string, ReadonlyArray<FixedMember>> = {
-  [ids.administrators]: [
+  [fixedGroupIds.administrators]: [
     ["admin", "pkgsilo", "2026-01-05T09:00:30Z"],
     ["grace.hopper", "admin", "2026-01-05T09:15:00Z"],
   ],
-  [ids.maintainers]: [
+  [fixedGroupIds.maintainers]: [
     ["admin", "admin", "2026-01-06T11:00:30Z"],
     ["grace.hopper", "admin", "2026-01-06T11:01:00Z"],
     ["ada.lovelace", "admin", "2026-01-06T11:02:00Z"],
@@ -117,28 +118,28 @@ const fixedMembers: Record<string, ReadonlyArray<FixedMember>> = {
     ["ken", "grace.hopper", "2026-03-02T17:00:00Z"],
     ["dmr", "grace.hopper", "2026-03-02T17:01:00Z"],
   ],
-  [ids.ci]: [
+  [fixedGroupIds.ci]: [
     ["ci-bot", "pkgsilo", "2026-01-07T08:00:02Z"],
     ["mirror-bot", "pkgsilo", "2026-01-07T08:00:03Z"],
   ],
-  [ids.releaseManagers]: [
+  [fixedGroupIds.releaseManagers]: [
     ["ada.lovelace", "grace.hopper", "2026-02-20T10:01:00Z"],
     ["margaret.hamilton", "grace.hopper", "2026-02-20T10:02:00Z"],
     ["admin", "ada.lovelace", "2026-06-01T08:00:00Z"],
   ],
-  [ids.security]: [
+  [fixedGroupIds.security]: [
     ["barbara.liskov", "admin", "2026-04-12T09:01:00Z"],
     ["self", "admin", "2026-04-12T09:02:00Z"],
     ["radia.perlman", "barbara.liskov", "2026-06-03T10:00:00Z"],
   ],
-  [ids.documentation]: [
+  [fixedGroupIds.documentation]: [
     ["ewd", "ada.lovelace", "2026-05-20T14:01:00Z"],
     ["frances.allen", "ada.lovelace", "2026-05-20T14:02:00Z"],
     ["knuth", "ada.lovelace", "2026-06-26T09:00:00Z"],
     ["hedy.lamarr", "margaret.hamilton", "2026-07-15T08:00:00Z"],
     ["reader", "admin", "2026-08-01T12:00:00Z"],
   ],
-  [ids.auditors]: [
+  [fixedGroupIds.auditors]: [
     ["reader", "admin", "2026-08-10T09:31:00Z"],
     ["alan.turing", "admin", "2026-08-10T09:32:00Z"],
     ["joan.clarke", "alan.turing", "2026-11-03T14:00:00Z"],

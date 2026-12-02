@@ -30,7 +30,7 @@ Run the tasks from the repo root: each one generates the files it needs first, w
 - `task ui:dev:mock`: the same dev server with no backend: a service worker (`src/mocks/`) answers `/api/…` in the browser, signed in as `admin` from the first request, with the generated MSW handlers' random data.
   Fix a response in `src/mocks/handlers.ts` once a view needs stable data.
   Sign out and in again with the username `reader` (may only read) or `self` (may also edit its own identity, change its own password and manage its own API keys), any password, to see the UI with fewer permissions (`src/mocks/personas.ts`).
-  Identities, passwords, API keys and groups with their members keep their changes until a reload; changing a password needs the current one, `password` (`src/mocks/credentials-data.ts`), and setting the signed-in identity's password signs it out.
+  Identities, passwords, API keys, groups with their members, and policies keep their changes until a reload (a policy source needs a `permit` or `forbid`); changing a password needs the current one, `password` (`src/mocks/credentials-data.ts`), and setting the signed-in identity's password signs it out.
 - `task ui:test`: every test and story, with coverage, as CI runs them.
   `task ui:test:unit` runs the tests alone, without a browser; `task ui:test:watch` reruns them all on every change.
 - `task ui:lint`: oxlint with the type check, then stylelint on the CSS; every warning fails.
