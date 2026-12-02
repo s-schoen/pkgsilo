@@ -19,3 +19,14 @@ export function isPolicyNameTaken(error: unknown): boolean {
   const { status, info } = apiProblem(error);
   return status === 409 && info?.type === policyProblemTypes.policyNameTaken;
 }
+
+// The API's 422 for a source that isn't a valid policy: its detail, which says why in the server's
+// words, or an empty string where it has none; undefined for any other failure.
+export function invalidPolicyDetail(error: unknown): string | undefined {
+  const { status, info } = apiProblem(error);
+  if (status !== 422 || info?.type !== policyProblemTypes.invalidPolicy) {
+    return undefined;
+  }
+  const detail = "detail" in info ? info.detail : undefined;
+  return typeof detail === "string" ? detail : "";
+}

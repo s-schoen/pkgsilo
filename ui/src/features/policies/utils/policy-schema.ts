@@ -16,3 +16,17 @@ export const policyNameSchema = PatchPolicyBody.shape.name
   .unwrap()
   .refine((value) => value.trim() !== "", { error: () => m.policyNameRequired() })
   .regex(namePattern, { error: () => m.policyNameInvalid() });
+
+// The most bytes of a policy's source, in UTF-8, as the API counts them (16 KiB).
+export const policySourceMaxBytes = 16 * 1024;
+
+const encoder = new TextEncoder();
+
+// A policy's Cedar source: not empty, nor all whitespace, and at most 16 KiB in UTF-8. Only the
+// server checks the Cedar itself (422 invalid-policy).
+export const policySourceSchema = PatchPolicyBody.shape.source
+  .unwrap()
+  .refine((value) => value.trim() !== "", { error: () => m.policySourceRequired() })
+  .refine((value) => encoder.encode(value).length <= policySourceMaxBytes, {
+    error: () => m.policySourceTooLong(),
+  });
