@@ -286,6 +286,7 @@
   "groupMemberAddedBy": "Hinzugefügt von",
   "groupMemberAddedAt": "Hinzugefügt",
   "groupMembersEmpty": "Noch keine Mitglieder.",
+  "identityGroupsEmpty": "Kein Mitglied einer Gruppe.",
   "groupMemberAdd": "Mitglied hinzufügen",
   "groupMemberIdentity": "Identität",
   "groupMemberIdentitySearch": "Nach Name oder Benutzername suchen",

@@ -110,7 +110,12 @@ describe("/identities/new", () => {
       await screen.findByRole("heading", { level: 1, name: "Alan Turing" }, { timeout: 10_000 }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/identities/${created}`);
-    expect(screen.getByText(m.identityCreated({ name: "Alan Turing" }))).toBeInTheDocument();
+    // The toast follows the navigation, so it's awaited: the page's first render takes seconds.
+    expect(
+      await screen.findByText(m.identityCreated({ name: "Alan Turing" }), undefined, {
+        timeout: 10_000,
+      }),
+    ).toBeInTheDocument();
     expect(bodies).toEqual([{ displayName: "Alan Turing", username: "alan" }]);
 
     // The create page is gone from the history: Back leads to the page before it.

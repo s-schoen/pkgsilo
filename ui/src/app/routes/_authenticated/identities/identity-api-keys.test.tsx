@@ -78,6 +78,10 @@ function listIdentities() {
         { status: 404, headers: { "Content-Type": "application/problem+json" } },
       ),
     ),
+    // The page's groups tab loads grace's groups too; these tests don't look at them.
+    http.get("/api/v1/groups", () =>
+      HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
+    ),
   ];
 }
 
@@ -244,7 +248,7 @@ describe("/identities/$id's API keys", () => {
 
   it("selects the API keys tab for a tab in the URL that isn't there", async () => {
     setUp([ci]);
-    const { router } = renderRoute(`/identities/${grace.id}?tab=groups`);
+    const { router } = renderRoute(`/identities/${grace.id}?tab=nope`);
 
     expect(await screen.findByRole("tab", { name: m.apiKeys() })).toHaveAttribute(
       "aria-selected",

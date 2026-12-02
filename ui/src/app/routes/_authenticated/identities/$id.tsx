@@ -2,15 +2,17 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod/v4";
 
 import { NotFound } from "@/components/errors/not-found.tsx";
+import { preloadIdentityGroups } from "@/features/groups/api/identity-groups-collection.ts";
+import { IdentityPageWithGroups } from "@/features/groups/components/identity-page-with-groups.tsx";
+import { identityGroupsTabId } from "@/features/groups/hooks/use-identity-groups-tab.tsx";
 import { preloadAPIKeys } from "@/features/identities/api/api-keys-collection.ts";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
 import { preloadPassword } from "@/features/identities/api/password-query.ts";
-import { IdentityPage } from "@/features/identities/components/identity-page.tsx";
-import { identityTabs } from "@/features/identities/utils/identity-tabs.ts";
 
-// The selected tab; a malformed one is dropped, which selects the first.
+// The selected tab, by the ids of the page's own tab and of the tabs that the features add; a
+// malformed one is dropped, which selects the first visible tab.
 const searchSchema = z.object({
-  tab: z.enum(identityTabs).optional().catch(undefined),
+  tab: z.enum(["api-keys", identityGroupsTabId]).optional().catch(undefined),
 });
 
 // An identity that the API doesn't find is a page that doesn't exist (preloadPassword), which its
@@ -22,8 +24,9 @@ export const Route = createFileRoute("/_authenticated/identities/$id")({
       context.dbClient.collection(identitiesCollection).preload(),
       preloadPassword(context.queryClient, params.id),
       preloadAPIKeys(context.queryClient, context.dbClient, params.id),
+      preloadIdentityGroups(context.queryClient, context.dbClient, params.id),
     ]);
   },
-  component: IdentityPage,
+  component: IdentityPageWithGroups,
   notFoundComponent: NotFound,
 });
