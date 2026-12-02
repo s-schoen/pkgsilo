@@ -65,6 +65,24 @@ describe("useGroupPermissions", () => {
     expect(result.current.canCreate).toBe(true);
   });
 
+  it("may read memberships with group:readMembers", async () => {
+    server.use(...signedIn());
+    server.use(permissions(["group:readMembers"]));
+
+    const result = await render();
+
+    expect(result.current.canReadMemberships).toBe(true);
+  });
+
+  it("may not read memberships without group:readMembers", async () => {
+    server.use(...signedIn());
+    server.use(permissions(["group:read", "group:addMember"]));
+
+    const result = await render();
+
+    expect(result.current.canReadMemberships).toBe(false);
+  });
+
   it("may not create without group:create:name", async () => {
     server.use(...signedIn());
     server.use(permissions(["group:read", "group:update:name"]));
