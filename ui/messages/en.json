@@ -378,5 +378,16 @@
         "countPlural=other": "You may not delete these policies."
       }
     }
-  ]
+  ],
+  "policyUpdatedBy": "Updated by",
+  "policyNameRequired": "Enter a name.",
+  "policyNameInvalid": "Use at most 128 characters, without line breaks.",
+  "policyNameTaken": "Another policy has this name.",
+  "policySaveFailed": "Saving the change failed. Try again in a moment.",
+  "policySaveForbidden": "You may not make this change.",
+  "policyActions": "Policy actions",
+  "policyDelete": "Delete",
+  "policyDeleteTitle": "Delete {name}?",
+  "policyDeleteDescription": "The policy is deleted, and with it what it permits or forbids. This can't be undone.",
+  "policySource": "Source"
 }
