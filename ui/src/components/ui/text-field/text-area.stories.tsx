@@ -28,6 +28,30 @@ export const Rows = meta.story({
   },
 });
 
+// Code in the monospace font, without the spellcheck, such as a policy's Cedar source.
+export const Code = meta.story({
+  args: {
+    variant: "code",
+    defaultValue: 'permit (\n  principal in Group::"admins",\n  action,\n  resource\n);',
+    rows: 6,
+  },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByRole("textbox", { name: args.label })).toHaveAttribute(
+      "spellcheck",
+      "false",
+    );
+  },
+});
+
+// The label names the text area without showing, where a heading shows the name already.
+export const LabelHidden = meta.story({
+  args: { isLabelHidden: true },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByRole("textbox", { name: args.label })).toBeInTheDocument();
+    await expect(canvas.queryByText(args.label)).not.toBeInTheDocument();
+  },
+});
+
 export const WithDescription = meta.story({
   args: { description: "The policy in Cedar." },
   play: async ({ args, canvas }) => {

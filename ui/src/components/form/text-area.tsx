@@ -7,6 +7,8 @@ type TextAreaProps = {
   description?: string;
   placeholder?: string;
   rows?: number;
+  variant?: "default" | "code";
+  isLabelHidden?: boolean;
 };
 
 // The TextArea of the UI library, bound to a string field of useAppForm: render it with
