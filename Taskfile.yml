@@ -288,6 +288,11 @@ tasks:
       # Every package except the mocks that mockery generates.
       COVERPKG:
         sh: go list ./... | grep -v '/mocks$' | paste -sd, -
+    env:
+      # Ryuk removes the PostgreSQL container that all test packages share once no package has been connected
+      # to it for this long. Building the coverage-instrumented test binaries can leave a gap of more than the
+      # default 10s before the last packages start, and they would find the container gone.
+      TESTCONTAINERS_RYUK_RECONNECTION_TIMEOUT: 5m
     cmds:
       - mkdir -p build
       # gotestsum writes the JUnit report for Codecov's Test Analytics, with go test's own output.

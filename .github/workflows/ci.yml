@@ -142,6 +142,13 @@ jobs:
         with:
           install_args: task gotestsum
       - run: task test
+      # Shows when the containers that the test packages share were created and removed. Ryuk's own
+      # container is removed when it exits, so its logs are gone; the events remain.
+      - if: ${{ failure() && !env.ACT }}
+        run: |
+          docker ps -a
+          docker events --since 30m --until 0s --filter type=container \
+            --format '{{.Time}} {{.Action}} {{.Actor.Attributes.name}} {{.Actor.Attributes.image}}'
       # Under act, the uploads would send a local run to Codecov. A pull request from a fork gets no OIDC
       # token: the action then uploads without one, which Codecov accepts for a public repository. An
       # upload error doesn't fail the job, so that a Codecov outage doesn't hold back Renovate's automerge.

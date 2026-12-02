@@ -100,8 +100,11 @@ func NewWithProviders(
 //
 // All test packages of a `go test` run share one container: every package runs in its own
 // process, and the session ID is derived from the parent `go test` process. The container
-// is never terminated here, since other packages may still use it; Ryuk removes it when
-// the session ends.
+// is never terminated here, since other packages may still use it; Ryuk removes it once no
+// package has been connected for RYUK_RECONNECTION_TIMEOUT. The default of 10s is shorter than
+// the gap that building the test binaries can leave before the last packages start, so
+// the Taskfile's test task raises it. A package that starts after the container is gone fails
+// with "container is marked for removal".
 func setup() error {
 	ctx := context.Background()
 
