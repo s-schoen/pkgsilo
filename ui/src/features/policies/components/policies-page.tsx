@@ -15,6 +15,7 @@ import {
 import { useDeletePolicies } from "@/features/policies/hooks/use-delete-policies.ts";
 import { usePolicyPermissions } from "@/features/policies/hooks/use-policy-permissions.ts";
 import { m } from "@/paraglide/messages.js";
+import { routeHref } from "@/utils/route-href.ts";
 
 import type { DataTableSearchDefaults } from "@/components/ui/data-table";
 
@@ -26,7 +27,7 @@ const defaults: DataTableSearchDefaults = { sorting: [{ id: "name", desc: false 
 // The list of policies, at /policies: every policy the actor may read, which the route's loader has
 // loaded into policiesCollection, with their creators from identitiesCollection. Its search,
 // filter, order and grouping live in the URL. The user deletes the selected ones, as far as the
-// actor may (usePolicyPermissions).
+// actor may (usePolicyPermissions). A row links to its policy's page.
 export function PoliciesPage() {
   const { data: policies, isLoading } = useLiveQuery((q) => q.from({ policy: policiesCollection }));
   const { data: identities } = useLiveQuery((q) => q.from({ identity: identitiesCollection }));
@@ -50,6 +51,7 @@ export function PoliciesPage() {
         rows={policies}
         isLoading={isLoading}
         getRowId={(policy) => policy.id}
+        getRowHref={(policy) => routeHref("/policies/$id", { id: policy.id })}
         groupingOptions={groupingOptions}
         onDelete={async (selected) => {
           await deletePolicies(selected);
