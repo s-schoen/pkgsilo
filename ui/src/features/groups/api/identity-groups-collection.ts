@@ -3,6 +3,7 @@ import { collectionOptions } from "@tanstack/react-db";
 
 import { listGroups } from "@/api/gen/client/groups/groups.ts";
 import { identityGroupsQueryKey } from "@/features/groups/api/groups-collection.ts";
+import { groupReadMembersAction } from "@/features/groups/hooks/use-group-permissions.ts";
 import {
   allowedActionsOf,
   allowsAction,
@@ -12,12 +13,6 @@ import {
 import type { GroupResponse } from "@/api/gen/client/model/groupResponse.ts";
 import type { DbClient } from "@tanstack/react-db";
 import type { QueryClient } from "@tanstack/react-query";
-
-// Reading the members of groups, which the permissions list without owner tells: the identity page
-// shows the groups of its identity to an actor that may read them, and the list of an identity's
-// groups is the groups that it's a member of and whose members the actor may read (GET
-// /groups?member=). The identity page's loader loads them only then (preloadIdentityGroups).
-export const identityGroupsReadAction = "group:readMembers" as const;
 
 // The most groups that a page of the API's list holds.
 const pageSize = 100;
@@ -70,7 +65,7 @@ export function identityGroupsCollection(identityId: string): IdentityGroupsColl
 }
 
 // Loads the identity page's groups, for the route's loader, where the permissions list without
-// owner allows reading group members (identityGroupsReadAction). It doesn't fail the page: groups
+// owner allows reading group members (groupReadMembersAction). It doesn't fail the page: groups
 // that fail to load leave the tab empty.
 export async function preloadIdentityGroups(
   queryClient: QueryClient,
@@ -78,7 +73,7 @@ export async function preloadIdentityGroups(
   identityId: string,
 ) {
   const response = await queryClient.ensureQueryData(permissionsQueryOptions());
-  if (!allowsAction(allowedActionsOf(response), identityGroupsReadAction)) {
+  if (!allowsAction(allowedActionsOf(response), groupReadMembersAction)) {
     return;
   }
   try {
