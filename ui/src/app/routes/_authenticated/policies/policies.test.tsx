@@ -153,6 +153,16 @@ describe("/policies", () => {
     expect(within(hiddenRow).getByText(m.identityUnknown())).toBeInTheDocument();
   });
 
+  it("links a row to its policy's page", async () => {
+    server.use(...signedIn(), ...lists());
+    renderRoute("/policies");
+
+    await findRows();
+    expect(
+      within(rowOf(administrators.id)).getByRole("link", { name: "administrators" }),
+    ).toHaveAttribute("href", `/policies/${administrators.id}`);
+  });
+
   it("marks the menu's Policies as the current page", async () => {
     server.use(...signedIn(), ...lists());
     renderRoute("/policies");
