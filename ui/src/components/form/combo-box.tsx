@@ -13,6 +13,9 @@ type ComboBoxProps<T> = {
   // Whether an option's text (its textValue) matches what the user typed; React Aria's
   // case-insensitive "contains" by default.
   defaultFilter?: AriaComboBoxProps<T>["defaultFilter"];
+  // Called with the input's text whenever it changes: as the user types, and once an option is
+  // picked, with its text. For a parent that filters the items itself.
+  onInputChange?: (value: string) => void;
   children: ReactNode | ((item: T) => ReactNode);
 };
 
