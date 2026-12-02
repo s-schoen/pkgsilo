@@ -27,12 +27,11 @@ import { usePassword } from "@/features/identities/hooks/use-password.ts";
 import { useSaveIdentityField } from "@/features/identities/hooks/use-save-identity-field.ts";
 import { identityName } from "@/features/identities/utils/identity-name.ts";
 import { displayNameSchema } from "@/features/identities/utils/identity-schema.ts";
-import { identityTabs } from "@/features/identities/utils/identity-tabs.ts";
 import { clearSessionData } from "@/lib/clear-session-data.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.ts";
-import type { IdentityTab } from "@/features/identities/utils/identity-tabs.ts";
+import type { ExtraIdentityTab } from "@/features/identities/utils/identity-tabs.ts";
 import type { PasswordMode } from "@/features/identities/utils/password-schema.ts";
 import type { Key } from "react";
 
@@ -44,12 +43,12 @@ const route = getRouteApi("/_authenticated/identities/$id");
 // display name and the username in place, where the actor may update them; each save patches that
 // one field. An identity that isn't there, since it doesn't exist or the actor can't read it, is a
 // page that doesn't exist. Below the title, the identity's tabs: its API keys, where the actor may
-// read or create them (useAPIKeyPermissions); the selected tab is the URL's ?tab=, and without a
-// visible tab there's no tab bar. The header's ⋯ menu deletes the identity, where the actor may
-// (useIdentityPermissions), and resets or changes its password, where the actor may
-// (usePasswordPermissions); without a visible item, there's no menu. The breadcrumb "Identities"
-// links to the list only where the actor may open it.
-export function IdentityPage() {
+// read or create them (useAPIKeyPermissions), then the extra tabs that the route passes in; the
+// selected tab is the URL's ?tab=, and without a visible tab there's no tab bar. The header's ⋯ menu
+// deletes the identity, where the actor may (useIdentityPermissions), and resets or changes its
+// password, where the actor may (usePasswordPermissions); without a visible item, there's no menu.
+// The breadcrumb "Identities" links to the list only where the actor may open it.
+export function IdentityPage({ extraTabs = [] }: { extraTabs?: ReadonlyArray<ExtraIdentityTab> }) {
   const { id } = route.useParams();
   const { data: live } = useLiveQuery((q) =>
     q
@@ -65,11 +64,15 @@ export function IdentityPage() {
   if (identity === undefined) {
     return <NotFound />;
   }
-  return <IdentityDetails identity={identity} onDeletingChange={setDeleting} />;
+  return (
+    <IdentityDetails identity={identity} extraTabs={extraTabs} onDeletingChange={setDeleting} />
+  );
 }
 
 type IdentityDetailsProps = {
   identity: IdentityResponse;
+  // The tabs that the route adds after the API keys tab.
+  extraTabs: ReadonlyArray<ExtraIdentityTab>;
   // Gets the identity while its delete runs, and undefined once it failed.
   onDeletingChange: (identity: IdentityResponse | undefined) => void;
 };
@@ -77,7 +80,7 @@ type IdentityDetailsProps = {
 // The page of an identity that's there: its header, title and sidebar. Apart from IdentityPage,
 // since the permissions on what the identity owns, which the password needs, are there only for an
 // identity that is.
-function IdentityDetails({ identity, onDeletingChange }: IdentityDetailsProps) {
+function IdentityDetails({ identity, extraTabs, onDeletingChange }: IdentityDetailsProps) {
   const save = useSaveIdentityField(identity.id);
   const permissions = useIdentityPermissions();
   const passwordPermissions = usePasswordPermissions(identity.id);
@@ -143,38 +146,59 @@ function IdentityDetails({ identity, onDeletingChange }: IdentityDetailsProps) {
           />
         }
       >
-        <IdentityTabs identityId={identity.id} />
+        <IdentityTabs identityId={identity.id} extraTabs={extraTabs} />
       </DetailLayout>
     </>
   );
 }
 
-// The tabs of an identity's page, which the URL's ?tab= selects; a missing or hidden one selects
-// the first visible tab. Without a visible tab, it renders nothing.
-function IdentityTabs({ identityId }: { identityId: string }) {
+// The tabs of an identity's page: the API keys, where the actor may read or create them, then the
+// extra tabs. The URL's ?tab= selects one that's visible; a missing or hidden one selects the first
+// visible tab. Without a visible tab, it renders nothing.
+function IdentityTabs({
+  identityId,
+  extraTabs,
+}: {
+  identityId: string;
+  extraTabs: ReadonlyArray<ExtraIdentityTab>;
+}) {
   const { tab } = route.useSearch();
   const navigate = route.useNavigate();
   const apiKeyPermissions = useAPIKeyPermissions(identityId);
-  const visibleTabs: Array<IdentityTab> = apiKeyPermissions.canView ? ["api-keys"] : [];
-  const selected = tab !== undefined && visibleTabs.includes(tab) ? tab : visibleTabs.at(0);
+  const visibleTabs = [
+    {
+      id: "api-keys",
+      label: m.apiKeys(),
+      icon: IconKey,
+      isVisible: apiKeyPermissions.canView,
+      panel: <APIKeysTab identityId={identityId} />,
+    },
+    ...extraTabs,
+  ].filter((candidate) => candidate.isVisible);
+  const selected = visibleTabs.find((candidate) => candidate.id === tab) ?? visibleTabs.at(0);
 
   if (selected === undefined) {
     return undefined;
   }
   const select = (key: Key) => {
-    const next = identityTabs.find((id) => id === key);
+    // The id of a visible tab, which the route's schema lists: its ?tab= takes it as it is.
+    const next = visibleTabs.find((candidate) => candidate.id === key)?.id as typeof tab;
     void navigate({ search: (previous) => ({ ...previous, tab: next }), replace: true });
   };
   return (
-    <Tabs selectedKey={selected} onSelectionChange={select}>
+    <Tabs selectedKey={selected.id} onSelectionChange={select}>
       <TabList aria-label={m.identityTabs()}>
-        <Tab id="api-keys" icon={IconKey}>
-          {m.apiKeys()}
-        </Tab>
+        {visibleTabs.map((candidate) => (
+          <Tab key={candidate.id} id={candidate.id} icon={candidate.icon}>
+            {candidate.label}
+          </Tab>
+        ))}
       </TabList>
-      <TabPanel id="api-keys">
-        <APIKeysTab identityId={identityId} />
-      </TabPanel>
+      {visibleTabs.map((candidate) => (
+        <TabPanel key={candidate.id} id={candidate.id}>
+          {candidate.panel}
+        </TabPanel>
+      ))}
     </Tabs>
   );
 }
