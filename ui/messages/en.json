@@ -286,6 +286,7 @@
   "groupMemberAddedBy": "Added by",
   "groupMemberAddedAt": "Added",
   "groupMembersEmpty": "No members yet.",
+  "groupMembersHidden": "You may add members, but not see who they are.",
   "identityGroupsEmpty": "Not a member of any group.",
   "groupMemberAdd": "Add member",
   "groupMemberIdentity": "Identity",

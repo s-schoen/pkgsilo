@@ -5,7 +5,11 @@ import {
   getDeleteGroupMockHandler,
   getListGroupsMockHandler,
 } from "@/api/gen/client/groups/groups.msw.ts";
-import { groupsCollection } from "@/features/groups/api/groups-collection.ts";
+import { getListGroupsQueryKey } from "@/api/gen/client/groups/groups.ts";
+import {
+  groupsCollection,
+  identityGroupsQueryKey,
+} from "@/features/groups/api/groups-collection.ts";
 import { groupProblemTypes } from "@/features/groups/utils/api-problem.ts";
 import { permissionsQueryKeyPrefix } from "@/features/permissions/api/permissions-query.ts";
 import { createTestClients } from "@/test/clients.ts";
@@ -14,6 +18,7 @@ import { server } from "@/test/server.ts";
 import type { GroupResponse } from "@/api/gen/client/model/groupResponse.ts";
 import type { PatchGroupRequest } from "@/api/gen/client/model/patchGroupRequest.ts";
 import type { InsertGroupMetadata } from "@/features/groups/api/groups-collection.ts";
+import type { QueryClient } from "@tanstack/react-query";
 
 const admins: GroupResponse = { id: "id-admins", name: "admins" };
 const builders: GroupResponse = { id: "id-builders", name: "builders" };
@@ -45,6 +50,18 @@ async function loadedCollection() {
   const collection = clients.dbClient.collection(groupsCollection);
   await collection.preload();
   return { ...clients, collection };
+}
+
+// Two identities' lists of their groups, as if their pages had loaded them, whose ids it returns.
+function loadIdentityGroups(queryClient: QueryClient) {
+  const ids = ["id-grace", "id-alan"];
+  queryClient.setQueryData(identityGroupsQueryKey("id-grace"), [admins, builders]);
+  queryClient.setQueryData(identityGroupsQueryKey("id-alan"), []);
+  return ids;
+}
+
+function isInvalidated(queryClient: QueryClient, queryKey: ReadonlyArray<unknown>) {
+  return queryClient.getQueryState(queryKey)?.isInvalidated;
 }
 
 describe("groupsCollection", () => {
@@ -110,9 +127,34 @@ describe("groupsCollection", () => {
     });
   });
 
-  it("deletes a group and invalidates the permissions", async () => {
+  it("refreshes every identity's groups after a rename, but not its own list", async () => {
+    server.use(
+      listOf([admins, builders]),
+      http.patch("*/api/v1/groups/:id", async ({ request, params }) => {
+        const body = (await request.json()) as PatchGroupRequest;
+        return HttpResponse.json({ data: { ...admins, ...body, id: String(params.id) } });
+      }),
+    );
+    const { collection, queryClient } = await loadedCollection();
+    const identityIds = loadIdentityGroups(queryClient);
+
+    await collection
+      .update(admins.id, (draft) => {
+        draft.name = "owners";
+      })
+      .when("settled");
+
+    for (const identityId of identityIds) {
+      expect(isInvalidated(queryClient, identityGroupsQueryKey(identityId))).toBe(true);
+    }
+    // The rename wrote the list's row already.
+    expect(isInvalidated(queryClient, getListGroupsQueryKey())).toBe(false);
+  });
+
+  it("deletes a group and invalidates the permissions and every identity's groups", async () => {
     server.use(listOf([admins, builders]), getDeleteGroupMockHandler());
     const { collection, queryClient } = await loadedCollection();
+    const identityIds = loadIdentityGroups(queryClient);
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
 
     await collection.delete(builders.id).when("settled");
@@ -120,6 +162,9 @@ describe("groupsCollection", () => {
     expect(collection.has(builders.id)).toBe(false);
     expect(collection.size).toBe(1);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: permissionsQueryKeyPrefix });
+    for (const identityId of identityIds) {
+      expect(isInvalidated(queryClient, identityGroupsQueryKey(identityId))).toBe(true);
+    }
   });
 
   it("deletes a group that the API doesn't know anymore", async () => {

@@ -49,8 +49,8 @@ type MembersTabProps = {
 // search but without filters, grouping or display options. Each row links to the member's identity.
 // The user removes members, one or the selected ones, after a confirmation, where the actor may.
 // "Add member", in the toolbar and the empty state where the actor may add members, opens the dialog
-// that adds one (AddMemberDialog). An actor that may only add members sees no list, only the empty
-// state, whose button adds one.
+// that adds one (AddMemberDialog). An actor that may only add members sees no list, only a state that
+// says it can't see them, whose button adds one: the group may have members all the same.
 export function MembersTab({ groupId, permissions }: MembersTabProps) {
   const { canReadMembers, canAddMember, canRemoveMember } = permissions;
   const [isAdding, setAdding] = useState(false);
@@ -58,7 +58,10 @@ export function MembersTab({ groupId, permissions }: MembersTabProps) {
     setAdding(true);
   };
   const emptyState = (
-    <DataTableEmptyState icon={IconUsers} message={m.groupMembersEmpty()}>
+    <DataTableEmptyState
+      icon={IconUsers}
+      message={canReadMembers ? m.groupMembersEmpty() : m.groupMembersHidden()}
+    >
       {canAddMember && (
         <Button variant="secondary" onPress={openAdd}>
           {m.groupMemberAdd()}

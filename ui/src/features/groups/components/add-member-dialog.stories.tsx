@@ -208,6 +208,37 @@ export const SearchByUsername = meta.story({
   },
 });
 
+// Identities that share a name: the search by username matches only the identity of that username,
+// and once one is picked, the menu offers every identity again.
+export const SearchSameName = meta.story({
+  beforeEach: ({ msw }) => {
+    msw.use(
+      getListIdentitiesMockHandler({
+        data: [
+          ada,
+          { id: "00000000-0000-4000-8000-000000000006", username: "alan1", displayName: "Alan" },
+          { id: "00000000-0000-4000-8000-000000000007", username: "alan2", displayName: "Alan" },
+        ],
+        pagination: { offset: 0, limit: 100, nextOffset: null },
+      }),
+    );
+  },
+  play: async ({ userEvent }) => {
+    await shownDialog();
+    await userEvent.type(identityInput(), "alan2");
+
+    await expect(await optionIds()).toEqual(["00000000-0000-4000-8000-000000000007"]);
+
+    await userEvent.click(await screen.findByRole("option", { name: "Alan @alan2" }));
+    await expect(identityInput()).toHaveValue("Alan");
+    await userEvent.click(screen.getByRole("button", { name: /Show suggestions/ }));
+    await expect(await optionIds()).toEqual([
+      "00000000-0000-4000-8000-000000000006",
+      "00000000-0000-4000-8000-000000000007",
+    ]);
+  },
+});
+
 // Without the permission to read the members, the dialog offers every identity: adding a member
 // again changes nothing.
 export const WithoutReadingMembers = meta.story({

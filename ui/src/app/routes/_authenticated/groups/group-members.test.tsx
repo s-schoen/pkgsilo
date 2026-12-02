@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { getListGroupsMockHandler } from "@/api/gen/client/groups/groups.msw.ts";
+import { getListGroupMembersQueryKey } from "@/api/gen/client/groups/groups.ts";
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { GroupResponseAllowedActionsItem } from "@/api/gen/client/model/groupResponseAllowedActionsItem.ts";
 import { toastQueue } from "@/components/ui/toast";
@@ -116,6 +117,27 @@ function addMembers(added: Array<string>, failure?: { status: number; type?: str
   });
 }
 
+// Counts the requests for the signed-in identity's permissions and for the list of groups, whose
+// allowedActions a change of its own memberships changes, until stop.
+function countAccessRequests() {
+  const counts = { permissions: 0, groups: 0 };
+  const onRequest = ({ request }: { request: Request }) => {
+    const { pathname, searchParams } = new URL(request.url);
+    if (pathname.endsWith("/permissions")) {
+      counts.permissions += 1;
+    } else if (pathname === "/api/v1/groups" && !searchParams.has("member")) {
+      counts.groups += 1;
+    }
+  };
+  server.events.on("request:start", onRequest);
+  return {
+    counts,
+    stop: () => {
+      server.events.removeListener("request:start", onRequest);
+    },
+  };
+}
+
 // Opens the add member dialog from the toolbar, or the empty state, and picks the identity of this
 // name.
 async function pickMember(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -224,7 +246,9 @@ describe("/groups/$id's members", () => {
     renderRoute(`/groups/${builders.id}`);
 
     expect(await screen.findByRole("tab", { name: m.groupMembers() })).toBeInTheDocument();
-    expect(screen.getByText(m.groupMembersEmpty())).toBeInTheDocument();
+    // The group may have members, which the actor can't see.
+    expect(screen.getByText(m.groupMembersHidden())).toBeInTheDocument();
+    expect(screen.queryByText(m.groupMembersEmpty())).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: m.groupMemberAdd() })).toBeInTheDocument();
     expect(requests).toEqual([]);
   });
@@ -314,16 +338,10 @@ describe("/groups/$id's members", () => {
     ).toBeInTheDocument();
   });
 
-  it("refreshes the permissions after removing the signed-in identity", async () => {
+  it("refreshes the permissions and the groups after removing the signed-in identity", async () => {
     const removed: Array<string> = [];
-    let permissionRequests = 0;
     server.use(...signedIn(), ...lists(builders), removeMembers(removed));
-    const onRequest = ({ request }: { request: Request }) => {
-      if (new URL(request.url).pathname.endsWith("/permissions")) {
-        permissionRequests += 1;
-      }
-    };
-    server.events.on("request:start", onRequest);
+    const { counts, stop } = countAccessRequests();
     const user = userEvent.setup();
     renderRoute(`/groups/${builders.id}`);
 
@@ -333,7 +351,7 @@ describe("/groups/$id's members", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: m.groupMembersRemoveTitle({ count: 1 }),
     });
-    const before = permissionRequests;
+    const before = { ...counts };
     await user.click(within(dialog).getByRole("button", { name: m.groupMemberRemove() }));
 
     expect(
@@ -341,9 +359,10 @@ describe("/groups/$id's members", () => {
     ).toBeInTheDocument();
     expect(removed).toEqual([ada.id]);
     await waitFor(() => {
-      expect(permissionRequests).toBeGreaterThan(before);
+      expect(counts.permissions).toBeGreaterThan(before.permissions);
+      expect(counts.groups).toBeGreaterThan(before.groups);
     });
-    server.events.removeListener("request:start", onRequest);
+    stop();
   });
 
   it("adds a member, says so, and refreshes the members and the identity's groups", async () => {
@@ -373,6 +392,30 @@ describe("/groups/$id's members", () => {
     );
   });
 
+  it("adds an identity that became a member after it was picked", async () => {
+    stored = [adaMember];
+    const added: Array<string> = [];
+    server.use(...signedIn(), ...lists(builders), addMembers(added));
+    const clients = createTestClients();
+    const user = userEvent.setup();
+    renderRoute(`/groups/${builders.id}`, clients);
+
+    await findMembers();
+    const dialog = await pickMember(user, grace.displayName);
+    // Another tab adds grace, and a refetch, as on the window's focus, loads her as a member.
+    stored = [adaMember, graceMember];
+    await clients.queryClient.refetchQueries({
+      queryKey: getListGroupMembersQueryKey(builders.id),
+    });
+    await user.click(within(dialog).getByRole("button", { name: m.groupMemberAddSubmit() }));
+
+    expect(
+      await screen.findByText(m.groupMemberAdded({ name: grace.displayName })),
+    ).toBeInTheDocument();
+    expect(added).toEqual([grace.id]);
+    expect(screen.queryByText(m.groupMemberIdentityNotFound())).not.toBeInTheDocument();
+  });
+
   it("offers only the identities that aren't members yet", async () => {
     server.use(...signedIn(), ...lists(builders));
     const user = userEvent.setup();
@@ -388,24 +431,18 @@ describe("/groups/$id's members", () => {
     expect(screen.queryByRole("option", { name: /Grace|Ada/ })).not.toBeInTheDocument();
   });
 
-  it("refreshes the permissions after adding the signed-in identity", async () => {
+  it("refreshes the permissions and the groups after adding the signed-in identity", async () => {
     stored = [];
     const added: Array<string> = [];
-    let permissionRequests = 0;
     server.use(...signedIn(), ...lists(builders), addMembers(added));
-    const onRequest = ({ request }: { request: Request }) => {
-      if (new URL(request.url).pathname.endsWith("/permissions")) {
-        permissionRequests += 1;
-      }
-    };
-    server.events.on("request:start", onRequest);
+    const { counts, stop } = countAccessRequests();
     const user = userEvent.setup();
     renderRoute(`/groups/${builders.id}`);
 
     // From the empty state.
     expect(await screen.findByText(m.groupMembersEmpty())).toBeInTheDocument();
     const dialog = await pickMember(user, ada.displayName);
-    const before = permissionRequests;
+    const before = { ...counts };
     await user.click(within(dialog).getByRole("button", { name: m.groupMemberAddSubmit() }));
 
     expect(
@@ -413,9 +450,10 @@ describe("/groups/$id's members", () => {
     ).toBeInTheDocument();
     expect(added).toEqual([ada.id]);
     await waitFor(() => {
-      expect(permissionRequests).toBeGreaterThan(before);
+      expect(counts.permissions).toBeGreaterThan(before.permissions);
+      expect(counts.groups).toBeGreaterThan(before.groups);
     });
-    server.events.removeListener("request:start", onRequest);
+    stop();
   });
 
   it("shows an identity that the API doesn't find on the field, and keeps the dialog", async () => {
