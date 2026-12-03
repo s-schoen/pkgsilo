@@ -28,7 +28,8 @@ export const Rows = meta.story({
   },
 });
 
-// Code in the monospace font, without the spellcheck, such as a policy's Cedar source.
+// Code in the monospace font, such as a policy's Cedar source, without the spellcheck and without a
+// phone's keyboard capitalizing or correcting it.
 export const Code = meta.story({
   args: {
     variant: "code",
@@ -36,10 +37,11 @@ export const Code = meta.story({
     rows: 6,
   },
   play: async ({ args, canvas }) => {
-    await expect(canvas.getByRole("textbox", { name: args.label })).toHaveAttribute(
-      "spellcheck",
-      "false",
-    );
+    const textArea = canvas.getByRole("textbox", { name: args.label });
+
+    await expect(textArea).toHaveAttribute("spellcheck", "false");
+    await expect(textArea).toHaveAttribute("autocapitalize", "off");
+    await expect(textArea).toHaveAttribute("autocorrect", "off");
   },
 });
 
@@ -49,6 +51,17 @@ export const LabelHidden = meta.story({
   play: async ({ args, canvas }) => {
     await expect(canvas.getByRole("textbox", { name: args.label })).toBeInTheDocument();
     await expect(canvas.queryByText(args.label)).not.toBeInTheDocument();
+  },
+});
+
+// A caller's aria-label reaches the text area, which React Aria names by it and the label.
+export const AriaLabel = meta.story({
+  args: { "aria-label": "Policy admins" },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByRole("textbox")).toHaveAttribute(
+      "aria-label",
+      args["aria-label"] ?? "",
+    );
   },
 });
 
