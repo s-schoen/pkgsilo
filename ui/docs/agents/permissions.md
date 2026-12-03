@@ -84,7 +84,8 @@ An object's page needs no guard: an object that isn't there, since the identity 
 - Any `403` of a write, `fields-denied` included, invalidates every permissions query and the affected collection, in one place for every request (`invalidateOnForbidden`, which `AuthenticatedLayout` subscribes to through `useInvalidateOnForbidden`): don't handle that per feature.
   A denied read invalidates nothing, since its own query would refetch and be denied again without end.
 - An object's `allowedActions` refresh with its collection.
-- The slices of policies, groups and group members invalidate the permissions queries (`permissionsQueryKeyPrefix`) after the signed-in identity's own writes there, since those writes change what it may do.
+- The slices of groups and group members invalidate the permissions queries (`permissionsQueryKeyPrefix`) after the signed-in identity's own writes there, since those writes change what it may do.
+  A policy's create, change of source or delete invalidates every query, since a policy may decide the permissions and every object's `allowedActions`.
 - Signing out removes every query, the permissions too.
 
 ## An unknown list

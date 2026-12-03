@@ -1,12 +1,11 @@
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
+import { getListGroupsQueryKey } from "@/api/gen/client/groups/groups.ts";
 import {
   getDeletePolicyMockHandler,
   getListPoliciesMockHandler,
 } from "@/api/gen/client/policies/policies.msw.ts";
-import { getListPoliciesQueryKey } from "@/api/gen/client/policies/policies.ts";
-import { permissionsQueryKeyPrefix } from "@/features/permissions/api/permissions-query.ts";
 import { policiesCollection } from "@/features/policies/api/policies-collection.ts";
 import { policyProblemTypes } from "@/features/policies/utils/api-problem.ts";
 import { createTestClients } from "@/test/clients.ts";
@@ -60,11 +59,16 @@ function patchOf(bodies: Array<PatchPolicyRequest>) {
   });
 }
 
+// The collection, loaded, and a query of another resource in the same cache: the groups, whose
+// rows' allowedActions a change of the policies may change.
 async function loadedCollection() {
   const clients = createTestClients();
   const collection = clients.dbClient.collection(policiesCollection);
   await collection.preload();
-  return { ...clients, collection };
+  clients.queryClient.setQueryData(getListGroupsQueryKey(), { data: [] });
+  const isGroupsInvalidated = () =>
+    clients.queryClient.getQueryState(getListGroupsQueryKey())?.isInvalidated;
+  return { ...clients, collection, isGroupsInvalidated };
 }
 
 describe("policiesCollection", () => {
@@ -81,7 +85,7 @@ describe("policiesCollection", () => {
     expect(collection.get("id-149")).toMatchObject(many[149] ?? {});
   });
 
-  it("creates a policy with the API's id, hands it to onCreated and reloads the permissions", async () => {
+  it("creates a policy with the API's id, hands it to onCreated and reloads every query", async () => {
     server.use(
       listOf([admins]),
       http.post("*/api/v1/policies", async ({ request }) => {
@@ -89,8 +93,7 @@ describe("policiesCollection", () => {
         return HttpResponse.json({ data: { id: "id-new", ...body } }, { status: 201 });
       }),
     );
-    const { collection, queryClient } = await loadedCollection();
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { collection, isGroupsInvalidated } = await loadedCollection();
     const onCreated = vi.fn<InsertPolicyMetadata["onCreated"]>();
 
     await collection
@@ -104,7 +107,7 @@ describe("policiesCollection", () => {
     expect(collection.get("id-new")).toMatchObject(created);
     expect(collection.has("pending")).toBe(false);
     expect(onCreated).toHaveBeenCalledWith(created);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: permissionsQueryKeyPrefix });
+    expect(isGroupsInvalidated()).toBe(true);
   });
 
   it("patches only the changed fields and keeps the API's answer", async () => {
@@ -125,11 +128,10 @@ describe("policiesCollection", () => {
     });
   });
 
-  it("reloads the permissions and the policies after a change of a source", async () => {
+  it("reloads every query after a change of a source", async () => {
     const bodies: Array<PatchPolicyRequest> = [];
     server.use(listOf([admins, readers]), patchOf(bodies));
-    const { collection, queryClient } = await loadedCollection();
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { collection, isGroupsInvalidated } = await loadedCollection();
 
     await collection
       .update(admins.id, (draft) => {
@@ -138,13 +140,12 @@ describe("policiesCollection", () => {
       .when("settled");
 
     expect(bodies).toEqual([{ source: "forbid (principal, action, resource);" }]);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: permissionsQueryKeyPrefix });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: getListPoliciesQueryKey() });
+    expect(isGroupsInvalidated()).toBe(true);
   });
 
-  it("doesn't reload the permissions after a rename", async () => {
+  it("doesn't reload the permissions or other queries after a rename", async () => {
     server.use(listOf([admins, readers]), patchOf([]));
-    const { collection, queryClient } = await loadedCollection();
+    const { collection, queryClient, isGroupsInvalidated } = await loadedCollection();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
 
     await collection
@@ -153,18 +154,18 @@ describe("policiesCollection", () => {
       })
       .when("settled");
 
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: permissionsQueryKeyPrefix });
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(isGroupsInvalidated()).toBe(false);
   });
 
-  it("deletes a policy and reloads the permissions", async () => {
+  it("deletes a policy and reloads every query", async () => {
     server.use(listOf([admins, readers]), getDeletePolicyMockHandler());
-    const { collection, queryClient } = await loadedCollection();
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { collection, isGroupsInvalidated } = await loadedCollection();
 
     await collection.delete(readers.id).when("settled");
 
     expect(collection.has(readers.id)).toBe(false);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: permissionsQueryKeyPrefix });
+    expect(isGroupsInvalidated()).toBe(true);
   });
 
   it("deletes a policy that the API doesn't know anymore", async () => {
