@@ -23,4 +23,19 @@ var (
 		func(s string) bool { return !strings.ContainsFunc(s, unicode.IsControl) },
 		validation.NewError("validation_no_control_characters", "must not contain control characters"),
 	)
+	// NoControlCharactersExceptWhitespace rejects text that contains control characters other than the tab
+	// and the line breaks '\n' and '\r', for text that may span lines, such as a description. Like
+	// NoControlCharacters, it rejects NUL.
+	NoControlCharactersExceptWhitespace = validation.NewStringRuleWithError(
+		func(s string) bool { return !strings.ContainsFunc(s, isControlExceptWhitespace) },
+		validation.NewError(
+			"validation_no_control_characters_except_whitespace",
+			"must not contain control characters other than tabs and line breaks",
+		),
+	)
 )
+
+// isControlExceptWhitespace reports whether r is a control character other than '\t', '\n' and '\r'.
+func isControlExceptWhitespace(r rune) bool {
+	return unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r'
+}
