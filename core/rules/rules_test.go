@@ -34,6 +34,35 @@ func TestTextRules(t *testing.T) {
 			name: "no control characters C1", rule: NoControlCharacters, text: "Ada\u0085",
 			wantErr: "must not contain control characters",
 		},
+		{
+			name: "no control characters except whitespace", rule: NoControlCharactersExceptWhitespace,
+			text: "Ada Lovelace (née Byron) 🙂",
+		},
+		{name: "no control characters except whitespace empty", rule: NoControlCharactersExceptWhitespace, text: ""},
+		{
+			name: "no control characters except whitespace tab", rule: NoControlCharactersExceptWhitespace,
+			text: "Ada\tLovelace",
+		},
+		{
+			name: "no control characters except whitespace line feed", rule: NoControlCharactersExceptWhitespace,
+			text: "Ada\nLovelace",
+		},
+		{
+			name: "no control characters except whitespace carriage return", rule: NoControlCharactersExceptWhitespace,
+			text: "Ada\r\nLovelace",
+		},
+		{
+			name: "no control characters except whitespace NUL", rule: NoControlCharactersExceptWhitespace,
+			text: "Ada\x00", wantErr: "must not contain control characters other than tabs and line breaks",
+		},
+		{
+			name: "no control characters except whitespace escape", rule: NoControlCharactersExceptWhitespace,
+			text: "Ada\x1b[31m", wantErr: "must not contain control characters other than tabs and line breaks",
+		},
+		{
+			name: "no control characters except whitespace C1", rule: NoControlCharactersExceptWhitespace,
+			text: "Ada\u0085", wantErr: "must not contain control characters other than tabs and line breaks",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

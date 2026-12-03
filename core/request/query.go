@@ -33,3 +33,16 @@ func IdentityQueryParam(w http.ResponseWriter, r *http.Request, name string) (*u
 
 	return &id, true
 }
+
+// StringQueryParam returns the value of the optional query parameter name, which may be empty, or nil if the
+// request leaves it out.
+func StringQueryParam(r *http.Request, name string) *string {
+	query := r.URL.Query()
+	if !query.Has(name) {
+		return nil
+	}
+
+	value := query.Get(name)
+
+	return &value
+}
