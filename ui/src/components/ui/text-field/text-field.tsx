@@ -84,6 +84,10 @@ type TextAreaProps = FieldProps & {
   ref?: Ref<HTMLTextAreaElement>;
 };
 
+// Cedar's keywords and ids aren't words: the browser's spellcheck flags them, and a phone's keyboard
+// capitalizes and corrects them, which changes their meaning, since Cedar tells cases apart.
+const codeTextAreaProps = { spellCheck: false, autoCapitalize: "off", autoCorrect: "off" } as const;
+
 // A text input of several lines, with its label, such as a policy's source: the same props as
 // TextField, and rows for its height.
 export function TextArea({
@@ -100,7 +104,8 @@ export function TextArea({
   return (
     <AriaTextField
       {...props}
-      aria-label={isLabelHidden ? label : undefined}
+      // The hidden label names the text area; otherwise the caller's aria-label, if any, does.
+      aria-label={isLabelHidden ? label : props["aria-label"]}
       validationBehavior="aria"
       className={fieldClassName}
     >
@@ -109,8 +114,7 @@ export function TextArea({
         ref={ref}
         rows={rows}
         placeholder={placeholder}
-        // The textarea's own spellcheck flags Cedar's keywords and ids, which aren't words.
-        spellCheck={variant === "code" ? false : undefined}
+        {...(variant === "code" ? codeTextAreaProps : {})}
         className={`${styles.control} ${styles.textArea} ${variant === "code" ? styles.code : ""}`}
       />
       {description && <Description>{description}</Description>}
