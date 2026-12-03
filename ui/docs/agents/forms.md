@@ -38,6 +38,7 @@ const form = useAppForm({
 - A field shows its errors once the user has left it or submitted the form, in a `role="alert"` element that describes the input: `useFieldErrors()` (`use-field-errors.ts`) gives a field component the `isInvalid` and `errorMessage` that the UI library's fields take.
 - `SubmitButton` is pending, with a spinner, while the form submits, and disabled while the form can't submit.
   A disabled submit button also stops Enter from submitting, as the browser does.
+- `PageActions` is a create page's Cancel and submit button, side by side as one action of its `PageHeader`, in a form of `layout="page"`: `<form.PageActions submitLabel={m.groupCreate()} onCancel={…} />`.
 - Register a new field or form component in `use-app-form.ts`; it reads its field with `useFieldContext<Value>()` or its form with `useFormContext()` from `form-contexts.ts`.
   Its text props, such as `label`, are messages: add a new one to `restrictedAttributes` of `react/jsx-no-literals` (`ui/docs/agents/translations.md`).
 - zod's messages, such as a schema's validation error, follow the locale: `configureZodLocale()` (`src/lib/zod-locale.ts`) sets it, and its map names a zod locale for every locale of the UI.

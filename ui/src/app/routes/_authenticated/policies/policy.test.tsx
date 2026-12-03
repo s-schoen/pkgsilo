@@ -75,6 +75,19 @@ function problem(status: number, type: string, title: string) {
   );
 }
 
+// Answers with the API's 422 for a source that isn't a valid policy, for this reason.
+function invalidPolicy(reason: string) {
+  return HttpResponse.json(
+    {
+      type: "https://pkgsilo/problems/invalid-policy",
+      title: "Invalid policy",
+      status: 422,
+      detail: `The policy is invalid: ${reason}`,
+    },
+    { status: 422, headers: { "Content-Type": "application/problem+json" } },
+  );
+}
+
 // Answers a patch with the patched policy, which the API keeps, so that the list's refetch after a
 // change of a source lists it, and records the bodies of the requests.
 function patchPolicy(bodies: Array<PatchPolicyRequest>) {
@@ -247,6 +260,25 @@ describe("/policies/$id", () => {
     expect(screen.getByRole("textbox", { name: m.policyName() })).toBeInTheDocument();
   });
 
+  it("says to fix the source first when the API rejects a rename over the stored source", async () => {
+    const reason = 'the group "00000000-0000-4000-8000-000000000301" does not exist';
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      http.patch("/api/v1/policies/:id", () => invalidPolicy(reason)),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/policies/${admins.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "admins" });
+    await edit(user, m.policyName(), "owners");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      m.policyNameSourceInvalidReason({ reason }),
+    );
+    expect(screen.getByRole("textbox", { name: m.policyName() })).toHaveValue("owners");
+  });
+
   it("reverts a forbidden change and says so in a toast", async () => {
     server.use(
       ...signedIn(),
@@ -306,21 +338,11 @@ describe("/policies/$id", () => {
   });
 
   it("shows why the API rejects a source under the editor, which keeps the draft", async () => {
-    const detail = "failed to parse policy set: unexpected token `permitt`";
+    const reason = "failed to parse policy set: unexpected token `permitt`";
     server.use(
       ...signedIn(),
       ...lists(),
-      http.patch("/api/v1/policies/:id", () =>
-        HttpResponse.json(
-          {
-            type: "https://pkgsilo/problems/invalid-policy",
-            title: "Invalid policy",
-            status: 422,
-            detail,
-          },
-          { status: 422, headers: { "Content-Type": "application/problem+json" } },
-        ),
-      ),
+      http.patch("/api/v1/policies/:id", () => invalidPolicy(reason)),
     );
     const user = userEvent.setup();
     renderRoute(`/policies/${admins.id}`);
@@ -332,7 +354,9 @@ describe("/policies/$id", () => {
     await user.type(editor, "permitt (principal, action, resource);");
     await user.click(screen.getByRole("button", { name: m.policySourceSave() }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      m.policySourceInvalidReason({ reason }),
+    );
     expect(editor).toBeInvalid();
     expect(editor).toHaveValue("permitt (principal, action, resource);");
   });

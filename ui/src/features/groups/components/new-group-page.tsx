@@ -1,16 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
+import { VisuallyHidden } from "react-aria-components/VisuallyHidden";
 
 import { useAppForm } from "@/components/form/use-app-form.ts";
 import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
-import { Button } from "@/components/ui/button";
 import { showToast } from "@/components/ui/toast";
 import { useCreateGroup } from "@/features/groups/hooks/use-create-group.ts";
 import { groupName } from "@/features/groups/utils/group-name.ts";
 import { createGroupSchema } from "@/features/groups/utils/group-schema.ts";
 import { m } from "@/paraglide/messages.js";
-
-import styles from "@/features/groups/components/new-group-page.module.css";
 
 // The page that creates a group, at /groups/new: it looks as the group's page will, with the name
 // as the large title, always editing, and no properties yet. Create, or Enter in the field, submits;
@@ -52,20 +50,14 @@ export function NewGroupPage() {
           breadcrumbs={[{ label: m.groups(), href: "/groups" }, { label: m.groupNew() }]}
           actions={[
             {
-              // Cancel and Create stay side by side, as one action: they don't wrap apart.
               id: "form",
               element: (
-                <div className={styles.actions}>
-                  <Button
-                    variant="secondary"
-                    onPress={() => {
-                      void navigate({ to: "/groups" });
-                    }}
-                  >
-                    {m.cancel()}
-                  </Button>
-                  <form.SubmitButton label={m.groupCreate()} />
-                </div>
+                <form.PageActions
+                  submitLabel={m.groupCreate()}
+                  onCancel={() => {
+                    void navigate({ to: "/groups" });
+                  }}
+                />
               ),
             },
           ]}
@@ -73,7 +65,8 @@ export function NewGroupPage() {
         <DetailLayout
           title={
             <>
-              <h1 className={styles.heading}>{m.groupNew()}</h1>
+              {/* The page's <h1>, for a screen reader's list of headings: the title field shows the name. */}
+              <VisuallyHidden elementType="h1">{m.groupNew()}</VisuallyHidden>
               <form.AppField name="name">
                 {(field) => (
                   <field.TextField

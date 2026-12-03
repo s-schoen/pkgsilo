@@ -1,18 +1,16 @@
 import IconAt from "@tabler/icons-react/icons/IconAt";
 import { useNavigate } from "@tanstack/react-router";
+import { VisuallyHidden } from "react-aria-components/VisuallyHidden";
 
 import { useAppForm } from "@/components/form/use-app-form.ts";
 import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
-import { Button } from "@/components/ui/button";
 import { PropertyItem, PropertyList } from "@/components/ui/property-list";
 import { showToast } from "@/components/ui/toast";
 import { useCreateIdentity } from "@/features/identities/hooks/use-create-identity.ts";
 import { identityName } from "@/features/identities/utils/identity-name.ts";
 import { createIdentitySchema } from "@/features/identities/utils/identity-schema.ts";
 import { m } from "@/paraglide/messages.js";
-
-import styles from "@/features/identities/components/new-identity-page.module.css";
 
 // The page that creates an identity, at /identities/new: it looks as the identity's page will, with
 // the display name as the large title and the username in the sidebar, always editing. Create, or
@@ -54,20 +52,14 @@ export function NewIdentityPage() {
           breadcrumbs={[{ label: m.identities(), href: "/identities" }, { label: m.identityNew() }]}
           actions={[
             {
-              // Cancel and Create stay side by side, as one action: they don't wrap apart.
               id: "form",
               element: (
-                <div className={styles.actions}>
-                  <Button
-                    variant="secondary"
-                    onPress={() => {
-                      void navigate({ to: "/identities" });
-                    }}
-                  >
-                    {m.cancel()}
-                  </Button>
-                  <form.SubmitButton label={m.identityCreate()} />
-                </div>
+                <form.PageActions
+                  submitLabel={m.identityCreate()}
+                  onCancel={() => {
+                    void navigate({ to: "/identities" });
+                  }}
+                />
               ),
             },
           ]}
@@ -75,7 +67,8 @@ export function NewIdentityPage() {
         <DetailLayout
           title={
             <>
-              <h1 className={styles.heading}>{m.identityNew()}</h1>
+              {/* The page's <h1>, for a screen reader's list of headings: the title field shows the name. */}
+              <VisuallyHidden elementType="h1">{m.identityNew()}</VisuallyHidden>
               <form.AppField name="displayName">
                 {(field) => (
                   <field.TextField

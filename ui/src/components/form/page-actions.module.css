@@ -1,0 +1,6 @@
+/* Cancel and the submit button side by side, as one action of the PageHeader: they don't wrap
+   apart. */
+.actions {
+  display: flex;
+  gap: var(--space-2);
+}

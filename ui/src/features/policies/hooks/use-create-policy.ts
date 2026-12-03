@@ -4,7 +4,11 @@ import { useCallback } from "react";
 import { showToast } from "@/components/ui/toast";
 import { apiProblem } from "@/features/identities/utils/api-problem.ts";
 import { policiesCollection } from "@/features/policies/api/policies-collection.ts";
-import { invalidPolicyDetail, isPolicyNameTaken } from "@/features/policies/utils/api-problem.ts";
+import {
+  invalidPolicyReason,
+  invalidSourceMessage,
+  isPolicyNameTaken,
+} from "@/features/policies/utils/api-problem.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { CreatePolicyRequest } from "@/api/gen/client/model/createPolicyRequest.ts";
@@ -13,12 +17,12 @@ import type { InsertPolicyMetadata } from "@/features/policies/api/policies-coll
 
 // The outcome of a create: the created policy, with the API's id and perhaps nothing else, as an
 // actor who may create but not read a policy gets only its id; a taken name, for the form to show
-// on its field; a source that isn't a valid policy, with the server's reason for the source's
-// field; or another failure, which a toast has shown already.
+// on its field; a source that isn't a valid policy, with the message for the source's field, which
+// holds the server's reason; or another failure, which a toast has shown already.
 export type CreatePolicyResult =
   | { status: "created"; policy: PolicyResponse }
   | { status: "name-taken" }
-  | { status: "invalid-source"; detail: string }
+  | { status: "invalid-source"; message: string }
   | { status: "failed" };
 
 // Creates a policy, for the create page: it inserts it into policiesCollection, which sends it to
@@ -44,9 +48,9 @@ export function useCreatePolicy() {
         if (isPolicyNameTaken(error)) {
           return { status: "name-taken" };
         }
-        const detail = invalidPolicyDetail(error);
-        if (detail !== undefined) {
-          return { status: "invalid-source", detail: detail || m.policySourceInvalid() };
+        const reason = invalidPolicyReason(error);
+        if (reason !== undefined) {
+          return { status: "invalid-source", message: invalidSourceMessage(reason) };
         }
         showToast({
           title:
