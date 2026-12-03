@@ -7,12 +7,10 @@ import { collectionOptions } from "@tanstack/react-db";
 import {
   createPolicy,
   deletePolicy,
-  getGetPolicyQueryKey,
   getListPoliciesQueryKey,
   listPolicies,
   patchPolicy,
 } from "@/api/gen/client/policies/policies.ts";
-import { permissionsQueryKeyPrefix } from "@/features/permissions/api/permissions-query.ts";
 import { isPolicyNotFound } from "@/features/policies/utils/api-problem.ts";
 
 import type { PolicyResponse } from "@/api/gen/client/model/policyResponse.ts";
@@ -34,11 +32,12 @@ function isInsertPolicyMetadata(metadata: unknown): metadata is InsertPolicyMeta
   );
 }
 
-// Refreshes what the signed-in identity may do once the policies changed, which decide it: its
-// permissions, and the policies' own allowedActions, which the policy that changed may decide too.
+// Refreshes what the signed-in identity may do once the policies changed, which decide it on every
+// resource: every query, so its permissions, and the allowedActions of the rows of every collection
+// (identities, API keys, groups, policies, ...), since the policy that changed may decide any of
+// them.
 function invalidateAccess(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: permissionsQueryKeyPrefix });
-  void queryClient.invalidateQueries({ queryKey: getListPoliciesQueryKey() });
+  void queryClient.invalidateQueries();
 }
 
 // The most policies that a page of the API's list holds.
@@ -49,8 +48,8 @@ const pageSize = 100;
 // it through useDbClient().collection(policiesCollection). A change shows at once and is sent to the
 // API; once the API answers, its answer replaces the change, and if it fails, the change rolls back
 // and the caller's transaction rejects with the API's error. A create, a change of a source and a
-// delete change what the signed-in identity may do, so they refresh its permissions; a rename
-// doesn't.
+// delete change what the signed-in identity may do, so they refresh every query (invalidateAccess);
+// a rename doesn't.
 export const policiesCollection = collectionOptions("policies", (client) => {
   const queryClient = client.requireDependency<QueryClient>("queryClient");
 
@@ -103,9 +102,6 @@ export const policiesCollection = collectionOptions("policies", (client) => {
         }),
       );
       await collection.utils.writeUpsert(updated);
-      for (const { id } of updated) {
-        void queryClient.invalidateQueries({ queryKey: getGetPolicyQueryKey(id) });
-      }
       if (transaction.mutations.some(({ changes }) => changes.source !== undefined)) {
         invalidateAccess(queryClient);
       }
