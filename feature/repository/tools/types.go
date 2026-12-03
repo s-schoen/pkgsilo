@@ -1,0 +1,133 @@
+// Package tools offers the repository tools of the MCP endpoint, which let an agent find, create and describe
+// the repositories that pkgsilo hosts.
+package tools
+
+import (
+	"time"
+	"uuid"
+
+	validation "github.com/go-ozzo/ozzo-validation/v4"
+
+	"pkgsilo/core/envelope"
+	"pkgsilo/core/mcpserver"
+	"pkgsilo/feature/repository/service"
+)
+
+// Format is the package format of a repository: one of service.Formats.
+type Format string
+
+// EnumValues returns the formats of a repository, the enum of its schema.
+func (Format) EnumValues() []string {
+	return service.Formats
+}
+
+// formatRules applies the service's rules of a format to a Format.
+var formatRules = validation.By(func(value any) error {
+	format, _ := value.(Format)
+	return validation.Validate(string(format), service.FormatRules...)
+})
+
+// GetInput is the input of repository_get.
+type GetInput struct {
+	ID uuid.UUID `json:"id" jsonschema:"The ID of the repository."`
+}
+
+// Validate reports no error: any ID can be looked up.
+func (GetInput) Validate() error {
+	return nil
+}
+
+// CreateInput is the input of repository_create. Its members are named like the members of
+// CreateRepositoryRequest in the HTTP API and the fields of the repository:create actions.
+type CreateInput struct {
+	Name   string `json:"name" jsonschema:"The unique name of the new repository, such as internal, which clients use to find it and which can't be changed later: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."`
+	Format Format `json:"format" jsonschema:"The package format that the repository holds, which can't be changed later: deb for APT (Debian, Ubuntu), rpm for dnf, yum, zypper and microdnf (Fedora, RHEL, openSUSE)."`
+	// Description is nil if the call leaves it out.
+	Description *string `json:"description,omitempty" jsonschema:"What the repository holds and who it is for. It may span lines, but must not contain control characters other than tabs and line breaks. Leave it out for none."`
+}
+
+// Validate reports the invalid members of in as validation.Errors, with the rules of the service.
+func (in CreateInput) Validate() error {
+	return validation.ValidateStruct(&in,
+		validation.Field(&in.Name, service.NameRules...),
+		validation.Field(&in.Format, formatRules),
+		validation.Field(&in.Description, validation.When(in.Description != nil, service.DescriptionRules...)),
+	)
+}
+
+func (in CreateInput) toInput() service.RepositoryInput {
+	return service.RepositoryInput{Name: in.Name, Format: string(in.Format), Description: in.Description}
+}
+
+// UpdateInput is the input of repository_update, which changes the members that it sets and keeps the others.
+// Its members are named like the members of PatchRepositoryRequest in the HTTP API and the fields of the
+// repository:update actions. Like a member of the patch, a member can't be null.
+type UpdateInput struct {
+	ID          uuid.UUID `json:"id"                    jsonschema:"The ID of the repository to change."`
+	Description *string   `json:"description,omitempty" jsonschema:"The new description, with the rules of repository_create. An empty one removes it. Leave it out to keep the current one."`
+}
+
+// Validate reports the invalid members of in that it sets as validation.Errors, with the rules of the
+// service.
+func (in UpdateInput) Validate() error {
+	return validation.ValidateStruct(&in,
+		validation.Field(&in.Description, validation.When(in.Description != nil, service.DescriptionRules...)),
+	)
+}
+
+func (in UpdateInput) toPatch() service.RepositoryPatch {
+	return service.RepositoryPatch{Description: in.Description}
+}
+
+// ListInput is the input of repository_list: the page, and an optional name. Its Validate is
+// mcpserver.ListInput's, since any name can be looked up.
+type ListInput struct {
+	mcpserver.ListInput
+
+	// Name is nil if the call leaves it out.
+	Name *string `json:"name,omitempty" jsonschema:"The exact name of a repository, to list only that one. Leave it out to list every repository."`
+}
+
+func (in ListInput) toFilter() service.ListFilter {
+	return service.ListFilter{Name: in.Name}
+}
+
+// RepositoryOutput is a repository in the output of a tool, as RepositoryResponse is in the HTTP API. A field
+// that the actor may not read is absent. The members' descriptions are part of the output schema, which
+// describes them to agents.
+type RepositoryOutput struct {
+	ID             uuid.UUID                          `json:"id" jsonschema:"The repository's ID."`
+	Name           envelope.Field[string]             `json:"name,omitzero" jsonschema:"The unique name it is known by, which can't be changed."`
+	Format         envelope.Field[Format]             `json:"format,omitzero" jsonschema:"The package format that it holds, which can't be changed."`
+	Description    envelope.Field[string]             `json:"description,omitzero" jsonschema:"What it holds and who it is for, which may span lines. Empty if it has none."`
+	CreatedBy      envelope.Field[uuid.UUID]          `json:"createdBy,omitzero" jsonschema:"The identity that created it."`
+	UpdatedBy      envelope.Field[uuid.UUID]          `json:"updatedBy,omitzero" jsonschema:"The identity that last changed it."`
+	CreatedAt      envelope.Field[time.Time]          `json:"createdAt,omitzero" jsonschema:"When it was created."`
+	UpdatedAt      envelope.Field[time.Time]          `json:"updatedAt,omitzero" jsonschema:"When it was last changed."`
+	AllowedActions envelope.Field[[]RepositoryAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow you to do to it, such as repository:update:description to change its description with repository_update, or repository:delete. Absent only from a new repository that you may not read."`
+}
+
+// RepositoryAction is the name of an action that the actor may do to a repository, as RepositoryOutput lists
+// them: one of service.Actions().Allowable().
+type RepositoryAction string
+
+// EnumValues returns the names of the actions that RepositoryOutput can list, the enum of its schema.
+func (RepositoryAction) EnumValues() []string {
+	return service.Actions().Allowable()
+}
+
+func toRepositoryOutput(r service.Repository) RepositoryOutput {
+	format, formatVisible := r.Format.Get()
+
+	return RepositoryOutput{
+		ID:             r.ID,
+		Name:           envelope.NewField(r.Name.Get()),
+		Format:         envelope.NewField(Format(format), formatVisible),
+		Description:    envelope.NewField(r.Description.Get()),
+		CreatedBy:      envelope.NewField(r.CreatedBy.Get()),
+		UpdatedBy:      envelope.NewField(r.UpdatedBy.Get()),
+		CreatedAt:      envelope.NewField(r.CreatedAt.Get()),
+		UpdatedAt:      envelope.NewField(r.UpdatedAt.Get()),
+		AllowedActions: envelope.NewActions[RepositoryAction](r.AllowedActions),
+	}
+}

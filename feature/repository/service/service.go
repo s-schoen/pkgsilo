@@ -1,0 +1,322 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+	"uuid"
+
+	"pkgsilo/core/authz"
+	"pkgsilo/core/pagination"
+	"pkgsilo/feature/repository/repository"
+)
+
+// RepositoryService manages repositories. Changes are attributed to the given actor.
+//
+// A repository that the actor may not read is reported like a missing one by every method. One that it may
+// read, but not do the method's action to, is reported with authz.ErrDenied. Every repository that it returns
+// holds only the fields that the actor may read, and the ID.
+type RepositoryService interface {
+	// Create stores a new repository with the given input. It returns an *authz.FieldsDeniedError, without
+	// storing anything, if the actor may not set any of the fields that the input sets. A new repository
+	// that the actor may not read is returned with only its ID.
+	Create(ctx context.Context, actor uuid.UUID, in RepositoryInput) (Repository, error)
+	// Get returns the repository with the given ID.
+	Get(ctx context.Context, actor, id uuid.UUID) (Repository, error)
+	// List returns the page of up to limit repositories that skips the first offset, out of those that the
+	// actor may read and that the filter keeps, ordered by creation time. Only the last page can be short.
+	//
+	// With a name, it keeps only the repositories whose name the actor may read too, so that the filter
+	// never matches a hidden name.
+	List(
+		ctx context.Context, actor uuid.UUID, filter ListFilter, offset, limit int,
+	) (pagination.Page[Repository], error)
+	// Replace overwrites all fields of the repository with the given ID that callers may change. It returns
+	// an *authz.FieldsDeniedError, without writing anything, if the actor may not set any of the fields, even
+	// to their current values.
+	Replace(ctx context.Context, actor, id uuid.UUID, in RepositoryReplacement) (Repository, error)
+	// Patch overwrites the fields that the patch sets of the repository with the given ID, and keeps the
+	// others, even if they change concurrently. It returns an *authz.FieldsDeniedError, without writing
+	// anything, if the actor may not set any of the fields that the patch sets. A patch that sets no field
+	// writes nothing, so that the repository is returned as it is.
+	Patch(ctx context.Context, actor, id uuid.UUID, patch RepositoryPatch) (Repository, error)
+	// Delete removes the repository with the given ID, with everything in it.
+	Delete(ctx context.Context, actor, id uuid.UUID) error
+}
+
+type repositoryService struct {
+	repo       repository.Repository
+	authorizer authz.Authorizer
+	now        func() time.Time
+}
+
+// NewRepositoryService returns a RepositoryService that stores repositories in repo and asks authorizer what
+// an actor may do.
+func NewRepositoryService(repo repository.Repository, authorizer authz.Authorizer) RepositoryService {
+	return newRepositoryService(repo, authorizer, time.Now)
+}
+
+func newRepositoryService(
+	repo repository.Repository, authorizer authz.Authorizer, now func() time.Time,
+) *repositoryService {
+	return &repositoryService{repo: repo, authorizer: authorizer, now: now}
+}
+
+func (s *repositoryService) Create(ctx context.Context, actor uuid.UUID, in RepositoryInput) (Repository, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return Repository{}, fmt.Errorf("create repository: %w", err)
+	}
+
+	id := uuid.NewV4()
+	// A create that leaves out the description sets only the other fields, so only those are checked.
+	if err := actions.CreateFields().Only(authz.SetFields(in)...).Check(decider, toResource(id)); err != nil {
+		return Repository{}, fmt.Errorf("create repository: %w", err)
+	}
+
+	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
+	access, err := actions.AccessIf(decider, toResource(id))
+	if err != nil {
+		return Repository{}, fmt.Errorf("create repository: %w", err)
+	}
+
+	var description string
+	if in.Description != nil {
+		description = *in.Description
+	}
+	now := s.now()
+	rec, err := s.repo.Insert(ctx, repository.Record{
+		ID:          id,
+		Name:        in.Name,
+		Format:      in.Format,
+		Description: description,
+		CreatedBy:   actor,
+		UpdatedBy:   actor,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	})
+	if err != nil {
+		return Repository{}, fmt.Errorf("create repository: %w", translateError(err))
+	}
+
+	return toRepository.Map(rec, access), nil
+}
+
+func (s *repositoryService) Get(ctx context.Context, actor, id uuid.UUID) (Repository, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return Repository{}, fmt.Errorf("get repository: %w", err)
+	}
+
+	rec, err := s.getReadable(ctx, decider, id)
+	if err != nil {
+		return Repository{}, fmt.Errorf("get repository: %w", err)
+	}
+
+	access, err := actions.Access(decider, toResource(id))
+	if err != nil {
+		return Repository{}, fmt.Errorf("get repository: %w", err)
+	}
+
+	return toRepository.Map(rec, access), nil
+}
+
+func (s *repositoryService) List(
+	ctx context.Context, actor uuid.UUID, filter ListFilter, offset, limit int,
+) (pagination.Page[Repository], error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return pagination.Page[Repository]{}, fmt.Errorf("list repositories: %w", err)
+	}
+
+	readable, err := s.listReadable(ctx, decider, filter)
+	if err != nil {
+		return pagination.Page[Repository]{}, fmt.Errorf("list repositories: %w", err)
+	}
+
+	// Only the fields of the rows on the page are checked.
+	page := pagination.FromAll(readable, offset, limit)
+	repositories := make([]Repository, len(page.Items))
+	for i, rec := range page.Items {
+		access, err := actions.Access(decider, toResource(rec.ID))
+		if err != nil {
+			return pagination.Page[Repository]{}, fmt.Errorf("list repositories: %w", err)
+		}
+		repositories[i] = toRepository.Map(rec, access)
+	}
+
+	return pagination.Page[Repository]{Items: repositories, HasMore: page.HasMore}, nil
+}
+
+func (s *repositoryService) Replace(
+	ctx context.Context, actor, id uuid.UUID, in RepositoryReplacement,
+) (Repository, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return Repository{}, fmt.Errorf("replace repository: %w", err)
+	}
+
+	if _, err := s.getReadable(ctx, decider, id); err != nil {
+		return Repository{}, fmt.Errorf("replace repository: %w", err)
+	}
+
+	// Replacing sets every field, so each one is checked, even if its value doesn't change.
+	if err := actions.UpdateFields().Check(decider, toResource(id)); err != nil {
+		return Repository{}, fmt.Errorf("replace repository: %w", err)
+	}
+
+	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
+	access, err := actions.Access(decider, toResource(id))
+	if err != nil {
+		return Repository{}, fmt.Errorf("replace repository: %w", err)
+	}
+
+	rec, err := s.repo.Update(ctx, repository.Update{
+		ID:          id,
+		Description: in.Description,
+		UpdatedBy:   actor,
+		UpdatedAt:   s.now(),
+	})
+	if err != nil {
+		return Repository{}, fmt.Errorf("replace repository: %w", translateError(err))
+	}
+
+	return toRepository.Map(rec, access), nil
+}
+
+func (s *repositoryService) Patch(
+	ctx context.Context, actor, id uuid.UUID, patch RepositoryPatch,
+) (Repository, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return Repository{}, fmt.Errorf("patch repository: %w", err)
+	}
+
+	rec, err := s.getReadable(ctx, decider, id)
+	if err != nil {
+		return Repository{}, fmt.Errorf("patch repository: %w", err)
+	}
+
+	// Patching sets only the fields in the patch, so only those are checked.
+	if err := actions.UpdateFields().Only(authz.SetFields(patch)...).Check(decider, toResource(id)); err != nil {
+		return Repository{}, fmt.Errorf("patch repository: %w", err)
+	}
+
+	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
+	access, err := actions.Access(decider, toResource(id))
+	if err != nil {
+		return Repository{}, fmt.Errorf("patch repository: %w", err)
+	}
+
+	if len(authz.SetFields(patch)) == 0 {
+		return toRepository.Map(rec, access), nil
+	}
+
+	rec, err = s.repo.Patch(ctx, repository.Patch{
+		ID:          id,
+		Description: patch.Description,
+		UpdatedBy:   actor,
+		UpdatedAt:   s.now(),
+	})
+	if err != nil {
+		return Repository{}, fmt.Errorf("patch repository: %w", translateError(err))
+	}
+
+	return toRepository.Map(rec, access), nil
+}
+
+func (s *repositoryService) Delete(ctx context.Context, actor, id uuid.UUID) error {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return fmt.Errorf("delete repository: %w", err)
+	}
+
+	if _, err := s.getReadable(ctx, decider, id); err != nil {
+		return fmt.Errorf("delete repository: %w", err)
+	}
+
+	can, err := decider.Can(actions.Delete(), toResource(id))
+	if err != nil {
+		return fmt.Errorf("delete repository: check delete: %w", err)
+	}
+	if !can {
+		return fmt.Errorf("delete repository: %w", authz.ErrDenied)
+	}
+
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return fmt.Errorf("delete repository: %w", translateError(err))
+	}
+
+	return nil
+}
+
+// getReadable returns the record of the repository with the given ID. It reports a repository that the
+// decider doesn't allow to read like a missing one, so that every endpoint hides it before checking anything
+// else.
+func (s *repositoryService) getReadable(
+	ctx context.Context, decider authz.Decider, id uuid.UUID,
+) (repository.Record, error) {
+	rec, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return repository.Record{}, translateError(err)
+	}
+
+	can, err := decider.Can(actions.Read(), toResource(id))
+	if err != nil {
+		return repository.Record{}, fmt.Errorf("check read: %w", err)
+	}
+	if !can {
+		return repository.Record{}, ErrRepositoryNotFound
+	}
+
+	return rec, nil
+}
+
+// listReadable returns the records of the repositories that the decider allows to read and that the filter
+// keeps, ordered by creation time. It checks every repository, so that the time it takes doesn't depend on
+// where the hidden rows sit. With a name, it checks the name of every readable repository too, and only then
+// compares it, so that the time doesn't depend on whether the name exists either.
+func (s *repositoryService) listReadable(
+	ctx context.Context, decider authz.Decider, filter ListFilter,
+) ([]repository.Record, error) {
+	recs, err := s.repo.ListAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load repositories: %w", err)
+	}
+
+	readable, err := authz.Filter(ctx, decider, actions.Read(), recs, repositoryResource)
+	if err != nil {
+		return nil, fmt.Errorf("check repository reads: %w", err)
+	}
+
+	if filter.Name == nil {
+		return readable, nil
+	}
+
+	// The filter compares the name, so the actor must be allowed to read it.
+	readable, err = authz.Filter(ctx, decider, actionReadName, readable, repositoryResource)
+	if err != nil {
+		return nil, fmt.Errorf("check repository name reads: %w", err)
+	}
+
+	// Filtering ListAll's records keeps its order.
+	return slices.DeleteFunc(readable, func(rec repository.Record) bool {
+		return rec.Name != *filter.Name
+	}), nil
+}
+
+// repositoryResource returns the repository of a record as a resource of decisions.
+func repositoryResource(rec repository.Record) authz.Resource {
+	return toResource(rec.ID)
+}
+
+// toResource returns the repository with the given ID as a resource of a decision. A repository is a member
+// of no group and has no owner.
+func toResource(id uuid.UUID) authz.Resource {
+	return authz.Resource{Type: actions.Type(), ID: id}
+}
+
+// toRepository builds the repository of a record, with its ID and the fields that the actor may read. Every
+// other field stays hidden.
+var toRepository = authz.NewMapper[repository.Record, Repository](actions)

@@ -66,3 +66,9 @@ packages:
   pkgsilo/feature/permission/service:
     interfaces:
       PermissionService: {}
+  pkgsilo/feature/repository/repository:
+    interfaces:
+      Repository: {}
+  pkgsilo/feature/repository/service:
+    interfaces:
+      RepositoryService: {}

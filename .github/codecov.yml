@@ -52,6 +52,9 @@ component_management:
     - component_id: policy
       paths:
         - "feature/policy/**"
+    - component_id: repository
+      paths:
+        - "feature/repository/**"
     - component_id: app
       name: app and cmd
       paths:
