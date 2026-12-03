@@ -22,7 +22,8 @@
 .source {
   padding: var(--space-3);
   margin: 0;
-  overflow-inline: auto;
+  /* stylelint-disable-next-line property-layout-mappings -- Vite's target browsers lack overflow-inline */
+  overflow-x: auto;
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   color: var(--color-text);
