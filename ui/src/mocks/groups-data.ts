@@ -1,15 +1,6 @@
-import { adminId, fixedIdentities, pkgsiloId } from "@/mocks/identities-data.ts";
+import { adminId, idOf, pkgsiloId } from "@/mocks/identities-data.ts";
 
 import type { GroupResponse } from "@/api/gen/client/model/groupResponse.ts";
-
-// The id of the fixed identity with this username.
-function idOf(username: string): string {
-  const identity = fixedIdentities.find((candidate) => candidate.username === username);
-  if (identity === undefined) {
-    throw new Error(`no fixed identity has the username ${username}`);
-  }
-  return identity.id;
-}
 
 // A membership as the mock API stores it: its member's response, and its group.
 export type MembershipRecord = {

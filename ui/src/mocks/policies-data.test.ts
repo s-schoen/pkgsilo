@@ -19,6 +19,14 @@ describe("fixedPolicies", () => {
     expect(fixedPolicies.some(({ createdBy }) => createdBy === pkgsiloId)).toBe(true);
   });
 
+  it("is in the order of the API's list: by creation, then by id", () => {
+    const ordered = fixedPolicies.toSorted(
+      (a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id),
+    );
+
+    expect(fixedPolicies).toEqual(ordered);
+  });
+
   it("has sources with a permit and a forbid, which name only fixed groups", () => {
     const groupIds = fixedGroups.map(({ id }) => id);
     const sources = fixedPolicies.map(({ source }) => source ?? "");

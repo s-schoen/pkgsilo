@@ -1,31 +1,14 @@
 import { fixedGroupIds } from "@/mocks/groups-data.ts";
-import { adminId, fixedIdentities, pkgsiloId } from "@/mocks/identities-data.ts";
+import { adminId, idOf, pkgsiloId } from "@/mocks/identities-data.ts";
 
 import type { PolicyResponse } from "@/api/gen/client/model/policyResponse.ts";
 
-// The id of the fixed identity with this username.
-function idOf(username: string): string {
-  const identity = fixedIdentities.find((candidate) => candidate.username === username);
-  if (identity === undefined) {
-    throw new Error(`no fixed identity has the username ${username}`);
-  }
-  return identity.id;
-}
-
 // The policies that the mock API starts with, on every page load: those that pkgsilo seeds on its
-// first start (app/bootstrap.go, migrations/), and others by the admin or by people among the fixed
-// identities, some edited since, one with a forbid and one with several statements. They're in the
-// order the API lists them: by creation.
+// first start, the migrations' (migrations/) before the bootstrap's administrators
+// (app/bootstrap.go), and others by the admin or by people among the fixed identities, some edited
+// since, one with a forbid and one with several statements. They're in the order the API lists
+// them: by creation, then by id.
 export const fixedPolicies: ReadonlyArray<PolicyResponse> = [
-  {
-    id: "00000000-0000-4000-8000-000000000301",
-    name: "administrators",
-    source: `permit (principal in Group::"${fixedGroupIds.administrators}", action, resource);`,
-    createdBy: pkgsiloId,
-    updatedBy: pkgsiloId,
-    createdAt: "2026-01-05T09:00:31Z",
-    updatedAt: "2026-01-05T09:00:31Z",
-  },
   {
     id: "00000000-0000-4000-8000-000000000302",
     name: "read-own-identity",
@@ -61,6 +44,15 @@ export const fixedPolicies: ReadonlyArray<PolicyResponse> = [
     updatedBy: pkgsiloId,
     createdAt: "2026-01-05T09:00:00Z",
     updatedAt: "2026-01-05T09:00:00Z",
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000301",
+    name: "administrators",
+    source: `permit (principal in Group::"${fixedGroupIds.administrators}", action, resource);`,
+    createdBy: pkgsiloId,
+    updatedBy: pkgsiloId,
+    createdAt: "2026-01-05T09:00:31Z",
+    updatedAt: "2026-01-05T09:00:31Z",
   },
   {
     id: "00000000-0000-4000-8000-000000000305",

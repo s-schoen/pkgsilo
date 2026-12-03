@@ -1,13 +1,4 @@
-import { adminId, fixedIdentities, readerId, selfId } from "@/mocks/identities-data.ts";
-
-// The id of the fixed identity with this username.
-function idOf(username: string): string {
-  const identity = fixedIdentities.find((candidate) => candidate.username === username);
-  if (identity === undefined) {
-    throw new Error(`no fixed identity has the username ${username}`);
-  }
-  return identity.id;
-}
+import { adminId, fixedIdentities, idOf, readerId, selfId } from "@/mocks/identities-data.ts";
 
 // The password of every fixed identity that has one, which changing it must give as the current
 // one. The sign-in of the mock API takes any password.
