@@ -1,0 +1,189 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  createRepository,
+  deleteRepository,
+  getRepository,
+  listRepositories,
+  patchRepository,
+  replaceRepository,
+} from "@/api/gen/client/repositories/repositories.ts";
+import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
+import { fixedRepositories } from "@/mocks/repositories-data.ts";
+import { createRepositoriesHandlers } from "@/mocks/repositories-handlers.ts";
+import { createRepositoriesStore } from "@/mocks/repositories-store.ts";
+import { errorOf } from "@/test/api-error.ts";
+import { server } from "@/test/server.ts";
+
+import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
+import type { Actor } from "@/mocks/personas.ts";
+
+const admin: Actor = { id: adminId, persona: "admin" };
+const reader: Actor = { id: readerId, persona: "reader" };
+const self: Actor = { id: selfId, persona: "self" };
+
+const unknownId = "00000000-0000-4000-8000-0000000000ff";
+
+// The fixed repository with this name.
+function fixedRepository(name: string): RepositoryResponse {
+  const repository = fixedRepositories.find((candidate) => candidate.name === name);
+  if (repository === undefined) {
+    throw new Error(`no fixed repository has the name ${name}`);
+  }
+  return repository;
+}
+
+const internal = fixedRepository("internal");
+
+// Serves the fixed repositories to actor.
+function serveAs(actor: Actor) {
+  server.use(
+    ...createRepositoriesHandlers(
+      createRepositoriesStore({ actorId: () => actor.id }),
+      () => actor,
+    ),
+  );
+}
+
+const everyRepositoryAction = ["repository:delete", "repository:update:description"];
+
+// The handlers over a store of the fixed repositories, through the generated client, as the UI
+// calls them.
+describe("createRepositoriesHandlers", () => {
+  beforeEach(() => {
+    serveAs(admin);
+  });
+
+  it("lists a page in the collection envelope, with the actions that the admin may do", async () => {
+    const response = await listRepositories({ offset: 0, limit: 3 });
+
+    expect(response.status).toBe(200);
+    expect(response.data.data).toEqual(
+      fixedRepositories
+        .slice(0, 3)
+        .map((repository) => ({ ...repository, allowedActions: everyRepositoryAction })),
+    );
+    expect(response.data.pagination).toEqual({ offset: 0, limit: 3, nextOffset: 3 });
+  });
+
+  it("finds a repository by its exact name", async () => {
+    expect((await listRepositories({ name: "internal" })).data.data.map(({ id }) => id)).toEqual([
+      internal.id,
+    ]);
+    expect((await listRepositories({ name: "intern" })).data.data).toEqual([]);
+  });
+
+  it("creates a repository with its Location, which later requests find", async () => {
+    const created = await createRepository({
+      name: "qa",
+      format: "rpm",
+      description: "Line one\nLine two",
+    });
+
+    expect(created.status).toBe(201);
+    const { id } = created.data.data;
+    expect(created.headers.get("Location")).toBe(`/api/v1/repositories/${id}`);
+    expect((await getRepository(id)).data.data).toMatchObject({
+      name: "qa",
+      format: "rpm",
+      description: "Line one\nLine two",
+      createdBy: adminId,
+      allowedActions: everyRepositoryAction,
+    });
+  });
+
+  it("answers a taken name with 409, an invalid name with invalid-body", async () => {
+    expect(await errorOf(createRepository({ name: "internal", format: "rpm" }))).toMatchObject({
+      status: 409,
+      info: { type: "https://pkgsilo/problems/repository-name-taken" },
+    });
+    expect(await errorOf(createRepository({ name: "Internal", format: "deb" }))).toMatchObject({
+      status: 422,
+      info: { type: "https://pkgsilo/problems/invalid-body", errors: [{ pointer: "#/name" }] },
+    });
+  });
+
+  it("patches and replaces the description", async () => {
+    const patched = await patchRepository(internal.id, { description: "Patched\n" });
+    expect(patched.data.data).toMatchObject({
+      name: internal.name,
+      description: "Patched\n",
+      updatedBy: adminId,
+    });
+
+    const replaced = await replaceRepository(internal.id, {});
+    expect(replaced.data.data.description).toBe("");
+    expect((await getRepository(internal.id)).data.data.description).toBe("");
+  });
+
+  it("answers a missing repository with 404", async () => {
+    for (const request of [
+      getRepository(unknownId),
+      getRepository("not-a-uuid"),
+      patchRepository(unknownId, { description: "x" }),
+      replaceRepository(unknownId, {}),
+      deleteRepository(unknownId),
+    ]) {
+      expect(await errorOf(request)).toMatchObject({
+        status: 404,
+        info: { type: "https://pkgsilo/problems/repository-not-found" },
+      });
+    }
+  });
+
+  it("deletes a repository", async () => {
+    expect((await deleteRepository(internal.id)).status).toBe(204);
+
+    expect((await errorOf(getRepository(internal.id))).status).toBe(404);
+    expect((await listRepositories()).data.data.map(({ id }) => id)).not.toContain(internal.id);
+  });
+});
+
+describe("createRepositoriesHandlers for the reader and self", () => {
+  it.each([reader, self])("allows only reading, to $persona", async (actor) => {
+    serveAs(actor);
+
+    const response = await listRepositories({ offset: 0, limit: 100 });
+
+    expect(response.data.data.map(({ description }) => description)).toEqual(
+      fixedRepositories.map(({ description }) => description),
+    );
+    expect(response.data.data.map(({ allowedActions }) => allowedActions)).toEqual(
+      fixedRepositories.map(() => []),
+    );
+  });
+
+  it("denies every write", async () => {
+    serveAs(reader);
+
+    expect(
+      await errorOf(createRepository({ name: "qa", format: "deb", description: "QA" })),
+    ).toMatchObject({
+      status: 403,
+      info: {
+        type: "https://pkgsilo/problems/fields-denied",
+        errors: [{ pointer: "#/name" }, { pointer: "#/format" }, { pointer: "#/description" }],
+      },
+    });
+    expect(await errorOf(patchRepository(internal.id, { description: "x" }))).toMatchObject({
+      status: 403,
+      info: {
+        type: "https://pkgsilo/problems/fields-denied",
+        errors: [{ pointer: "#/description" }],
+      },
+    });
+    expect(await errorOf(replaceRepository(internal.id, {}))).toMatchObject({
+      status: 403,
+      info: { type: "https://pkgsilo/problems/fields-denied" },
+    });
+    expect((await patchRepository(internal.id, {})).data.data.name).toBe(internal.name);
+    expect(await errorOf(deleteRepository(internal.id))).toMatchObject({
+      status: 403,
+      info: { type: "about:blank" },
+    });
+    expect((await getRepository(internal.id)).data.data).toMatchObject({
+      name: internal.name,
+      description: internal.description,
+    });
+  });
+});
