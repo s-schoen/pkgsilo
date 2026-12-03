@@ -402,5 +402,81 @@
   "policyCreate": "Create",
   "policyCreated": "Created {name}.",
   "policyCreateFailed": "Creating the policy failed. Try again in a moment.",
-  "policyCreateForbidden": "You may not create policies."
+  "policyCreateForbidden": "You may not create policies.",
+  "repositories": "Repositories",
+  "repositoryName": "Name",
+  "repositoryFormat": "Format",
+  "repositoryFormatDeb": "deb",
+  "repositoryFormatDebDescription": "Debian packages, for APT",
+  "repositoryFormatRpm": "rpm",
+  "repositoryFormatRpmDescription": "RPM packages, for dnf, yum and zypper",
+  "repositoryDescription": "Description",
+  "repositoryDescriptionEmpty": "No description.",
+  "repositoryDescriptionEdit": "Edit",
+  "repositoryDescriptionSave": "Save",
+  "repositoryDescriptionInvalid": "Use no control characters other than tabs and line breaks.",
+  "repositoryCreatedBy": "Created by",
+  "repositoryCreatedAt": "Created",
+  "repositoryUpdatedBy": "Updated by",
+  "repositoryUpdatedAt": "Updated",
+  "repositoriesEmpty": "No repositories yet.",
+  "repositoryDeleted": "Deleted {name}.",
+  "repositoriesDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleted {count} repository.",
+        "countPlural=other": "Deleted {count} repositories."
+      }
+    }
+  ],
+  "repositoriesDeletedPartly": "Deleted {deleted} of {count} repositories. The others couldn't be deleted.",
+  "repositoriesDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleting the repository failed. Try again in a moment.",
+        "countPlural=other": "Deleting the repositories failed. Try again in a moment."
+      }
+    }
+  ],
+  "repositoriesDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not delete this repository.",
+        "countPlural=other": "You may not delete these repositories."
+      }
+    }
+  ],
+  "repositoriesDeleteTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Delete {count} repository?",
+        "countPlural=other": "Delete {count} repositories?"
+      }
+    }
+  ],
+  "repositoriesDeleteDescription": "Each repository is deleted with everything in it. This can't be undone.",
+  "repositoryNameRequired": "Enter a name.",
+  "repositoryNameInvalid": "Use 1 to 64 lowercase letters and digits, separated by single dots, underscores or hyphens.",
+  "repositoryNameTaken": "Another repository has this name.",
+  "repositoryFormatRequired": "Pick a format.",
+  "repositoryFixedHint": "The name and the format can't be changed later.",
+  "repositorySaveFailed": "Saving the change failed. Try again in a moment.",
+  "repositorySaveForbidden": "You may not make this change.",
+  "repositoryActions": "Repository actions",
+  "repositoryDelete": "Delete",
+  "repositoryDeleteTitle": "Delete {name}?",
+  "repositoryDeleteDescription": "The repository is deleted with everything in it. This can't be undone.",
+  "repositoryNew": "New repository",
+  "repositoryCreate": "Create",
+  "repositoryCreated": "Created {name}.",
+  "repositoryCreateFailed": "Creating the repository failed. Try again in a moment.",
+  "repositoryCreateForbidden": "You may not create repositories."
 }
