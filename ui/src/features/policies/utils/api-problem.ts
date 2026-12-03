@@ -1,4 +1,5 @@
 import { apiProblem } from "@/features/identities/utils/api-problem.ts";
+import { m } from "@/paraglide/messages.js";
 
 // The problem types of the API's policies that the UI tells apart (feature/policy/api).
 export const policyProblemTypes = {
@@ -20,13 +21,27 @@ export function isPolicyNameTaken(error: unknown): boolean {
   return status === 409 && info?.type === policyProblemTypes.policyNameTaken;
 }
 
-// The API's 422 for a source that isn't a valid policy: its detail, which says why in the server's
-// words, or an empty string where it has none; undefined for any other failure.
-export function invalidPolicyDetail(error: unknown): string | undefined {
+// The fixed start of the detail of the API's 422 for an invalid policy, which the reason follows
+// (feature/policy/api/errors.go).
+const invalidPolicyPrefix = "The policy is invalid: ";
+
+// The API's 422 for a source that isn't a valid policy: the reason that its detail gives, in the
+// server's words and without the detail's fixed, English start, which a message replaces; an empty
+// string where it gives none; undefined for any other failure.
+export function invalidPolicyReason(error: unknown): string | undefined {
   const { status, info } = apiProblem(error);
   if (status !== 422 || info?.type !== policyProblemTypes.invalidPolicy) {
     return undefined;
   }
   const detail = "detail" in info ? info.detail : undefined;
-  return typeof detail === "string" ? detail : "";
+  if (typeof detail !== "string") {
+    return "";
+  }
+  return detail.startsWith(invalidPolicyPrefix) ? detail.slice(invalidPolicyPrefix.length) : detail;
+}
+
+// The message for a source that the API rejects as an invalid policy, with its reason
+// (invalidPolicyReason) where it gives one.
+export function invalidSourceMessage(reason: string): string {
+  return reason === "" ? m.policySourceInvalid() : m.policySourceInvalidReason({ reason });
 }

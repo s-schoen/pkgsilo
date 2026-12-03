@@ -6,6 +6,7 @@ import { DatePicker } from "@/components/form/date-picker.tsx";
 import { fieldContext, formContext } from "@/components/form/form-contexts.ts";
 import { Form } from "@/components/form/form.tsx";
 import { InlineTextField } from "@/components/form/inline-text-field.tsx";
+import { PageActions } from "@/components/form/page-actions.tsx";
 import { PasswordField } from "@/components/form/password-field.tsx";
 import { Select } from "@/components/form/select.tsx";
 import { SubmitButton } from "@/components/form/submit-button.tsx";
@@ -30,5 +31,5 @@ export const { useAppForm, withForm } = createFormHook({
     ComboBox,
     DatePicker,
   },
-  formComponents: { Form, SubmitButton },
+  formComponents: { Form, SubmitButton, PageActions },
 });

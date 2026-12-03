@@ -211,11 +211,16 @@ describe("/policies/new", () => {
   });
 
   it("shows the API's reason for an invalid source on its field", async () => {
-    const detail = 'unknown action "fly"';
+    const reason = 'unknown action "fly"';
     server.use(
       ...signedIn(),
       ...lists(),
-      createProblem(422, "https://pkgsilo/problems/invalid-policy", "Invalid policy", detail),
+      createProblem(
+        422,
+        "https://pkgsilo/problems/invalid-policy",
+        "Invalid policy",
+        `The policy is invalid: ${reason}`,
+      ),
     );
     const user = userEvent.setup();
     const { router } = renderRoute("/policies/new");
@@ -226,7 +231,9 @@ describe("/policies/new", () => {
     await user.paste(source);
     await user.click(screen.getByRole("button", { name: m.policyCreate() }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      m.policySourceInvalidReason({ reason }),
+    );
     expect(sourceField).toBeInvalid();
     expect(sourceField).toHaveValue(source);
     expect(router.state.location.pathname).toBe("/policies/new");

@@ -1,16 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
+import { VisuallyHidden } from "react-aria-components/VisuallyHidden";
 
 import { useAppForm } from "@/components/form/use-app-form.ts";
 import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
-import { Button } from "@/components/ui/button";
 import { showToast } from "@/components/ui/toast";
 import { useCreatePolicy } from "@/features/policies/hooks/use-create-policy.ts";
 import { policyName } from "@/features/policies/utils/policy-name.ts";
 import { createPolicySchema } from "@/features/policies/utils/policy-schema.ts";
 import { m } from "@/paraglide/messages.js";
-
-import styles from "@/features/policies/components/new-policy-page.module.css";
 
 // The lines that the source's editor starts with; the user can drag it larger.
 const sourceRows = 12;
@@ -37,7 +35,7 @@ export function NewPolicyPage() {
       }
       if (result.status === "invalid-source") {
         formApi.setErrorMap({
-          onSubmit: { fields: { source: result.detail } },
+          onSubmit: { fields: { source: result.message } },
         });
         return;
       }
@@ -62,20 +60,14 @@ export function NewPolicyPage() {
           breadcrumbs={[{ label: m.policies(), href: "/policies" }, { label: m.policyNew() }]}
           actions={[
             {
-              // Cancel and Create stay side by side, as one action: they don't wrap apart.
               id: "form",
               element: (
-                <div className={styles.actions}>
-                  <Button
-                    variant="secondary"
-                    onPress={() => {
-                      void navigate({ to: "/policies" });
-                    }}
-                  >
-                    {m.cancel()}
-                  </Button>
-                  <form.SubmitButton label={m.policyCreate()} />
-                </div>
+                <form.PageActions
+                  submitLabel={m.policyCreate()}
+                  onCancel={() => {
+                    void navigate({ to: "/policies" });
+                  }}
+                />
               ),
             },
           ]}
@@ -83,7 +75,8 @@ export function NewPolicyPage() {
         <DetailLayout
           title={
             <>
-              <h1 className={styles.heading}>{m.policyNew()}</h1>
+              {/* The page's <h1>, for a screen reader's list of headings: the title field shows the name. */}
+              <VisuallyHidden elementType="h1">{m.policyNew()}</VisuallyHidden>
               <form.AppField name="name">
                 {(field) => (
                   <field.TextField

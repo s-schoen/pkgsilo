@@ -205,6 +205,7 @@ export default defineConfig({
               "errorMessage",
               "label",
               "placeholder",
+              "submitLabel",
               "title",
             ],
           },
