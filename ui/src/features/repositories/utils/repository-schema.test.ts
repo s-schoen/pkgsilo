@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  newRepositoryFormSchema,
+  repositoryDescriptionSchema,
+  repositoryNameSchema,
+} from "@/features/repositories/utils/repository-schema.ts";
+import { m } from "@/paraglide/messages.js";
+
+import type { z } from "zod/v4";
+
+// The first message of schema for value, or undefined for a valid one.
+function errorOf(schema: z.ZodType, value: unknown) {
+  return schema.safeParse(value).error?.issues[0]?.message;
+}
+
+describe("repositoryNameSchema", () => {
+  it.each(["a", "internal", "team-a.internal_v2", "el9", "a".repeat(64)])("accepts %s", (value) => {
+    expect(errorOf(repositoryNameSchema, value)).toBeUndefined();
+  });
+
+  it("requires a name", () => {
+    expect(errorOf(repositoryNameSchema, "")).toBe(m.repositoryNameRequired());
+  });
+
+  it.each(["Internal", "team--a", "-team", "team-", "team a", "team/a", "a".repeat(65)])(
+    "rejects %j",
+    (value) => {
+      expect(errorOf(repositoryNameSchema, value)).toBe(m.repositoryNameInvalid());
+    },
+  );
+});
+
+describe("repositoryDescriptionSchema", () => {
+  it.each(["", "Team packages", "# Internal\r\n\n* nightly\n\t* stable"])("accepts %j", (value) => {
+    expect(errorOf(repositoryDescriptionSchema, value)).toBeUndefined();
+  });
+
+  it.each(["a\u0000b", "\u001b[31mred", "a\u0085b"])("rejects %j", (value) => {
+    expect(errorOf(repositoryDescriptionSchema, value)).toBe(m.repositoryDescriptionInvalid());
+  });
+});
+
+describe("newRepositoryFormSchema", () => {
+  it("accepts a name, a format and an empty description", () => {
+    expect(
+      newRepositoryFormSchema.safeParse({ name: "internal", format: "rpm", description: "" })
+        .success,
+    ).toBe(true);
+  });
+
+  it("requires a format", () => {
+    expect(
+      errorOf(newRepositoryFormSchema, { name: "internal", format: null, description: "" }),
+    ).toBe(m.repositoryFormatRequired());
+  });
+
+  it("checks the name's rules", () => {
+    expect(
+      errorOf(newRepositoryFormSchema, { name: "Internal", format: "deb", description: "" }),
+    ).toBe(m.repositoryNameInvalid());
+  });
+});
