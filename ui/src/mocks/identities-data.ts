@@ -239,3 +239,12 @@ export const fixedIdentities: ReadonlyArray<IdentityResponse> = [
     updatedAt: "2026-11-18T16:00:00Z",
   },
 ];
+
+// The id of the fixed identity with this username, so that other fixed data can name it.
+export function idOf(username: string): string {
+  const identity = fixedIdentities.find((candidate) => candidate.username === username);
+  if (identity === undefined) {
+    throw new Error(`no fixed identity has the username ${username}`);
+  }
+  return identity.id;
+}

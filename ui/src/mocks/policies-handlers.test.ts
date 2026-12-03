@@ -15,6 +15,7 @@ import { createPoliciesStore } from "@/mocks/policies-store.ts";
 import { errorOf } from "@/test/api-error.ts";
 import { server } from "@/test/server.ts";
 
+import type { PolicyResponse } from "@/api/gen/client/model/policyResponse.ts";
 import type { Actor } from "@/mocks/personas.ts";
 
 const admin: Actor = { id: adminId, persona: "admin" };
@@ -22,7 +23,17 @@ const reader: Actor = { id: readerId, persona: "reader" };
 const self: Actor = { id: selfId, persona: "self" };
 
 const unknownId = "00000000-0000-4000-8000-0000000000ff";
-const [administrators, readOwnIdentity] = fixedPolicies;
+// The fixed policy with this name.
+function fixedPolicy(name: string): PolicyResponse {
+  const policy = fixedPolicies.find((candidate) => candidate.name === name);
+  if (policy === undefined) {
+    throw new Error(`no fixed policy has the name ${name}`);
+  }
+  return policy;
+}
+
+const administrators = fixedPolicy("administrators");
+const readOwnIdentity = fixedPolicy("read-own-identity");
 
 const permitAll = "permit (principal, action, resource);";
 

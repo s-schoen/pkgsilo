@@ -1,6 +1,5 @@
 import { getGroupsMock } from "@/api/gen/client/groups/groups.msw.ts";
 import { getHealthMock } from "@/api/gen/client/health/health.msw.ts";
-import { getPoliciesMock } from "@/api/gen/client/policies/policies.msw.ts";
 import { createAPIKeysHandlers } from "@/mocks/api-keys-handlers.ts";
 import { createAPIKeysStore } from "@/mocks/api-keys-store.ts";
 import { createGroupsHandlers } from "@/mocks/groups-handlers.ts";
@@ -42,7 +41,6 @@ export function createHandlers() {
     ...createGroupsHandlers(groups, store, actor),
     ...createPoliciesHandlers(createPoliciesStore({ actorId: () => actor().id }), actor),
     ...getGroupsMock(),
-    ...getPoliciesMock(),
     ...getHealthMock(),
   ];
 }
