@@ -1,0 +1,60 @@
+import { useDbClient } from "@tanstack/react-db";
+import { useCallback } from "react";
+
+import { showToast } from "@/components/ui/toast";
+import { apiProblem } from "@/features/identities/utils/api-problem.ts";
+import {
+  distributionKey,
+  repositoryDistributionsCollection,
+} from "@/features/repositories/api/repository-distributions-collection.ts";
+import { m } from "@/paraglide/messages.js";
+
+import type { DistributionResponse } from "@/api/gen/client/model/distributionResponse.ts";
+
+// Deletes distributions of the repository repositoryId, for its page's distributions tab: it
+// deletes each one from repositoryDistributionsCollection in a transaction of its own, which removes
+// it at once and sends the delete to the API, and resolves once the API has answered for every one.
+// A failed delete, a denied one (403) too, puts that distribution back alone. A toast reports the
+// outcome: the deleted one by its name or the count of them, "Deleted n of m" when some failed, or
+// the failure when none was deleted.
+export function useDeleteDistributions(repositoryId: string) {
+  const collection = useDbClient().collection(repositoryDistributionsCollection(repositoryId));
+
+  return useCallback(
+    async (distributions: Array<DistributionResponse>) => {
+      const results = await Promise.allSettled(
+        distributions.map(async (distribution) =>
+          collection.delete(distributionKey(distribution)).when("settled"),
+        ),
+      );
+      const failures = results.flatMap((result) =>
+        result.status === "rejected" ? [result.reason] : [],
+      );
+      const count = distributions.length;
+      const deleted = count - failures.length;
+      if (failures.length === 0) {
+        showToast({
+          title:
+            count === 1
+              ? m.repositoryDistributionDeleted({ name: distributionKey(distributions[0]) })
+              : m.repositoryDistributionsDeleted({ count }),
+          variant: "success",
+        });
+      } else if (deleted > 0) {
+        showToast({
+          title: m.repositoryDistributionsDeletedPartly({ deleted, count }),
+          variant: "danger",
+        });
+      } else {
+        const isForbidden = failures.every((error) => apiProblem(error).status === 403);
+        showToast({
+          title: isForbidden
+            ? m.repositoryDistributionsDeleteForbidden({ count })
+            : m.repositoryDistributionsDeleteFailed({ count }),
+          variant: "danger",
+        });
+      }
+    },
+    [collection],
+  );
+}

@@ -13,7 +13,14 @@ const internal: RepositoryResponse = {
   allowedActions: ["repository:delete", "repository:update:description"],
 };
 
-const nothing = { canDelete: false, canEdit: { description: false } };
+const nothing = {
+  canDelete: false,
+  canEdit: { description: false },
+  canReadDistributions: false,
+  canCreateDistribution: false,
+  canDeleteDistribution: false,
+  canViewDistributions: false,
+};
 
 // Renders the hook once the permissions list has loaded.
 async function render() {
@@ -79,6 +86,7 @@ describe("useRepositoryPermissions", () => {
     const result = await render();
 
     expect(result.current.of(internal)).toEqual({
+      ...nothing,
       canDelete: true,
       canEdit: { description: true },
     });
@@ -88,6 +96,10 @@ describe("useRepositoryPermissions", () => {
   it.each([
     ["repository:delete", { canDelete: true }],
     ["repository:update:description", { canEdit: { description: true } }],
+    // Reading or creating distributions shows the Distributions tab.
+    ["repository:readDistributions", { canReadDistributions: true, canViewDistributions: true }],
+    ["repository:createDistribution", { canCreateDistribution: true, canViewDistributions: true }],
+    ["repository:deleteDistribution", { canDeleteDistribution: true }],
   ] as const)("allows only what %s allows", async (action, expected) => {
     server.use(...signedIn());
     const result = await render();

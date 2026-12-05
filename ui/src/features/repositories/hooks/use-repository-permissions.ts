@@ -14,11 +14,27 @@ export const repositoryCreateActions = [
   "repository:create:format",
 ] as const satisfies ReadonlyArray<Action>;
 
+// Reading a repository's distributions, from its allowedActions: whether its page lists them.
+const readDistributionsAction = "repository:readDistributions" satisfies Action;
+
+// Whether the signed-in identity may read the repository's distributions, for the route's loader,
+// which loads them only then (preloadRepositoryDistributions); the JSX takes
+// of(repository).canReadDistributions.
+export function canReadRepositoryDistributions(repository: RepositoryResponse): boolean {
+  return allows(repository, readDistributionsAction);
+}
+
 // What the signed-in identity may do to one repository. Its name and format are fixed at creation,
 // so only the description can be edited.
 export type RepositoryPermissions = {
   canDelete: boolean;
   canEdit: { description: boolean };
+  canReadDistributions: boolean;
+  canCreateDistribution: boolean;
+  canDeleteDistribution: boolean;
+  // Whether the repository's page shows its Distributions tab, which it does to an actor that may
+  // read or create distributions.
+  canViewDistributions: boolean;
 };
 
 // What the signed-in identity may do with repositories, as named booleans for the JSX: canList, to
@@ -36,6 +52,12 @@ export function useRepositoryPermissions() {
     (repository: RepositoryResponse): RepositoryPermissions => ({
       canDelete: allows(repository, "repository:delete"),
       canEdit: { description: allows(repository, "repository:update:description") },
+      canReadDistributions: canReadRepositoryDistributions(repository),
+      canCreateDistribution: allows(repository, "repository:createDistribution"),
+      canDeleteDistribution: allows(repository, "repository:deleteDistribution"),
+      canViewDistributions:
+        canReadRepositoryDistributions(repository) ||
+        allows(repository, "repository:createDistribution"),
     }),
     [],
   );
