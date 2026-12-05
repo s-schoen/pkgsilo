@@ -53,6 +53,30 @@ var (
 		AllowedActions: authz.AllowedActions{},
 	}
 	publicJSON = `{"id":"9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d","name":"public","format":"rpm","allowedActions":[]}`
+
+	bookworm = service.Distribution{
+		Name:      "bookworm",
+		CreatedBy: apitest.Actor,
+		CreatedAt: time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC),
+	}
+	bookwormJSON = `{
+		"name": "bookworm",
+		"createdBy": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+		"createdAt": "2026-12-03T12:00:00Z"
+	}`
+	trixie = service.Distribution{
+		Name:      "trixie",
+		CreatedBy: audit.SystemActor(),
+		CreatedAt: time.Date(2026, time.December, 3, 13, 0, 0, 0, time.UTC),
+	}
+	trixieJSON = `{
+		"name": "trixie",
+		"createdBy": "00000000-0000-0000-0000-000000000000",
+		"createdAt": "2026-12-03T13:00:00Z"
+	}`
+
+	repositoryIDArgs = `"repositoryId":"` + internal.ID.String() + `"`
+	distributionArgs = `{` + repositoryIDArgs + `,"name":"bookworm"}`
 )
 
 // newTestClient returns a client for the repository tools, backed by a mock service.
@@ -86,8 +110,10 @@ func TestTools_AllowedActions(t *testing.T) {
 			schema = schema.Properties["items"].Items
 		}
 
-		assert.Equal(t, []any{"repository:delete", "repository:update:description"},
-			schema.Properties["allowedActions"].Items.Enum, name)
+		assert.Equal(t, []any{
+			"repository:delete", "repository:update:description",
+			"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
+		}, schema.Properties["allowedActions"].Items.Enum, name)
 		assert.Equal(t, []any{"deb", "rpm"}, schema.Properties["format"].Enum, name)
 	}
 }
@@ -235,6 +261,77 @@ func TestTools_Update(t *testing.T) {
 	}
 }
 
+// TestTools_ListDistributions checks that repository_list_distributions pages through the distributions of the
+// repository, with a nextOffset while more follow.
+func TestTools_ListDistributions(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		args          string
+		offset, limit int
+		page          pagination.Page[service.Distribution]
+		want          string
+	}{
+		{
+			name: "defaults", args: `{` + repositoryIDArgs + `}`, offset: 0, limit: 50,
+			page: pagination.Page[service.Distribution]{Items: []service.Distribution{bookworm, trixie}},
+			want: `{"items":[` + bookwormJSON + `,` + trixieJSON + `]}`,
+		},
+		{
+			name: "more follow", args: `{` + repositoryIDArgs + `,"limit":1}`, offset: 0, limit: 1,
+			page: pagination.Page[service.Distribution]{Items: []service.Distribution{bookworm}, HasMore: true},
+			want: `{"items":[` + bookwormJSON + `],"nextOffset":1}`,
+		},
+		{
+			name: "last page", args: `{` + repositoryIDArgs + `,"offset":1,"limit":1}`, offset: 1, limit: 1,
+			page: pagination.Page[service.Distribution]{Items: []service.Distribution{trixie}},
+			want: `{"items":[` + trixieJSON + `]}`,
+		},
+		{
+			name: "empty", args: `{` + repositoryIDArgs + `}`, offset: 0, limit: 50,
+			want: `{"items":[]}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mcp, svc := newTestClient(t)
+			svc.EXPECT().ListDistributions(mock.Anything, apitest.Actor, internal.ID, tt.offset, tt.limit).
+				Return(tt.page, nil)
+
+			mcp.Call("repository_list_distributions", tt.args).AssertOutput(tt.want)
+		})
+	}
+}
+
+func TestTools_CreateDistribution(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").Return(bookworm, nil)
+
+	mcp.Call("repository_create_distribution", distributionArgs).AssertOutput(bookwormJSON)
+}
+
+func TestTools_DeleteDistribution(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().DeleteDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").Return(nil)
+
+	mcp.Call("repository_delete_distribution", distributionArgs).AssertOutput(`{}`)
+}
+
+// TestTools_DeleteDistribution_AnyName checks that repository_delete_distribution looks up a name that no
+// distribution can have, which the service then reports like an unknown one.
+func TestTools_DeleteDistribution_AnyName(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().DeleteDistribution(mock.Anything, apitest.Actor, internal.ID, "Not a name").
+		Return(fmt.Errorf("delete distribution: %w", service.ErrDistributionNotFound))
+
+	mcp.Call("repository_delete_distribution", `{`+repositoryIDArgs+`,"name":"Not a name"}`).
+		AssertToolError(errDistributionNotFound)
+}
+
 // TestTools_InvalidArguments checks that the tools validate their arguments: repository_create and
 // repository_update with the rules of the service, repository_update only those that it sets, and the list
 // tool its page.
@@ -283,6 +380,25 @@ func TestTools_InvalidArguments(t *testing.T) {
 			tool: "repository_list",
 			args: `{"limit":101}`,
 			want: validation.Errors{"limit": errors.New("must be no greater than 100")},
+		},
+		{
+			name: "list distributions",
+			tool: "repository_list_distributions",
+			args: `{` + repositoryIDArgs + `,"limit":101}`,
+			want: validation.Errors{"limit": errors.New("must be no greater than 100")},
+		},
+		{
+			name: "create distribution name",
+			tool: "repository_create_distribution",
+			args: `{` + repositoryIDArgs + `,"name":"Bookworm"}`,
+			want: validation.Errors{"name": errors.New(
+				"must consist of lowercase letters and digits, optionally separated by single '.', '_' or '-'")},
+		},
+		{
+			name: "create distribution blank",
+			tool: "repository_create_distribution",
+			args: `{` + repositoryIDArgs + `,"name":""}`,
+			want: validation.Errors{"name": errors.New("cannot be blank")},
 		},
 	}
 	for _, tt := range tests {
@@ -342,10 +458,13 @@ func TestTools_DescribedLimits(t *testing.T) {
 
 	mcptest.AssertDescriptionContains(t, reflect.TypeFor[CreateInput](), "name",
 		fmt.Sprintf("1 to %d lowercase letters", service.MaxNameLength))
+	mcptest.AssertDescriptionContains(t, reflect.TypeFor[DistributionInput](), "name",
+		fmt.Sprintf("1 to %d lowercase letters", service.MaxNameLength))
 }
 
-// TestTools_Hints checks what the annotations of the tools tell clients: repository_create only adds a
-// repository, while repository_update overwrites its description.
+// TestTools_Hints checks what the annotations of the tools tell clients: repository_create and
+// repository_create_distribution only add, repository_update overwrites a description, and
+// repository_delete_distribution takes a distribution away.
 func TestTools_Hints(t *testing.T) {
 	t.Parallel()
 	mcp, _ := newTestClient(t)
@@ -355,6 +474,10 @@ func TestTools_Hints(t *testing.T) {
 		"repository_get":    "read-only",
 		"repository_create": "additive",
 		"repository_update": "destructive, idempotent",
+
+		"repository_list_distributions":  "read-only",
+		"repository_create_distribution": "additive",
+		"repository_delete_distribution": "destructive, idempotent",
 	}, mcp.Hints())
 }
 
@@ -366,6 +489,7 @@ func TestTools_ServiceErrors(t *testing.T) {
 		notFound     = fmt.Errorf("get repository: %w", service.ErrRepositoryNotFound)
 		nameTaken    = fmt.Errorf("create repository: %w", service.ErrRepositoryNameTaken)
 		fieldsDenied = fmt.Errorf("create repository: %w", &authz.FieldsDeniedError{Fields: []string{"format"}})
+		denied       = fmt.Errorf("create distribution: %w", authz.ErrDenied)
 		unexpected   = errors.New("connection refused")
 		idArgs       = `{"id":"` + internal.ID.String() + `"}`
 		createArgs   = `{"name":"internal","format":"deb"}`
@@ -375,6 +499,8 @@ func TestTools_ServiceErrors(t *testing.T) {
 		wantNameTaken    = func(r *mcptest.Result) { r.AssertToolError(errRepositoryNameTaken) }
 		wantFieldsDenied = func(r *mcptest.Result) { r.AssertToolError(mcpserver.FieldsDeniedError("format")) }
 		wantInternal     = func(r *mcptest.Result) { r.AssertInternalError() }
+		wantForbidden    = func(r *mcptest.Result) { r.AssertToolError(mcpserver.ErrForbidden) }
+		listArgs         = `{` + repositoryIDArgs + `}`
 
 		expectList = func(svc *mocks.MockRepositoryService, err error) {
 			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 0, 50).
@@ -392,6 +518,17 @@ func TestTools_ServiceErrors(t *testing.T) {
 			svc.EXPECT().Patch(mock.Anything, apitest.Actor, internal.ID,
 				service.RepositoryPatch{Description: new("")}).
 				Return(service.Repository{}, err)
+		}
+		expectListDistributions = func(svc *mocks.MockRepositoryService, err error) {
+			svc.EXPECT().ListDistributions(mock.Anything, apitest.Actor, internal.ID, 0, 50).
+				Return(pagination.Page[service.Distribution]{}, err)
+		}
+		expectCreateDistribution = func(svc *mocks.MockRepositoryService, err error) {
+			svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").
+				Return(service.Distribution{}, err)
+		}
+		expectDeleteDistribution = func(svc *mocks.MockRepositoryService, err error) {
+			svc.EXPECT().DeleteDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").Return(err)
 		}
 	)
 	tests := []struct {
@@ -435,6 +572,54 @@ func TestTools_ServiceErrors(t *testing.T) {
 		{
 			name: "update unexpected", tool: "repository_update", args: updateArgs, expect: expectPatch,
 			err: unexpected, assert: wantInternal,
+		},
+		{
+			name: "list distributions not found", tool: "repository_list_distributions", args: listArgs,
+			expect: expectListDistributions, err: notFound, assert: wantNotFound,
+		},
+		{
+			name: "list distributions forbidden", tool: "repository_list_distributions", args: listArgs,
+			expect: expectListDistributions, err: denied, assert: wantForbidden,
+		},
+		{
+			name: "list distributions unexpected", tool: "repository_list_distributions", args: listArgs,
+			expect: expectListDistributions, err: unexpected, assert: wantInternal,
+		},
+		{
+			name: "create distribution not found", tool: "repository_create_distribution", args: distributionArgs,
+			expect: expectCreateDistribution, err: notFound, assert: wantNotFound,
+		},
+		{
+			name: "create distribution forbidden", tool: "repository_create_distribution", args: distributionArgs,
+			expect: expectCreateDistribution, err: denied, assert: wantForbidden,
+		},
+		{
+			name: "create distribution taken", tool: "repository_create_distribution", args: distributionArgs,
+			expect: expectCreateDistribution,
+			err:    fmt.Errorf("create distribution: %w", service.ErrDistributionNameTaken),
+			assert: func(r *mcptest.Result) { r.AssertToolError(errDistributionNameTaken) },
+		},
+		{
+			name: "create distribution unexpected", tool: "repository_create_distribution", args: distributionArgs,
+			expect: expectCreateDistribution, err: unexpected, assert: wantInternal,
+		},
+		{
+			name: "delete distribution repository not found", tool: "repository_delete_distribution",
+			args: distributionArgs, expect: expectDeleteDistribution, err: notFound, assert: wantNotFound,
+		},
+		{
+			name: "delete distribution forbidden", tool: "repository_delete_distribution", args: distributionArgs,
+			expect: expectDeleteDistribution, err: denied, assert: wantForbidden,
+		},
+		{
+			name: "delete distribution not found", tool: "repository_delete_distribution", args: distributionArgs,
+			expect: expectDeleteDistribution,
+			err:    fmt.Errorf("delete distribution: %w", service.ErrDistributionNotFound),
+			assert: func(r *mcptest.Result) { r.AssertToolError(errDistributionNotFound) },
+		},
+		{
+			name: "delete distribution unexpected", tool: "repository_delete_distribution", args: distributionArgs,
+			expect: expectDeleteDistribution, err: unexpected, assert: wantInternal,
 		},
 	}
 	for _, tt := range tests {

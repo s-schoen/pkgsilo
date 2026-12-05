@@ -38,6 +38,9 @@ func (h *Handler) Routes() chi.Router {
 	r.Put("/{id}", h.replace)
 	r.Patch("/{id}", h.patch)
 	r.Delete("/{id}", h.delete)
+	r.Get("/{id}/distributions", h.listDistributions)
+	r.Post("/{id}/distributions", h.createDistribution)
+	r.Delete("/{id}/distributions/{name}", h.deleteDistribution)
 
 	return r
 }
@@ -140,6 +143,67 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.service.Delete(r.Context(), authn.Actor(r), id); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) listDistributions(w http.ResponseWriter, r *http.Request) {
+	id, ok := repositoryID(w, r)
+	if !ok {
+		return
+	}
+
+	page, ok := request.ParsePagination(w, r)
+	if !ok {
+		return
+	}
+
+	distributions, err := h.service.ListDistributions(r.Context(), authn.Actor(r), id, page.Offset, page.Limit)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	data := make([]DistributionResponse, len(distributions.Items))
+	for i, distribution := range distributions.Items {
+		data[i] = toDistributionResponse(distribution)
+	}
+
+	envelope.WriteCollection(w, envelope.NewPagedCollection(data, page.Offset, page.Limit, distributions.HasMore))
+}
+
+func (h *Handler) createDistribution(w http.ResponseWriter, r *http.Request) {
+	id, ok := repositoryID(w, r)
+	if !ok {
+		return
+	}
+
+	var body CreateDistributionRequest
+	if !request.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	distribution, err := h.service.CreateDistribution(r.Context(), authn.Actor(r), id, body.Name)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	envelope.WriteCreated(w, path.Join(r.URL.Path, distribution.Name), toDistributionResponse(distribution))
+}
+
+func (h *Handler) deleteDistribution(w http.ResponseWriter, r *http.Request) {
+	id, ok := repositoryID(w, r)
+	if !ok {
+		return
+	}
+
+	// A name that breaks the rules of a distribution name is no distribution's, which the service reports.
+	name := chi.URLParam(r, "name")
+	if err := h.service.DeleteDistribution(r.Context(), authn.Actor(r), id, name); err != nil {
 		h.writeError(w, r, err)
 		return
 	}

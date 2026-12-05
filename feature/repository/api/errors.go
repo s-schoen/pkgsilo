@@ -16,6 +16,10 @@ var (
 		"repository-not-found", "Repository not found", http.StatusNotFound)
 	repositoryNameTakenType = envelope.DefineProblemType(
 		"repository-name-taken", "Repository name taken", http.StatusConflict)
+	distributionNameTakenType = envelope.DefineProblemType(
+		"distribution-name-taken", "Distribution name taken", http.StatusConflict)
+	distributionNotFoundType = envelope.DefineProblemType(
+		"distribution-not-found", "Distribution not found", http.StatusNotFound)
 )
 
 var (
@@ -24,6 +28,12 @@ var (
 	})
 	repositoryNameTakenProblem = repositoryNameTakenType.New(envelope.Occurrence{
 		Detail: "The repository name is already taken.",
+	})
+	distributionNameTakenProblem = distributionNameTakenType.New(envelope.Occurrence{
+		Detail: "The repository already has a distribution with this name.",
+	})
+	distributionNotFoundProblem = distributionNotFoundType.New(envelope.Occurrence{
+		Detail: "The repository has no distribution with this name.",
 	})
 	forbiddenProblem = envelope.ForbiddenProblem.New(envelope.Occurrence{
 		Detail: "The policies do not allow this action on the repository.",
@@ -45,6 +55,10 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		envelope.WriteProblem(w, repositoryNotFoundProblem)
 	case errors.Is(err, service.ErrRepositoryNameTaken):
 		envelope.WriteProblem(w, repositoryNameTakenProblem)
+	case errors.Is(err, service.ErrDistributionNameTaken):
+		envelope.WriteProblem(w, distributionNameTakenProblem)
+	case errors.Is(err, service.ErrDistributionNotFound):
+		envelope.WriteProblem(w, distributionNotFoundProblem)
 	default:
 		h.logger.ErrorContext(r.Context(), "repository request failed", "error", err)
 		envelope.WriteProblem(w, envelope.InternalServerErrorProblem.New(envelope.Occurrence{}))

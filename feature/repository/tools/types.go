@@ -1,5 +1,5 @@
 // Package tools offers the repository tools of the MCP endpoint, which let an agent find, create and describe
-// the repositories that pkgsilo hosts.
+// the repositories that pkgsilo hosts, and manage their distributions.
 package tools
 
 import (
@@ -104,7 +104,7 @@ type RepositoryOutput struct {
 	UpdatedBy      envelope.Field[uuid.UUID]          `json:"updatedBy,omitzero" jsonschema:"The identity that last changed it."`
 	CreatedAt      envelope.Field[time.Time]          `json:"createdAt,omitzero" jsonschema:"When it was created."`
 	UpdatedAt      envelope.Field[time.Time]          `json:"updatedAt,omitzero" jsonschema:"When it was last changed."`
-	AllowedActions envelope.Field[[]RepositoryAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow you to do to it, such as repository:update:description to change its description with repository_update, or repository:delete. Absent only from a new repository that you may not read."`
+	AllowedActions envelope.Field[[]RepositoryAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow you to do to it, such as repository:update:description to change its description with repository_update, repository:createDistribution, or repository:delete. Absent only from a new repository that you may not read."`
 }
 
 // RepositoryAction is the name of an action that the actor may do to a repository, as RepositoryOutput lists
@@ -129,5 +129,57 @@ func toRepositoryOutput(r service.Repository) RepositoryOutput {
 		CreatedAt:      envelope.NewField(r.CreatedAt.Get()),
 		UpdatedAt:      envelope.NewField(r.UpdatedAt.Get()),
 		AllowedActions: envelope.NewActions[RepositoryAction](r.AllowedActions),
+	}
+}
+
+// ListDistributionsInput is the input of repository_list_distributions: the repository, and the page of its
+// distributions. Its Validate is mcpserver.ListInput's, since any repository ID can be looked up.
+type ListDistributionsInput struct {
+	mcpserver.ListInput
+
+	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository whose distributions to list."`
+}
+
+// DistributionInput is the input of repository_create_distribution: a repository and the name of its new
+// distribution.
+type DistributionInput struct {
+	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
+	Name         string    `json:"name"         jsonschema:"The name of the new distribution, unique within its repository and which can't be changed later, such as bookworm or stable: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."`
+}
+
+// Validate reports the invalid members of in as validation.Errors, with the rules of the service.
+func (in DistributionInput) Validate() error {
+	return validation.ValidateStruct(&in,
+		validation.Field(&in.Name, service.DistributionNameRules...),
+	)
+}
+
+// DeleteDistributionInput is the input of repository_delete_distribution: a repository and the name of one of
+// its distributions.
+type DeleteDistributionInput struct {
+	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
+	Name         string    `json:"name"         jsonschema:"The name of the distribution to delete."`
+}
+
+// Validate reports no error: any name can be looked up.
+func (DeleteDistributionInput) Validate() error {
+	return nil
+}
+
+// DistributionOutput is a distribution of a repository in the output of a tool, as DistributionResponse is in
+// the HTTP API: its name and who created it when. Reading the distributions of a repository is one action for
+// the whole list, so no member of it is hidden; they are envelope.Fields only because every member of an output
+// is.
+type DistributionOutput struct {
+	Name      envelope.Field[string]    `json:"name,omitzero"      jsonschema:"The name, unique within the repository, which can't be changed."`
+	CreatedBy envelope.Field[uuid.UUID] `json:"createdBy,omitzero" jsonschema:"The identity that created it."`
+	CreatedAt envelope.Field[time.Time] `json:"createdAt,omitzero" jsonschema:"When it was created."`
+}
+
+func toDistributionOutput(d service.Distribution) DistributionOutput {
+	return DistributionOutput{
+		Name:      envelope.Visible(d.Name),
+		CreatedBy: envelope.Visible(d.CreatedBy),
+		CreatedAt: envelope.Visible(d.CreatedAt),
 	}
 }

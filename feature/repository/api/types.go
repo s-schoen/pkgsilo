@@ -91,7 +91,7 @@ type RepositoryResponse struct {
 	UpdatedBy      envelope.Field[uuid.UUID]          `json:"updatedBy,omitzero"`
 	CreatedAt      envelope.Field[time.Time]          `json:"createdAt,omitzero"`
 	UpdatedAt      envelope.Field[time.Time]          `json:"updatedAt,omitzero"`
-	AllowedActions envelope.Field[[]RepositoryAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow the caller to do to it, such as repository:delete. Absent only from a new repository that the caller may not read."`
+	AllowedActions envelope.Field[[]RepositoryAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow the caller to do to it, such as repository:delete or repository:createDistribution. Absent only from a new repository that the caller may not read."`
 }
 
 // RepositoryAction is the name of an action that the caller may do to a repository, as RepositoryResponse
@@ -116,5 +116,34 @@ func toRepositoryResponse(r service.Repository) RepositoryResponse {
 		CreatedAt:      envelope.NewField(r.CreatedAt.Get()),
 		UpdatedAt:      envelope.NewField(r.UpdatedAt.Get()),
 		AllowedActions: envelope.NewActions[RepositoryAction](r.AllowedActions),
+	}
+}
+
+// CreateDistributionRequest is the body of a request that creates a distribution of a repository.
+type CreateDistributionRequest struct {
+	Name string `json:"name" jsonschema:"The name of the distribution, unique within its repository and fixed at creation, such as bookworm or stable: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."`
+}
+
+// Validate reports the invalid members of r as validation.Errors.
+func (r CreateDistributionRequest) Validate() error {
+	return validation.ValidateStruct(&r,
+		validation.Field(&r.Name, service.DistributionNameRules...),
+	)
+}
+
+// DistributionResponse is the representation of a distribution of a repository in responses: its name and who
+// created it when. Reading the distributions of a repository is one action for the whole list, so no member of
+// it is hidden; they are envelope.Fields only because every member of a representation is.
+type DistributionResponse struct {
+	Name      envelope.Field[string]    `json:"name,omitzero" jsonschema:"The name, unique within the repository."`
+	CreatedBy envelope.Field[uuid.UUID] `json:"createdBy,omitzero"`
+	CreatedAt envelope.Field[time.Time] `json:"createdAt,omitzero"`
+}
+
+func toDistributionResponse(d service.Distribution) DistributionResponse {
+	return DistributionResponse{
+		Name:      envelope.Visible(d.Name),
+		CreatedBy: envelope.Visible(d.CreatedBy),
+		CreatedAt: envelope.Visible(d.CreatedAt),
 	}
 }

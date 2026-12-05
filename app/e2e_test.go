@@ -194,7 +194,8 @@ func TestMCP(t *testing.T) {
 		"group_add_member", "group_create", "group_get", "group_list", "group_list_members", "group_remove_member",
 		"group_update", "identity_create", "identity_get", "identity_list", "identity_update", "identity_whoami",
 		"password_delete", "password_get", "permission_list", "policy_create", "policy_delete", "policy_get",
-		"policy_get_schema", "policy_list", "policy_update", "repository_create", "repository_get", "repository_list",
+		"policy_get_schema", "policy_list", "policy_update", "repository_create", "repository_create_distribution",
+		"repository_delete_distribution", "repository_get", "repository_list", "repository_list_distributions",
 		"repository_update",
 	}, mcp.ToolNames())
 

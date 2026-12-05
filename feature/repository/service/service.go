@@ -12,9 +12,10 @@ import (
 	"pkgsilo/feature/repository/repository"
 )
 
-// RepositoryService manages repositories. Changes are attributed to the given actor.
+// RepositoryService manages repositories and their distributions. Changes are attributed to the given actor.
 //
-// A repository that the actor may not read is reported like a missing one by every method. One that it may
+// A repository that the actor may not read is reported like a missing one by every method, its distributions'
+// included. One that it may
 // read, but not do the method's action to, is reported with authz.ErrDenied. Every repository that it returns
 // holds only the fields that the actor may read, and the ID.
 type RepositoryService interface {
@@ -43,6 +44,15 @@ type RepositoryService interface {
 	Patch(ctx context.Context, actor, id uuid.UUID, patch RepositoryPatch) (Repository, error)
 	// Delete removes the repository with the given ID, with everything in it.
 	Delete(ctx context.Context, actor, id uuid.UUID) error
+	// CreateDistribution stores a new distribution with the given name in the repository and returns it.
+	CreateDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) (Distribution, error)
+	// ListDistributions returns the page of up to limit distributions of the repository that skips the first
+	// offset, ordered by creation time. Reading the distributions of a repository covers all of them.
+	ListDistributions(
+		ctx context.Context, actor, repositoryID uuid.UUID, offset, limit int,
+	) (pagination.Page[Distribution], error)
+	// DeleteDistribution removes the distribution with the given name from the repository.
+	DeleteDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) error
 }
 
 type repositoryService struct {
@@ -232,20 +242,104 @@ func (s *repositoryService) Delete(ctx context.Context, actor, id uuid.UUID) err
 		return fmt.Errorf("delete repository: %w", err)
 	}
 
-	if _, err := s.getReadable(ctx, decider, id); err != nil {
+	if err := s.checkAction(ctx, decider, id, actions.Delete()); err != nil {
 		return fmt.Errorf("delete repository: %w", err)
-	}
-
-	can, err := decider.Can(actions.Delete(), toResource(id))
-	if err != nil {
-		return fmt.Errorf("delete repository: check delete: %w", err)
-	}
-	if !can {
-		return fmt.Errorf("delete repository: %w", authz.ErrDenied)
 	}
 
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return fmt.Errorf("delete repository: %w", translateError(err))
+	}
+
+	return nil
+}
+
+func (s *repositoryService) CreateDistribution(
+	ctx context.Context, actor, repositoryID uuid.UUID, name string,
+) (Distribution, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return Distribution{}, fmt.Errorf("create distribution: %w", err)
+	}
+
+	if err := s.checkAction(ctx, decider, repositoryID, actionCreateDistribution); err != nil {
+		return Distribution{}, fmt.Errorf("create distribution: %w", err)
+	}
+
+	rec, err := s.repo.InsertDistribution(ctx, repository.DistributionRecord{
+		RepositoryID: repositoryID,
+		Name:         name,
+		CreatedBy:    actor,
+		CreatedAt:    s.now(),
+	})
+	if err != nil {
+		return Distribution{}, fmt.Errorf("create distribution: %w", translateError(err))
+	}
+
+	return toDistribution(rec), nil
+}
+
+func (s *repositoryService) ListDistributions(
+	ctx context.Context, actor, repositoryID uuid.UUID, offset, limit int,
+) (pagination.Page[Distribution], error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return pagination.Page[Distribution]{}, fmt.Errorf("list distributions: %w", err)
+	}
+
+	if err := s.checkAction(ctx, decider, repositoryID, actionReadDistributions); err != nil {
+		return pagination.Page[Distribution]{}, fmt.Errorf("list distributions: %w", err)
+	}
+
+	// One record more than requested reveals whether further distributions follow. The distributions have no
+	// rules of their own, so the page can be cut out in the database.
+	recs, err := s.repo.ListDistributions(ctx, repositoryID, offset, limit+1)
+	if err != nil {
+		return pagination.Page[Distribution]{}, fmt.Errorf("list distributions: %w", err)
+	}
+
+	distributions := make([]Distribution, len(recs))
+	for i, rec := range recs {
+		distributions[i] = toDistribution(rec)
+	}
+
+	return pagination.FromLookahead(distributions, limit), nil
+}
+
+func (s *repositoryService) DeleteDistribution(
+	ctx context.Context, actor, repositoryID uuid.UUID, name string,
+) error {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return fmt.Errorf("delete distribution: %w", err)
+	}
+
+	if err := s.checkAction(ctx, decider, repositoryID, actionDeleteDistribution); err != nil {
+		return fmt.Errorf("delete distribution: %w", err)
+	}
+
+	if err := s.repo.DeleteDistribution(ctx, repositoryID, name); err != nil {
+		return fmt.Errorf("delete distribution: %w", translateError(err))
+	}
+
+	return nil
+}
+
+// checkAction checks that the decider allows reading the repository with the given ID and the action on it.
+// It reports a repository that it doesn't allow to read like a missing one, and a denied action with
+// authz.ErrDenied.
+func (s *repositoryService) checkAction(
+	ctx context.Context, decider authz.Decider, id uuid.UUID, action authz.Action,
+) error {
+	if _, err := s.getReadable(ctx, decider, id); err != nil {
+		return err
+	}
+
+	can, err := decider.Can(action, toResource(id))
+	if err != nil {
+		return fmt.Errorf("check action: %w", err)
+	}
+	if !can {
+		return authz.ErrDenied
 	}
 
 	return nil
@@ -320,3 +414,11 @@ func toResource(id uuid.UUID) authz.Resource {
 // toRepository builds the repository of a record, with its ID and the fields that the actor may read. Every
 // other field stays hidden.
 var toRepository = authz.NewMapper[repository.Record, Repository](actions)
+
+func toDistribution(rec repository.DistributionRecord) Distribution {
+	return Distribution{
+		Name:      rec.Name,
+		CreatedBy: rec.CreatedBy,
+		CreatedAt: rec.CreatedAt,
+	}
+}

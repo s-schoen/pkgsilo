@@ -27,22 +27,41 @@ var (
 		"repository-not-found", "Repository not found", http.StatusNotFound)
 	repositoryNameTaken = envelope.DefineProblemType(
 		"repository-name-taken", "Repository name taken", http.StatusConflict)
+	distributionNameTaken = envelope.DefineProblemType(
+		"distribution-name-taken", "Distribution name taken", http.StatusConflict)
+	distributionNotFound = envelope.DefineProblemType(
+		"distribution-not-found", "Distribution not found", http.StatusNotFound)
+	forbidden    = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
 	fieldsDenied = envelope.DefineProblemType("fields-denied", "Fields denied", http.StatusForbidden)
 	invalidBody  = envelope.DefineProblemType("invalid-body", "Invalid request body", http.StatusUnprocessableEntity)
 )
 
 // The tool errors of the repository tools, written out independently of the code, like the problem types.
-var errRepositoryNameTaken = mcpserver.DefineError("repository_name_taken",
-	"Another repository already has this name. Nothing was created. Choose another name, or find the existing "+
-		"repository with repository_list and its name.")
+var (
+	errRepositoryNameTaken = mcpserver.DefineError("repository_name_taken",
+		"Another repository already has this name. Nothing was created. Choose another name, or find the "+
+			"existing repository with repository_list and its name.")
+	errDistributionNameTaken = mcpserver.DefineError("distribution_name_taken",
+		"The repository already has a distribution with this name. Nothing was created. Choose another name, or "+
+			"use the existing distribution, which repository_list_distributions lists.")
+	errDistributionNotFound = mcpserver.DefineError("distribution_not_found",
+		"The repository has no distribution with this name. Nothing was deleted. List its distributions with "+
+			"repository_list_distributions.")
+)
 
 const repositoriesPath = "/api/v1/repositories"
 
-type repository = repositoryapi.RepositoryResponse
+type (
+	repository   = repositoryapi.RepositoryResponse
+	distribution = repositoryapi.DistributionResponse
+)
 
 // allActions are the actions that a repository's allowedActions can hold, all of which the administrators
 // group allows, written out independently of the code: clients rely on their names.
-var allActions = []repositoryapi.RepositoryAction{"repository:delete", "repository:update:description"}
+var allActions = []repositoryapi.RepositoryAction{
+	"repository:delete", "repository:update:description",
+	"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
+}
 
 // createRepository creates a repository with the given name and format and returns it with its path.
 func createRepository(api *apitest.Client, name, format string) (created repository, path string) {
@@ -50,6 +69,18 @@ func createRepository(api *apitest.Client, name, format string) (created reposit
 		DecodeResource[repository](http.StatusCreated)
 
 	return created, repositoriesPath + "/" + created.ID.String()
+}
+
+// distributionNames returns the names of the distributions of the repository at path, in the order they are
+// listed.
+func distributionNames(api *apitest.Client, path string) []string {
+	distributions := api.Get(path + "/distributions").DecodeCollection[distribution](http.StatusOK).Data
+	names := make([]string, len(distributions))
+	for i, d := range distributions {
+		names[i] = d.Name.Value
+	}
+
+	return names
 }
 
 // listRepositories returns the repositories at target, the list with its query, that the client may read.
@@ -155,8 +186,8 @@ func TestRepositories_Constraints(t *testing.T) {
 //
 //  1. Create ada with an API key, and internal: 201.
 //  2. As ada, list the repositories, and find internal by its name: an empty 200 for both.
-//  3. As ada, get, replace, patch and delete internal: the same 404 repository-not-found, to the byte, as for a
-//     repository that doesn't exist.
+//  3. As ada, get, replace, patch and delete internal, and list, create and delete its distributions: the same
+//     404 repository-not-found, to the byte, as for a repository that doesn't exist.
 //  4. As ada, create a repository: 403 fields-denied pointing to name, format and description.
 //  5. As admin, list the repositories: nothing was written.
 func TestRepositories_HiddenByDefault(t *testing.T) {
@@ -183,6 +214,15 @@ func TestRepositories_HiddenByDefault(t *testing.T) {
 			return api.Patch(path, `{"description":"Mine"}`)
 		},
 		"delete": (*apitest.Client).Delete,
+		"list distributions": func(api *apitest.Client, path string) *apitest.Response {
+			return api.Get(path + "/distributions")
+		},
+		"create distribution": func(api *apitest.Client, path string) *apitest.Response {
+			return api.Post(path+"/distributions", `{"name":"bookworm"}`)
+		},
+		"delete distribution": func(api *apitest.Client, path string) *apitest.Response {
+			return api.Delete(path + "/distributions/bookworm")
+		},
 	} {
 		hidden := send(asAda, internalPath)
 		hidden.AssertProblemType(repositoryNotFound)
@@ -237,6 +277,124 @@ func TestRepositories_NameFilterOnHiddenName(t *testing.T) {
 	}
 }
 
+// TestRepositories_Distributions takes the distributions of two repositories through every distribution
+// endpoint:
+//
+//  1. Create internal, a deb repository, and public, an rpm repository: 201.
+//  2. List the distributions of internal: none.
+//  3. Create bookworm in internal: 201 with the distribution, its Location under the distributions of
+//     internal, and its audit fields set by the server.
+//  4. Create bookworm in internal again: 409 distribution-name-taken. Create one with an invalid name: 422
+//     invalid-body.
+//  5. Create bookworm in public: 201, since a name is unique only within its repository.
+//  6. Create trixie and sid in internal, and list them in pages: bookworm and trixie with a next offset, then
+//     sid.
+//  7. Delete trixie: 204, and bookworm and sid remain. Delete it again: 404 distribution-not-found.
+//  8. List, create and delete the distributions of a repository that doesn't exist, and of one whose ID isn't
+//     a UUID: 404 repository-not-found for each.
+//  9. Delete internal, which still has distributions: 204. Its distributions answer 404 repository-not-found,
+//     and those of public remain.
+func TestRepositories_Distributions(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create the repositories.
+	internal, internalPath := createRepository(api, "internal", "deb")
+	_, publicPath := createRepository(api, "public", "rpm")
+	distributionsPath := internalPath + "/distributions"
+
+	// 2. List none.
+	assert.Empty(t, distributionNames(api, internalPath))
+
+	// 3. Create bookworm.
+	created := api.Post(distributionsPath, `{"name":"bookworm"}`)
+	bookworm := created.DecodeResource[distribution](http.StatusCreated)
+	assert.Equal(t, distributionsPath+"/bookworm", created.Header().Get("Location"))
+	assert.Equal(t, envelope.Visible("bookworm"), bookworm.Name)
+	assert.Equal(t, internal.CreatedBy, bookworm.CreatedBy, "the change is attributed to the caller")
+	assert.WithinDuration(t, time.Now(), bookworm.CreatedAt.Value, time.Minute)
+
+	// 4. Taken and invalid names.
+	api.Post(distributionsPath, `{"name":"bookworm"}`).AssertProblemType(distributionNameTaken)
+	api.Post(distributionsPath, `{"name":"Bookworm"}`).AssertProblemType(invalidBody)
+
+	// 5. The same name in public.
+	api.Post(publicPath+"/distributions", `{"name":"bookworm"}`).AssertStatus(http.StatusCreated)
+
+	// 6. Create more and list them in pages.
+	for _, name := range []string{"trixie", "sid"} {
+		api.Post(distributionsPath, `{"name":"`+name+`"}`).AssertStatus(http.StatusCreated)
+	}
+	first := api.Get(distributionsPath + "?limit=2").DecodeCollection[distribution](http.StatusOK)
+	if assert.Len(t, first.Data, 2) {
+		assert.Equal(t, bookworm, first.Data[0], "distributions are listed in the order they were created")
+		assert.Equal(t, envelope.Visible("trixie"), first.Data[1].Name)
+	}
+	assert.Equal(t, envelope.Pagination{Offset: 0, Limit: 2, NextOffset: new(2)}, first.Pagination)
+	last := api.Get(distributionsPath + "?offset=2&limit=2").DecodeCollection[distribution](http.StatusOK)
+	if assert.Len(t, last.Data, 1) {
+		assert.Equal(t, envelope.Visible("sid"), last.Data[0].Name)
+	}
+	assert.Equal(t, envelope.Pagination{Offset: 2, Limit: 2}, last.Pagination)
+
+	// 7. Delete trixie.
+	api.Delete(distributionsPath + "/trixie").AssertNoContent()
+	assert.Equal(t, []string{"bookworm", "sid"}, distributionNames(api, internalPath))
+	api.Delete(distributionsPath + "/trixie").AssertProblemType(distributionNotFound)
+
+	// 8. A missing repository.
+	for _, missingPath := range []string{repositoriesPath + "/" + uuid.NewV4().String(), repositoriesPath + "/x"} {
+		api.Get(missingPath + "/distributions").AssertProblemType(repositoryNotFound)
+		api.Post(missingPath+"/distributions", `{"name":"bookworm"}`).AssertProblemType(repositoryNotFound)
+		api.Delete(missingPath + "/distributions/bookworm").AssertProblemType(repositoryNotFound)
+	}
+
+	// 9. Delete internal.
+	api.Delete(internalPath).AssertNoContent()
+	api.Get(distributionsPath).AssertProblemType(repositoryNotFound)
+	assert.Equal(t, []string{"bookworm"}, distributionNames(api, publicPath))
+}
+
+// TestRepositories_DistributionsByPolicy checks that the distributions of a repository need actions of their
+// own, beyond reading the repository:
+//
+//  1. Create ada with an API key, and internal with the distribution bookworm: 201.
+//  2. Add a policy that lets ada read repositories: 201. As ada, get internal: no action on its distributions
+//     is allowed.
+//  3. As ada, list, create and delete the distributions of internal: 403 Forbidden for each, and nothing was
+//     written.
+//  4. Add a policy that lets ada read the distributions of repositories: 201. As ada, get internal:
+//     repository:readDistributions is allowed. List its distributions: bookworm.
+func TestRepositories_DistributionsByPolicy(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	_, internalPath := createRepository(api, "internal", "deb")
+	distributionsPath := internalPath + "/distributions"
+	api.Post(distributionsPath, `{"name":"bookworm"}`).AssertStatus(http.StatusCreated)
+	adaPrincipal := `Identity::"` + ada.ID.String() + `"`
+
+	// 2. Allow reading repositories.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"repository:read", resource);`)
+	assert.Equal(t, envelope.Visible([]repositoryapi.RepositoryAction{}),
+		asAda.Get(internalPath).DecodeResource[repository](http.StatusOK).AllowedActions)
+
+	// 3. Use the distributions.
+	asAda.Get(distributionsPath).AssertProblemType(forbidden)
+	asAda.Post(distributionsPath, `{"name":"trixie"}`).AssertProblemType(forbidden)
+	asAda.Delete(distributionsPath + "/bookworm").AssertProblemType(forbidden)
+	assert.Equal(t, []string{"bookworm"}, distributionNames(api, internalPath))
+
+	// 4. Allow reading distributions.
+	addPolicy(t, api,
+		`permit (principal == `+adaPrincipal+`, action == Action::"repository:readDistributions", resource);`)
+	assert.Equal(t, envelope.Visible([]repositoryapi.RepositoryAction{"repository:readDistributions"}),
+		asAda.Get(internalPath).DecodeResource[repository](http.StatusOK).AllowedActions)
+	assert.Equal(t, []string{"bookworm"}, distributionNames(asAda, internalPath))
+}
+
 // addPolicy creates a policy with the given source, under a name of its own, through the client.
 func addPolicy(t *testing.T, api *apitest.Client, source string) {
 	t.Helper()
@@ -269,6 +427,12 @@ type repositoryPage struct {
 	NextOffset *int         `json:"nextOffset"`
 }
 
+// distributionPage is the output of repository_list_distributions.
+type distributionPage struct {
+	Items      []distribution `json:"items"`
+	NextOffset *int           `json:"nextOffset"`
+}
+
 // TestRepositories_MCP creates and describes repositories through the repository tools, as admin:
 //
 //  1. Create internal, a deb repository, and public, an rpm repository without a description, with
@@ -278,6 +442,12 @@ type repositoryPage struct {
 //  4. Change the description of public with repository_update, over several lines: public with the
 //     description exactly as sent, as the API returns it.
 //  5. Get public with repository_get: the updated repository.
+//  6. Create bookworm in public with repository_create_distribution: bookworm, as the API lists it. Create it
+//     again: distribution_name_taken.
+//  7. List the distributions of public with repository_list_distributions and a limit of 1: bookworm, without
+//     a nextOffset.
+//  8. Delete bookworm with repository_delete_distribution: an empty output, and public has no distributions.
+//     Delete it again: distribution_not_found.
 func TestRepositories_MCP(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -313,4 +483,23 @@ func TestRepositories_MCP(t *testing.T) {
 
 	// 5. Get.
 	assert.Equal(t, updated, mcp.Call("repository_get", `{"id":"`+public.ID.String()+`"}`).Decode[repository]())
+
+	// 6. Create a distribution.
+	distributionArgs := `{"repositoryId":"` + public.ID.String() + `","name":"bookworm"}`
+	bookworm := mcp.Call("repository_create_distribution", distributionArgs).Decode[distribution]()
+	assert.Equal(t, envelope.Visible("bookworm"), bookworm.Name)
+	assert.Equal(t, []distribution{bookworm},
+		api.Get(publicPath + "/distributions").DecodeCollection[distribution](http.StatusOK).Data)
+	mcp.Call("repository_create_distribution", distributionArgs).AssertToolError(errDistributionNameTaken)
+
+	// 7. List the distributions.
+	listed := mcp.Call("repository_list_distributions", `{"repositoryId":"`+public.ID.String()+`","limit":1}`).
+		Decode[distributionPage]()
+	assert.Equal(t, []distribution{bookworm}, listed.Items)
+	assert.Nil(t, listed.NextOffset)
+
+	// 8. Delete the distribution.
+	mcp.Call("repository_delete_distribution", distributionArgs).AssertOutput(`{}`)
+	assert.Empty(t, distributionNames(api, publicPath))
+	mcp.Call("repository_delete_distribution", distributionArgs).AssertToolError(errDistributionNotFound)
 }

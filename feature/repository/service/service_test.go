@@ -55,6 +55,20 @@ var (
 	// storedResource is stored as a resource of decisions.
 	storedResource = authz.Resource{Type: "Repository", ID: stored.ID}
 
+	// storedDistribution is a distribution record of stored as the repository returns it.
+	storedDistribution = repository.DistributionRecord{
+		RepositoryID: stored.ID,
+		Name:         "bookworm",
+		CreatedBy:    uuid.MustParse("4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a"),
+		CreatedAt:    now.Add(-time.Second),
+	}
+	// distribution is storedDistribution, translated to the domain model.
+	distribution = Distribution{
+		Name:      "bookworm",
+		CreatedBy: storedDistribution.CreatedBy,
+		CreatedAt: storedDistribution.CreatedAt,
+	}
+
 	createName        = authz.NewAction("repository:create:name", "repository:create")
 	createFormat      = authz.NewAction("repository:create:format", "repository:create")
 	createDescription = authz.NewAction("repository:create:description", "repository:create")
@@ -739,20 +753,95 @@ func TestRepositoryService_Delete(t *testing.T) {
 	assert.NoError(t, svc.Delete(t.Context(), actor, stored.ID))
 }
 
-// TestRepositoryService_DeleteDenied checks that deleting a readable repository that the actor may not delete
-// is denied, without anything being deleted.
-func TestRepositoryService_DeleteDenied(t *testing.T) {
+// TestRepositoryService_Get_DistributionActions checks that allowedActions holds the actions on the
+// distributions of the repository that the actor may do, read ones too.
+func TestRepositoryService_Get_DistributionActions(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
-	// The mocks fail the test on any other decision or on a write.
 	svc, repo := newTestServiceWith(t, authorizer)
 	expectReadable(repo, decider)
-	decider.EXPECT().Can(actions.Delete(), storedResource).Return(false, nil)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource)
+	servicetest.ExpectAllowedActions(decider, actions, storedResource,
+		"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution")
 
-	err := svc.Delete(t.Context(), actor, stored.ID)
+	got, err := svc.Get(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
 
-	require.ErrorIs(t, err, authz.ErrDenied)
-	assert.NotErrorIs(t, err, ErrRepositoryNotFound)
+	assert.Equal(t, authz.AllowedActions{
+		"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
+	}, got.AllowedActions)
+}
+
+func TestRepositoryService_CreateDistribution(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectAllowed(repo, decider, actionCreateDistribution)
+	repo.EXPECT().InsertDistribution(mock.Anything, repository.DistributionRecord{
+		RepositoryID: stored.ID,
+		Name:         "bookworm",
+		CreatedBy:    actor,
+		CreatedAt:    now,
+	}).Return(storedDistribution, nil)
+
+	got, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
+	require.NoError(t, err)
+
+	// The distribution as stored is returned, not the one sent to the repository.
+	assert.Equal(t, distribution, got)
+}
+
+func TestRepositoryService_ListDistributions(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	// The distributions aren't checked one by one: reading the distributions covers them all.
+	expectAllowed(repo, decider, actionReadDistributions)
+	// The repository is asked for one more record than the page holds.
+	repo.EXPECT().ListDistributions(mock.Anything, stored.ID, 10, 3).
+		Return([]repository.DistributionRecord{storedDistribution, storedDistribution}, nil)
+
+	got, err := svc.ListDistributions(t.Context(), actor, stored.ID, 10, 2)
+	require.NoError(t, err)
+
+	assert.Equal(t, pagination.Page[Distribution]{Items: []Distribution{distribution, distribution}}, got)
+}
+
+func TestRepositoryService_ListDistributions_HasMore(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+	repo.EXPECT().ListDistributions(mock.Anything, stored.ID, 10, 3).
+		Return([]repository.DistributionRecord{storedDistribution, storedDistribution, storedDistribution}, nil)
+
+	got, err := svc.ListDistributions(t.Context(), actor, stored.ID, 10, 2)
+	require.NoError(t, err)
+
+	assert.Equal(t,
+		pagination.Page[Distribution]{Items: []Distribution{distribution, distribution}, HasMore: true}, got)
+}
+
+func TestRepositoryService_ListDistributions_Empty(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+	repo.EXPECT().ListDistributions(mock.Anything, stored.ID, 0, 6).Return(nil, nil)
+
+	got, err := svc.ListDistributions(t.Context(), actor, stored.ID, 0, 5)
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Items)
+	assert.False(t, got.HasMore)
+}
+
+func TestRepositoryService_DeleteDistribution(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectAllowed(repo, decider, actionDeleteDistribution)
+	repo.EXPECT().DeleteDistribution(mock.Anything, stored.ID, "bookworm").Return(nil)
+
+	assert.NoError(t, svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm"))
 }
 
 // calls returns a call of each method on stored that checks reading it first, by name.
@@ -775,6 +864,17 @@ func calls(t *testing.T) map[string]func(*repositoryService) error {
 		"delete": func(svc *repositoryService) error {
 			return svc.Delete(t.Context(), actor, stored.ID)
 		},
+		"create distribution": func(svc *repositoryService) error {
+			_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
+			return err
+		},
+		"list distributions": func(svc *repositoryService) error {
+			_, err := svc.ListDistributions(t.Context(), actor, stored.ID, 0, 5)
+			return err
+		},
+		"delete distribution": func(svc *repositoryService) error {
+			return svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm")
+		},
 	}
 }
 
@@ -796,6 +896,37 @@ func TestRepositoryService_Hidden(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrRepositoryNotFound)
 			assert.NotErrorIs(t, err, authz.ErrDenied)
+		})
+	}
+}
+
+// TestRepositoryService_ActionDenied checks that an action on a readable repository that the actor may not do
+// is denied, without anything else being checked or written.
+func TestRepositoryService_ActionDenied(t *testing.T) {
+	t.Parallel()
+	actions := map[string]authz.Action{
+		"delete":              actions.Delete(),
+		"create distribution": actionCreateDistribution,
+		"list distributions":  actionReadDistributions,
+		"delete distribution": actionDeleteDistribution,
+	}
+	for name, call := range calls(t) {
+		action, ok := actions[name]
+		if !ok {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on any other decision or on a write.
+			svc, repo := newTestServiceWith(t, authorizer)
+			expectReadable(repo, decider)
+			decider.EXPECT().Can(action, storedResource).Return(false, nil)
+
+			err := call(svc)
+
+			require.ErrorIs(t, err, authz.ErrDenied)
+			assert.NotErrorIs(t, err, ErrRepositoryNotFound)
 		})
 	}
 }
@@ -865,6 +996,51 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		return svc.Delete(ctx, actor, stored.ID)
 	}
 
+	createDistributionGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.CreateDistribution(ctx, actor, stored.ID, "bookworm")
+		return err
+	}
+	createDistribution := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().InsertDistribution(mock.Anything, mock.Anything).
+			Return(repository.DistributionRecord{}, repoErr)
+		_, err := svc.CreateDistribution(ctx, actor, stored.ID, "bookworm")
+		return err
+	}
+	listDistributionsGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.ListDistributions(ctx, actor, stored.ID, 0, 5)
+		return err
+	}
+	listDistributions := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().ListDistributions(mock.Anything, stored.ID, 0, 6).Return(nil, repoErr)
+		_, err := svc.ListDistributions(ctx, actor, stored.ID, 0, 5)
+		return err
+	}
+	deleteDistributionGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		return svc.DeleteDistribution(ctx, actor, stored.ID, "bookworm")
+	}
+	deleteDistribution := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().DeleteDistribution(mock.Anything, stored.ID, "bookworm").Return(repoErr)
+		return svc.DeleteDistribution(ctx, actor, stored.ID, "bookworm")
+	}
+
 	tests := []struct {
 		name    string
 		call    call
@@ -902,6 +1078,37 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		{name: "delete get unexpected", call: delGet, repoErr: errDB, wantErr: errDB},
 		{name: "delete not found", call: del, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
 		{name: "delete unexpected", call: del, repoErr: errDB, wantErr: errDB},
+		{
+			name: "create distribution get not found", call: createDistributionGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "create distribution get unexpected", call: createDistributionGet, repoErr: errDB, wantErr: errDB},
+		{
+			name: "create distribution name taken", call: createDistribution,
+			repoErr: repository.ErrDuplicateDistributionName, wantErr: ErrDistributionNameTaken,
+		},
+		// The repository was deleted after it was read.
+		{
+			name: "create distribution repository not found", call: createDistribution,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "create distribution unexpected", call: createDistribution, repoErr: errDB, wantErr: errDB},
+		{
+			name: "list distributions get not found", call: listDistributionsGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "list distributions get unexpected", call: listDistributionsGet, repoErr: errDB, wantErr: errDB},
+		{name: "list distributions unexpected", call: listDistributions, repoErr: errDB, wantErr: errDB},
+		{
+			name: "delete distribution get not found", call: deleteDistributionGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "delete distribution get unexpected", call: deleteDistributionGet, repoErr: errDB, wantErr: errDB},
+		{
+			name: "delete distribution not found", call: deleteDistribution,
+			repoErr: repository.ErrDistributionNotFound, wantErr: ErrDistributionNotFound,
+		},
+		{name: "delete distribution unexpected", call: deleteDistribution, repoErr: errDB, wantErr: errDB},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

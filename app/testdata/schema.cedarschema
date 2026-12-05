@@ -75,6 +75,9 @@ action "policy:update:name" in ["policy:update"] appliesTo { principal: Identity
 action "policy:update:source" in ["policy:update"] appliesTo { principal: Identity, resource: Policy, context: {} };
 action "repository:read" in ["read"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:delete" appliesTo { principal: Identity, resource: Repository, context: {} };
+action "repository:readDistributions" in ["read"] appliesTo { principal: Identity, resource: Repository, context: {} };
+action "repository:createDistribution" appliesTo { principal: Identity, resource: Repository, context: {} };
+action "repository:deleteDistribution" appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:read:name" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:read:format" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:read:description" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };

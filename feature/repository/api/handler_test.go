@@ -56,7 +56,24 @@ var (
 	internalBody = `{"name":"internal","format":"deb","description":"Team packages\n\n* nightly"}`
 )
 
-const internalPath = "/repositories/0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4"
+var (
+	bookworm = service.Distribution{
+		Name:      "bookworm",
+		CreatedBy: uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+		CreatedAt: time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC),
+	}
+	bookwormJSON = `{
+		"name": "bookworm",
+		"createdBy": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+		"createdAt": "2026-12-03T12:00:00Z"
+	}`
+)
+
+const (
+	internalPath      = "/repositories/0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4"
+	distributionsPath = internalPath + "/distributions"
+	bookwormPath      = distributionsPath + "/bookworm"
+)
 
 // newTestClient returns a client for a handler that is backed by a mock service and mounted on the
 // application router, which checks every response against Docs.
@@ -347,13 +364,98 @@ func TestHandler_Delete(t *testing.T) {
 	api.Delete(internalPath).AssertNoContent()
 }
 
+func TestHandler_ListDistributions(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().ListDistributions(mock.Anything, apitest.Actor, internal.ID, 0, 50).
+		Return(pagination.Page[service.Distribution]{Items: []service.Distribution{bookworm}}, nil)
+
+	api.Get(distributionsPath).AssertCollection(`[`+bookwormJSON+`]`, envelope.Pagination{Offset: 0, Limit: 50})
+}
+
+func TestHandler_ListDistributions_NextPage(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	page := pagination.Page[service.Distribution]{Items: []service.Distribution{bookworm}, HasMore: true}
+	svc.EXPECT().ListDistributions(mock.Anything, apitest.Actor, internal.ID, 2, 1).Return(page, nil)
+
+	api.Get(distributionsPath+"?offset=2&limit=1").
+		AssertCollection(`[`+bookwormJSON+`]`, envelope.Pagination{Offset: 2, Limit: 1, NextOffset: new(3)})
+}
+
+func TestHandler_ListDistributions_Empty(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().ListDistributions(mock.Anything, apitest.Actor, internal.ID, 0, 50).
+		Return(pagination.Page[service.Distribution]{}, nil)
+
+	api.Get(distributionsPath).AssertCollection(`[]`, envelope.Pagination{Offset: 0, Limit: 50})
+}
+
+func TestHandler_CreateDistribution(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").Return(bookworm, nil)
+
+	api.Post(distributionsPath, `{"name":"bookworm"}`).AssertCreated(bookwormPath, bookwormJSON)
+}
+
+func TestHandler_CreateDistribution_InvalidBody(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		body   string
+		detail string
+	}{
+		{body: `{}`, detail: "cannot be blank"},
+		{
+			body:   `{"name":"Bookworm"}`,
+			detail: "must consist of lowercase letters and digits, optionally separated by single '.', '_' or '-'",
+		},
+		{body: `{"name":"` + strings.Repeat("a", 65) + `"}`, detail: "the length must be between 1 and 64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.body, func(t *testing.T) {
+			t.Parallel()
+			// The mock fails the test if the service is called.
+			api, _ := newTestClient(t, loggertest.Discard())
+
+			api.Post(distributionsPath, tt.body).
+				AssertInvalidBody(envelope.ValidationError{Pointer: "#/name", Detail: tt.detail})
+		})
+	}
+}
+
+func TestHandler_DeleteDistribution(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().DeleteDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").Return(nil)
+
+	api.Delete(bookwormPath).AssertNoContent()
+}
+
+// TestHandler_DeleteDistribution_InvalidName checks that a name that no distribution can have reaches the
+// service as sent, which then answers it like an unknown one.
+func TestHandler_DeleteDistribution_InvalidName(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().DeleteDistribution(mock.Anything, apitest.Actor, internal.ID, "Not a name").
+		Return(fmt.Errorf("delete distribution: %w", service.ErrDistributionNotFound))
+
+	api.Delete(distributionsPath + "/Not%20a%20name").AssertProblem(distributionNotFoundProblem)
+}
+
 func TestHandler_InvalidPagination(t *testing.T) {
 	t.Parallel()
-	// The mock fails the test if the service is called.
-	api, _ := newTestClient(t, loggertest.Discard())
+	for _, target := range []string{"/repositories", distributionsPath} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+			// The mock fails the test if the service is called.
+			api, _ := newTestClient(t, loggertest.Discard())
 
-	api.Get("/repositories?limit=0").
-		AssertInvalidQuery(envelope.ValidationError{Parameter: "limit", Detail: "must be no less than 1"})
+			api.Get(target + "?limit=0").
+				AssertInvalidQuery(envelope.ValidationError{Parameter: "limit", Detail: "must be no less than 1"})
+		})
+	}
 }
 
 // TestHandler_SettableMembersHaveActions checks that every member that a request body sets has an action
@@ -389,13 +491,22 @@ func TestHandler_SettableMembersHaveActions(t *testing.T) {
 func TestHandler_InvalidID(t *testing.T) {
 	t.Parallel()
 	const badRepository = "/repositories/not-a-uuid"
-	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-		t.Run(method, func(t *testing.T) {
+	tests := []struct{ method, target, body string }{
+		{method: http.MethodGet, target: badRepository},
+		{method: http.MethodPut, target: badRepository, body: `{}`},
+		{method: http.MethodPatch, target: badRepository, body: `{}`},
+		{method: http.MethodDelete, target: badRepository},
+		{method: http.MethodGet, target: badRepository + "/distributions"},
+		{method: http.MethodPost, target: badRepository + "/distributions", body: `{"name":"bookworm"}`},
+		{method: http.MethodDelete, target: badRepository + "/distributions/bookworm"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
 			t.Parallel()
 			// The mock fails the test if the service is called.
 			api, _ := newTestClient(t, loggertest.Discard())
 
-			api.Send(method, badRepository, `{}`).AssertProblem(repositoryNotFoundProblem)
+			api.Send(tt.method, tt.target, tt.body).AssertProblem(repositoryNotFoundProblem)
 		})
 	}
 }
@@ -446,6 +557,26 @@ func TestHandler_ServiceErrors(t *testing.T) {
 				svc.EXPECT().Delete(mock.Anything, mock.Anything, mock.Anything).Return(err)
 			},
 		}
+		listDistributions = endpoint{
+			method: http.MethodGet, target: distributionsPath,
+			expect: func(svc *mocks.MockRepositoryService, err error) {
+				svc.EXPECT().ListDistributions(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(pagination.Page[service.Distribution]{}, err)
+			},
+		}
+		createDistribution = endpoint{
+			method: http.MethodPost, target: distributionsPath, body: `{"name":"bookworm"}`,
+			expect: func(svc *mocks.MockRepositoryService, err error) {
+				svc.EXPECT().CreateDistribution(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(service.Distribution{}, err)
+			},
+		}
+		deleteDistribution = endpoint{
+			method: http.MethodDelete, target: bookwormPath,
+			expect: func(svc *mocks.MockRepositoryService, err error) {
+				svc.EXPECT().DeleteDistribution(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(err)
+			},
+		}
 	)
 
 	internalError := envelope.InternalServerErrorProblem.New(envelope.Occurrence{})
@@ -455,6 +586,8 @@ func TestHandler_ServiceErrors(t *testing.T) {
 	createDeniedErr := fmt.Errorf("create repository: %w", &authz.FieldsDeniedError{Fields: []string{"format"}})
 	updateDeniedErr := fmt.Errorf("patch repository: %w", &authz.FieldsDeniedError{Fields: []string{"description"}})
 	deniedErr := fmt.Errorf("delete repository: %w", authz.ErrDenied)
+	distributionNameTakenErr := fmt.Errorf("create distribution: %w", service.ErrDistributionNameTaken)
+	distributionNotFoundErr := fmt.Errorf("delete distribution: %w", service.ErrDistributionNotFound)
 	unexpectedErr := errors.New("connection refused")
 
 	tests := []struct {
@@ -484,6 +617,38 @@ func TestHandler_ServiceErrors(t *testing.T) {
 		{name: "delete not found", endpoint: del, err: notFoundErr, want: repositoryNotFoundProblem},
 		{name: "delete denied", endpoint: del, err: deniedErr, want: forbiddenProblem},
 		{name: "delete unexpected", endpoint: del, err: unexpectedErr, want: internalError},
+		{
+			name: "list distributions not found", endpoint: listDistributions,
+			err: notFoundErr, want: repositoryNotFoundProblem,
+		},
+		{name: "list distributions denied", endpoint: listDistributions, err: deniedErr, want: forbiddenProblem},
+		{name: "list distributions unexpected", endpoint: listDistributions, err: unexpectedErr, want: internalError},
+		{
+			name: "create distribution not found", endpoint: createDistribution,
+			err: notFoundErr, want: repositoryNotFoundProblem,
+		},
+		{name: "create distribution denied", endpoint: createDistribution, err: deniedErr, want: forbiddenProblem},
+		{
+			name: "create distribution name taken", endpoint: createDistribution,
+			err: distributionNameTakenErr, want: distributionNameTakenProblem,
+		},
+		{
+			name: "create distribution unexpected", endpoint: createDistribution,
+			err: unexpectedErr, want: internalError,
+		},
+		{
+			name: "delete distribution repository not found", endpoint: deleteDistribution,
+			err: notFoundErr, want: repositoryNotFoundProblem,
+		},
+		{name: "delete distribution denied", endpoint: deleteDistribution, err: deniedErr, want: forbiddenProblem},
+		{
+			name: "delete distribution not found", endpoint: deleteDistribution,
+			err: distributionNotFoundErr, want: distributionNotFoundProblem,
+		},
+		{
+			name: "delete distribution unexpected", endpoint: deleteDistribution,
+			err: unexpectedErr, want: internalError,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
