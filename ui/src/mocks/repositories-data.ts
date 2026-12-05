@@ -1,0 +1,98 @@
+import { adminId, idOf } from "@/mocks/identities-data.ts";
+
+import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
+
+// The repositories that the mock API starts with, on every page load: deb and rpm repositories by
+// the admin or by people among the fixed identities, some described over several lines, one
+// without a description, and some edited since. They're in the order the API lists them: by
+// creation, then by id.
+export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
+  {
+    id: "00000000-0000-4000-8000-000000000401",
+    name: "internal",
+    format: "deb",
+    description: "Packages that the team builds for its own servers.\n\nPublished by CI from main.",
+    createdBy: adminId,
+    updatedBy: adminId,
+    createdAt: "2026-01-06T10:00:00Z",
+    updatedAt: "2026-01-06T10:00:00Z",
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000402",
+    name: "internal-el9",
+    format: "rpm",
+    description: "The internal packages, rebuilt for Enterprise Linux 9.",
+    createdBy: adminId,
+    updatedBy: idOf("grace.hopper"),
+    createdAt: "2026-01-06T10:05:00Z",
+    updatedAt: "2026-02-11T14:20:00Z",
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000403",
+    name: "public",
+    format: "deb",
+    description: `Released packages for customers.
+
+* stable: what we support
+* testing: release candidates`,
+    createdBy: idOf("grace.hopper"),
+    updatedBy: idOf("grace.hopper"),
+    createdAt: "2026-03-02T09:30:00Z",
+    updatedAt: "2026-03-02T09:30:00Z",
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000404",
+    name: "third-party",
+    format: "rpm",
+    description: "",
+    createdBy: idOf("barbara.liskov"),
+    updatedBy: idOf("barbara.liskov"),
+    createdAt: "2026-09-14T08:15:00Z",
+    updatedAt: "2026-09-14T08:15:00Z",
+  },
+];
+
+// A distribution of a repository, as the mock API stores it: the API's DistributionResponse with
+// the repository it belongs to.
+export type DistributionRecord = {
+  repositoryId: string;
+  name: string;
+  createdBy: string;
+  createdAt: string;
+};
+
+// The distributions that the mock API starts with, on every page load: APT suites in the deb
+// repositories, release directories in the rpm one, and none in third-party. They're in the order
+// the API lists them per repository: by creation, then by name.
+export const fixedDistributions: ReadonlyArray<DistributionRecord> = [
+  {
+    repositoryId: fixedRepositories[0].id,
+    name: "bookworm",
+    createdBy: adminId,
+    createdAt: "2026-01-06T10:01:00Z",
+  },
+  {
+    repositoryId: fixedRepositories[0].id,
+    name: "trixie",
+    createdBy: adminId,
+    createdAt: "2026-06-10T08:00:00Z",
+  },
+  {
+    repositoryId: fixedRepositories[1].id,
+    name: "el9",
+    createdBy: adminId,
+    createdAt: "2026-01-06T10:06:00Z",
+  },
+  {
+    repositoryId: fixedRepositories[2].id,
+    name: "stable",
+    createdBy: idOf("grace.hopper"),
+    createdAt: "2026-03-02T09:31:00Z",
+  },
+  {
+    repositoryId: fixedRepositories[2].id,
+    name: "testing",
+    createdBy: idOf("grace.hopper"),
+    createdAt: "2026-03-02T09:31:00Z",
+  },
+];

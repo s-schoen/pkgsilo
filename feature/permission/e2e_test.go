@@ -56,6 +56,13 @@ var (
 		"policy:read:name", "policy:read:source", "policy:read:createdBy", "policy:read:updatedBy",
 		"policy:read:createdAt", "policy:read:updatedAt",
 		"policy:create:name", "policy:create:source", "policy:update:name", "policy:update:source",
+		"repository:read", "repository:delete", "repository:readDistributions", "repository:createDistribution",
+		"repository:deleteDistribution",
+		"repository:read:name", "repository:read:format", "repository:read:description",
+		"repository:read:createdBy", "repository:read:updatedBy", "repository:read:createdAt",
+		"repository:read:updatedAt",
+		"repository:create:name", "repository:create:format", "repository:create:description",
+		"repository:update:description",
 	}
 	// ownedActions are the actions for an owner that the administrators group allows: creating its API keys
 	// and every action on its password.

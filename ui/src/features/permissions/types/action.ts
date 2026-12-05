@@ -2,14 +2,16 @@ import type { CreateGroupRequest } from "@/api/gen/client/model/createGroupReque
 import type { CreateIdentityRequest } from "@/api/gen/client/model/createIdentityRequest.ts";
 import type { CreateKeyRequest } from "@/api/gen/client/model/createKeyRequest.ts";
 import type { CreatePolicyRequest } from "@/api/gen/client/model/createPolicyRequest.ts";
+import type { CreateRepositoryRequest } from "@/api/gen/client/model/createRepositoryRequest.ts";
 import type { GroupResponseAllowedActionsItem } from "@/api/gen/client/model/groupResponseAllowedActionsItem.ts";
 import type { IdentityResponseAllowedActionsItem } from "@/api/gen/client/model/identityResponseAllowedActionsItem.ts";
 import type { KeyResponseAllowedActionsItem } from "@/api/gen/client/model/keyResponseAllowedActionsItem.ts";
 import type { PasswordResponseAllowedActionsItem } from "@/api/gen/client/model/passwordResponseAllowedActionsItem.ts";
 import type { PolicyResponseAllowedActionsItem } from "@/api/gen/client/model/policyResponseAllowedActionsItem.ts";
+import type { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
 
 // The resource types of the API's policies (app/testdata/schema.cedarschema).
-type ResourceType = "identity" | "group" | "apikey" | "password" | "policy";
+type ResourceType = "identity" | "group" | "apikey" | "password" | "policy" | "repository";
 
 // The create action of each field of a create request, such as identity:create:username: the API
 // checks one per field that the request sets.
@@ -25,8 +27,10 @@ export type Action =
   | KeyResponseAllowedActionsItem
   | PasswordResponseAllowedActionsItem
   | PolicyResponseAllowedActionsItem
+  | RepositoryResponseAllowedActionsItem
   | `${ResourceType}:read`
   | CreateActions<"identity", CreateIdentityRequest>
   | CreateActions<"group", CreateGroupRequest>
   | CreateActions<"apikey", CreateKeyRequest>
-  | CreateActions<"policy", CreatePolicyRequest>;
+  | CreateActions<"policy", CreatePolicyRequest>
+  | CreateActions<"repository", CreateRepositoryRequest>;

@@ -1,0 +1,209 @@
+// Package repository persists the repositories that pkgsilo hosts and their distributions.
+package repository
+
+import (
+	"context"
+	"fmt"
+	"uuid"
+
+	"pkgsilo/core/database"
+)
+
+// Repository stores repository records and the distribution records of each repository.
+type Repository interface {
+	// Insert stores a new record and returns it as stored.
+	Insert(ctx context.Context, rec Record) (Record, error)
+	// Get returns the record with the given ID.
+	Get(ctx context.Context, id uuid.UUID) (Record, error)
+	// ListAll returns all records, ordered by creation time.
+	ListAll(ctx context.Context) ([]Record, error)
+	// Update overwrites the description, UpdatedBy and UpdatedAt of the record with update.ID and returns it
+	// as stored.
+	Update(ctx context.Context, update Update) (Record, error)
+	// Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and
+	// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept.
+	Patch(ctx context.Context, patch Patch) (Record, error)
+	// Delete removes the record with the given ID and its distribution records.
+	Delete(ctx context.Context, id uuid.UUID) error
+	// InsertDistribution stores a new distribution record and returns it as stored.
+	InsertDistribution(ctx context.Context, rec DistributionRecord) (DistributionRecord, error)
+	// ListDistributions returns up to limit distribution records of the repository, skipping the first
+	// offset, ordered by creation time.
+	ListDistributions(ctx context.Context, repositoryID uuid.UUID, offset, limit int) ([]DistributionRecord, error)
+	// DeleteDistribution removes the distribution record with the name from the repository.
+	DeleteDistribution(ctx context.Context, repositoryID uuid.UUID, name string) error
+}
+
+const (
+	repositoryColumns   = "id, name, format, description, created_by, updated_by, created_at, updated_at"
+	distributionColumns = "repository_id, name, created_by, created_at"
+)
+
+// PostgresRepository stores repository records in the repositories table of PostgreSQL and their distribution
+// records in the distributions table.
+type PostgresRepository struct {
+	db database.Querier
+}
+
+var _ Repository = (*PostgresRepository)(nil)
+
+// NewPostgresRepository returns a PostgresRepository that stores records in db.
+func NewPostgresRepository(db database.Querier) *PostgresRepository {
+	return &PostgresRepository{db: db}
+}
+
+// Insert stores a new record and returns it as stored.
+func (r *PostgresRepository) Insert(ctx context.Context, rec Record) (Record, error) {
+	var stored Record
+	err := r.db.GetContext(ctx, &stored, `
+		INSERT INTO repositories (`+repositoryColumns+`)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING `+repositoryColumns,
+		rec.ID, rec.Name, rec.Format, rec.Description, rec.CreatedBy, rec.UpdatedBy, rec.CreatedAt, rec.UpdatedAt,
+	)
+	if err != nil {
+		return Record{}, fmt.Errorf("insert repository: %w", translateError(err))
+	}
+
+	return stored, nil
+}
+
+// Get returns the record with the given ID.
+func (r *PostgresRepository) Get(ctx context.Context, id uuid.UUID) (Record, error) {
+	var rec Record
+	err := r.db.GetContext(ctx, &rec, `SELECT `+repositoryColumns+` FROM repositories WHERE id = $1`, id)
+	if err != nil {
+		return Record{}, fmt.Errorf("get repository: %w", translateError(err))
+	}
+
+	return rec, nil
+}
+
+// ListAll returns all records, ordered by creation time.
+func (r *PostgresRepository) ListAll(ctx context.Context) ([]Record, error) {
+	var recs []Record
+	err := r.db.SelectContext(ctx, &recs, `
+		SELECT `+repositoryColumns+` FROM repositories
+		ORDER BY created_at, id`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list all repositories: %w", err)
+	}
+
+	return recs, nil
+}
+
+// Update overwrites the description, UpdatedBy and UpdatedAt of the record with update.ID and returns it
+// as stored.
+func (r *PostgresRepository) Update(
+	ctx context.Context, update Update,
+) (Record, error) {
+	var stored Record
+	err := r.db.GetContext(ctx, &stored, `
+		UPDATE repositories
+		SET description = $2, updated_by = $3, updated_at = $4
+		WHERE id = $1
+		RETURNING `+repositoryColumns,
+		update.ID, update.Description, update.UpdatedBy, update.UpdatedAt,
+	)
+	if err != nil {
+		return Record{}, fmt.Errorf("update repository: %w", translateError(err))
+	}
+
+	return stored, nil
+}
+
+// Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and
+// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept.
+func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, error) {
+	var stored Record
+	// COALESCE keeps a column whose field is nil, which only works while the columns are NOT NULL: a
+	// nullable one needs to tell "unchanged" from "set to NULL" with a parameter of its own.
+	err := r.db.GetContext(ctx, &stored, `
+		UPDATE repositories
+		SET description = COALESCE($2::text, description), updated_by = $3, updated_at = $4
+		WHERE id = $1
+		RETURNING `+repositoryColumns,
+		patch.ID, patch.Description, patch.UpdatedBy, patch.UpdatedAt,
+	)
+	if err != nil {
+		return Record{}, fmt.Errorf("patch repository: %w", translateError(err))
+	}
+
+	return stored, nil
+}
+
+// Delete removes the record with the given ID and, by the foreign key's cascade, its distribution records.
+func (r *PostgresRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM repositories WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete repository: %w", err)
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete repository: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("delete repository: %w", ErrNotFound)
+	}
+
+	return nil
+}
+
+// InsertDistribution stores a new distribution record and returns it as stored.
+func (r *PostgresRepository) InsertDistribution(
+	ctx context.Context, rec DistributionRecord,
+) (DistributionRecord, error) {
+	var stored DistributionRecord
+	err := r.db.GetContext(ctx, &stored, `
+		INSERT INTO distributions (`+distributionColumns+`)
+		VALUES ($1, $2, $3, $4)
+		RETURNING `+distributionColumns,
+		rec.RepositoryID, rec.Name, rec.CreatedBy, rec.CreatedAt,
+	)
+	if err != nil {
+		return DistributionRecord{}, fmt.Errorf("insert distribution: %w", translateError(err))
+	}
+
+	return stored, nil
+}
+
+// ListDistributions returns up to limit distribution records of the repository, skipping the first offset,
+// ordered by creation time.
+func (r *PostgresRepository) ListDistributions(
+	ctx context.Context, repositoryID uuid.UUID, offset, limit int,
+) ([]DistributionRecord, error) {
+	var recs []DistributionRecord
+	err := r.db.SelectContext(ctx, &recs, `
+		SELECT `+distributionColumns+` FROM distributions
+		WHERE repository_id = $1
+		ORDER BY created_at, name
+		LIMIT $2 OFFSET $3`,
+		repositoryID, limit, offset,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list distributions: %w", err)
+	}
+
+	return recs, nil
+}
+
+// DeleteDistribution removes the distribution record with the name from the repository.
+func (r *PostgresRepository) DeleteDistribution(ctx context.Context, repositoryID uuid.UUID, name string) error {
+	res, err := r.db.ExecContext(ctx,
+		`DELETE FROM distributions WHERE repository_id = $1 AND name = $2`, repositoryID, name)
+	if err != nil {
+		return fmt.Errorf("delete distribution: %w", err)
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete distribution: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("delete distribution: %w", ErrDistributionNotFound)
+	}
+
+	return nil
+}

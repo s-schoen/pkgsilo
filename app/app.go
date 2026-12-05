@@ -45,6 +45,10 @@ import (
 	policyrepo "pkgsilo/feature/policy/repository"
 	policyservice "pkgsilo/feature/policy/service"
 	policytools "pkgsilo/feature/policy/tools"
+	repositoryapi "pkgsilo/feature/repository/api"
+	repositoryrepo "pkgsilo/feature/repository/repository"
+	repositoryservice "pkgsilo/feature/repository/service"
+	repositorytools "pkgsilo/feature/repository/tools"
 	sessionapi "pkgsilo/feature/session/api"
 	sessionrepo "pkgsilo/feature/session/repository"
 	sessionservice "pkgsilo/feature/session/service"
@@ -55,14 +59,15 @@ const (
 	// apiPath is the path under which the API is mounted.
 	apiPath = "/api/v1"
 	// healthPath is the path of the health check, under apiPath, like the paths of the other features below.
-	healthPath     = "/health"
-	identitiesPath = "/identities"
-	apiKeysPath    = "/identities/{identityID}/api-keys"
-	passwordPath   = "/identities/{identityID}/password"
-	permissionPath = "/identities/{identityID}/permissions"
-	sessionsPath   = "/sessions"
-	groupsPath     = "/groups"
-	policiesPath   = "/policies"
+	healthPath       = "/health"
+	identitiesPath   = "/identities"
+	apiKeysPath      = "/identities/{identityID}/api-keys"
+	passwordPath     = "/identities/{identityID}/password"
+	permissionPath   = "/identities/{identityID}/permissions"
+	sessionsPath     = "/sessions"
+	groupsPath       = "/groups"
+	policiesPath     = "/policies"
+	repositoriesPath = "/repositories"
 	// specPath is the path of the OpenAPI document, under apiPath.
 	specPath = "/openapi.json"
 	// mcpPath is the path of the MCP endpoint, at the root, outside apiPath.
@@ -100,6 +105,8 @@ func NewHandler(
 	// changes.
 	passwords := passwordservice.NewPasswordService(passwordRepo, authorizer, owners, sessions)
 	policies := policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authorizer, schema())
+	repositories := repositoryservice.NewRepositoryService(
+		repositoryrepo.NewPostgresRepository(db), authorizer)
 	permissions := permissionservice.NewPermissionService(typeActions(), authorizer, owners)
 
 	opts.UnmeasuredPaths = slices.Concat(opts.UnmeasuredPaths, []string{apiPath + healthPath})
@@ -117,6 +124,7 @@ func NewHandler(
 		apikeytools.New(apiKeys),
 		passwordtools.New(passwords),
 		permissiontools.New(permissions),
+		repositorytools.New(repositories),
 	))
 	r.Route(apiPath, func(r chi.Router) {
 		// Only the API: MCP clients aren't browsers, and the session cookie authenticates only the API.
@@ -133,6 +141,7 @@ func NewHandler(
 			r.Mount(permissionPath, permissionapi.NewHandler(permissions, logger).Routes())
 			r.Mount(groupsPath, groupapi.NewHandler(groups, logger).Routes())
 			r.Mount(policiesPath, policyapi.NewHandler(policies, logger).Routes())
+			r.Mount(repositoriesPath, repositoryapi.NewHandler(repositories, logger).Routes())
 		})
 	})
 	// After the API, which keeps the 404 problem of router.New for a path under /api/v1 that it doesn't route.
@@ -170,6 +179,7 @@ func Docs() *openapi.Document {
 	spec.Mount(apiPath+sessionsPath, sessionapi.Docs())
 	spec.Mount(apiPath+groupsPath, groupapi.Docs())
 	spec.Mount(apiPath+policiesPath, policyapi.Docs())
+	spec.Mount(apiPath+repositoriesPath, repositoryapi.Docs())
 
 	doc, err := spec.Build()
 	if err != nil {
@@ -200,5 +210,6 @@ func typeActions() []authz.TypeActions {
 		apikeyservice.Actions(),
 		passwordservice.Actions(),
 		policyservice.Actions(),
+		repositoryservice.Actions(),
 	}
 }

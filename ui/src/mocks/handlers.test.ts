@@ -10,6 +10,7 @@ import {
 import { getPassword, setPassword } from "@/api/gen/client/passwords/passwords.ts";
 import { listPermissions } from "@/api/gen/client/permissions/permissions.ts";
 import { listPolicies } from "@/api/gen/client/policies/policies.ts";
+import { listRepositories } from "@/api/gen/client/repositories/repositories.ts";
 import {
   createSession,
   deleteCurrentSession,
@@ -21,6 +22,7 @@ import { fixedGroups } from "@/mocks/groups-data.ts";
 import { createHandlers } from "@/mocks/handlers.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
 import { fixedPolicies } from "@/mocks/policies-data.ts";
+import { fixedRepositories } from "@/mocks/repositories-data.ts";
 import { errorOf } from "@/test/api-error.ts";
 import { server } from "@/test/server.ts";
 
@@ -146,6 +148,24 @@ describe("createHandlers", () => {
     await signInAs("reader");
 
     expect((await listPolicies()).data.data[0].allowedActions).toEqual([]);
+  });
+
+  it("serves the fixed repositories, with the actions of the persona", async () => {
+    const asAdmin = (await listRepositories()).data.data;
+
+    expect(asAdmin.map(({ id }) => id)).toEqual(fixedRepositories.map(({ id }) => id));
+    expect(asAdmin[0].allowedActions).toEqual([
+      "repository:delete",
+      "repository:update:description",
+      "repository:readDistributions",
+      "repository:createDistribution",
+      "repository:deleteDistribution",
+    ]);
+    await signInAs("reader");
+
+    expect((await listRepositories()).data.data[0].allowedActions).toEqual([
+      "repository:readDistributions",
+    ]);
   });
 
   it("lists only the actor's own permissions", async () => {

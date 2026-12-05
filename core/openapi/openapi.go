@@ -126,6 +126,20 @@ func QueryIdentityID(name, description string) Parameter {
 	}
 }
 
+// QueryString returns the optional query parameter name that holds a string, as request.StringQueryParam reads
+// it.
+func QueryString(name, description string) Parameter {
+	return Parameter{Name: name, In: inQuery, Description: description, Schema: &jsonschema.Schema{Type: typeString}}
+}
+
+// PathString returns the path parameter name that holds a string, such as the name of a child object, as
+// chi.URLParam reads it.
+func PathString(name, description string) Parameter {
+	return Parameter{
+		Name: name, In: inPath, Description: description, Required: true, Schema: &jsonschema.Schema{Type: typeString},
+	}
+}
+
 // identityIDSchema returns the schema of a parameter that names an identity: a UUID, or request.Me.
 func identityIDSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{AnyOf: []*jsonschema.Schema{

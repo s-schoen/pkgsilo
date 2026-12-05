@@ -1,0 +1,313 @@
+import { describe, expect, it } from "vitest";
+
+import { adminId } from "@/mocks/identities-data.ts";
+import { fixedDistributions, fixedRepositories } from "@/mocks/repositories-data.ts";
+import { createRepositoriesStore } from "@/mocks/repositories-store.ts";
+
+import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
+import type { StoreResult } from "@/mocks/problems.ts";
+import type { DistributionRecord } from "@/mocks/repositories-data.ts";
+
+const actorId = "00000000-0000-4000-8000-0000000000aa";
+const newId = "00000000-0000-4000-8000-0000000000bb";
+const unknownId = "00000000-0000-4000-8000-0000000000ff";
+const at = new Date("2026-12-03T12:00:00Z");
+const page = { offset: 0, limit: 10 };
+
+const internal: RepositoryResponse = {
+  id: "00000000-0000-4000-8000-000000000001",
+  name: "internal",
+  format: "deb",
+  description: "Team packages\n\n* nightly",
+  createdBy: adminId,
+  updatedBy: adminId,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+};
+const el9: RepositoryResponse = {
+  ...internal,
+  id: "00000000-0000-4000-8000-000000000002",
+  name: "el9",
+  format: "rpm",
+  description: "",
+};
+
+// bookworm and trixie, the distributions of internal, in the order they were created.
+const bookworm: DistributionRecord = {
+  repositoryId: internal.id,
+  name: "bookworm",
+  createdBy: adminId,
+  createdAt: "2026-01-02T00:00:00Z",
+};
+const trixie: DistributionRecord = {
+  ...bookworm,
+  name: "trixie",
+  createdAt: "2026-01-03T00:00:00Z",
+};
+
+// The distribution of a record, as the API answers it.
+function responseOf({ name, createdBy, createdAt }: DistributionRecord) {
+  return { name, createdBy, createdAt };
+}
+
+function storeOf(
+  repositories: Array<RepositoryResponse> = [internal, el9],
+  distributions: Array<DistributionRecord> = [bookworm, trixie],
+) {
+  return createRepositoriesStore({
+    repositories,
+    distributions,
+    actorId: () => actorId,
+    now: () => at,
+    newId: () => newId,
+  });
+}
+
+// The value of a result that must have succeeded.
+function valueOf<T>(result: StoreResult<T>): T {
+  if (!result.ok) {
+    throw new Error(`expected success, got ${result.problem.type}`);
+  }
+  return result.value;
+}
+
+// The problem of a result that must have failed.
+function problemOf<T>(result: StoreResult<T>) {
+  if (result.ok) {
+    throw new Error("expected a problem");
+  }
+  return result.problem;
+}
+
+const invalidBody = "https://pkgsilo/problems/invalid-body";
+const controlCharacters = "must not contain control characters other than tabs and line breaks";
+
+describe("createRepositoriesStore", () => {
+  it("starts with the fixed repositories and their distributions", () => {
+    const store = createRepositoriesStore({ actorId: () => actorId });
+
+    expect(store.list({ offset: 0, limit: 100 }).data).toEqual(fixedRepositories);
+    const listed = fixedRepositories.flatMap(
+      ({ id }) => valueOf(store.listDistributions(id, { offset: 0, limit: 100 })).data,
+    );
+    expect(listed).toEqual(fixedDistributions.map(responseOf));
+  });
+
+  it("starts without distributions for repositories of the caller's", () => {
+    const store = createRepositoriesStore({ repositories: [internal], actorId: () => actorId });
+
+    expect(valueOf(store.listDistributions(internal.id, page)).data).toEqual([]);
+  });
+
+  it("lists a page in the order of creation, with only the visible ones and the name", () => {
+    const store = storeOf();
+
+    expect(store.list({ offset: 1, limit: 1 })).toEqual({
+      data: [el9],
+      pagination: { offset: 1, limit: 1, nextOffset: null },
+    });
+    expect(store.list(page, ({ id }) => id === el9.id).data).toEqual([el9]);
+    expect(store.list(page, undefined, "internal").data).toEqual([internal]);
+    expect(store.list(page, ({ id }) => id === el9.id, "internal").data).toEqual([]);
+    expect(store.list(page, undefined, "missing").data).toEqual([]);
+  });
+
+  it("gets a repository, and answers a missing one with repository-not-found", () => {
+    const store = storeOf();
+
+    expect(valueOf(store.get(internal.id))).toEqual(internal);
+    expect(problemOf(store.get(unknownId))).toMatchObject({
+      status: 404,
+      type: "https://pkgsilo/problems/repository-not-found",
+    });
+  });
+
+  it("creates a repository as the actor, at now, with an empty description by default", () => {
+    const store = storeOf();
+
+    const created = valueOf(store.create({ name: "public", format: "rpm" }));
+
+    expect(created).toEqual({
+      id: newId,
+      name: "public",
+      format: "rpm",
+      description: "",
+      createdBy: actorId,
+      updatedBy: actorId,
+      createdAt: at.toISOString(),
+      updatedAt: at.toISOString(),
+    });
+    expect(store.list(page).data.map(({ id }) => id)).toEqual([internal.id, el9.id, newId]);
+  });
+
+  it("checks the body's fields", () => {
+    const store = storeOf();
+
+    expect(problemOf(store.create({}))).toMatchObject({
+      status: 422,
+      type: invalidBody,
+      errors: [
+        { pointer: "#/name", detail: "cannot be blank" },
+        { pointer: "#/format", detail: "cannot be blank" },
+      ],
+    });
+    expect(
+      problemOf(store.create({ name: "Public", format: "apk", description: "a\u0000b" })),
+    ).toMatchObject({
+      type: invalidBody,
+      errors: [
+        { pointer: "#/name", detail: expect.stringMatching(/^must consist of/) as string },
+        { pointer: "#/format", detail: "must be one of deb and rpm" },
+        { pointer: "#/description", detail: controlCharacters },
+      ],
+    });
+    expect(problemOf(store.create({ name: "a".repeat(65), format: "deb" }))).toMatchObject({
+      errors: [{ pointer: "#/name", detail: "the length must be between 1 and 64" }],
+    });
+    expect(problemOf(store.patch(internal.id, { description: null }))).toMatchObject({
+      type: invalidBody,
+      errors: [{ pointer: "#/description", detail: "cannot be null" }],
+    });
+    expect(problemOf(store.create({ name: 1, format: "deb" }))).toMatchObject({ status: 400 });
+    expect(store.check({}, "patch")).toBeUndefined();
+    expect(store.check({ description: null }, "create")).toEqual(
+      problemOf(store.create({ description: null })),
+    );
+  });
+
+  it("rejects the name and the format in a replace or a patch, since they're fixed", () => {
+    const store = storeOf();
+
+    expect(problemOf(store.patch(internal.id, { name: "renamed" }))).toMatchObject({ status: 400 });
+    expect(problemOf(store.replace(internal.id, { format: "rpm" }))).toMatchObject({
+      status: 400,
+    });
+    expect(valueOf(store.get(internal.id))).toEqual(internal);
+  });
+
+  it("answers a taken name with repository-name-taken, across formats", () => {
+    const store = storeOf();
+
+    expect(problemOf(store.create({ name: "el9", format: "deb" }))).toMatchObject({
+      status: 409,
+      type: "https://pkgsilo/problems/repository-name-taken",
+    });
+  });
+
+  it("patches the description, and nothing without it", () => {
+    const store = storeOf();
+
+    expect(valueOf(store.patch(internal.id, {}))).toEqual(internal);
+    const edited = valueOf(store.patch(internal.id, { description: "Line\r\n\tindented" }));
+    expect(edited).toEqual({
+      ...internal,
+      description: "Line\r\n\tindented",
+      updatedBy: actorId,
+      updatedAt: at.toISOString(),
+    });
+    expect(valueOf(store.get(internal.id))).toEqual(edited);
+  });
+
+  it("replaces the description, and empties it without one", () => {
+    const store = storeOf();
+
+    expect(valueOf(store.replace(internal.id, { description: "New" })).description).toBe("New");
+    expect(valueOf(store.replace(internal.id, {})).description).toBe("");
+    expect(problemOf(store.replace(unknownId, {}))).toMatchObject({ status: 404 });
+  });
+
+  it("removes a repository", () => {
+    const store = storeOf();
+
+    expect(valueOf(store.remove(internal.id))).toBeUndefined();
+    expect(problemOf(store.get(internal.id))).toMatchObject({ status: 404 });
+    expect(problemOf(store.remove(internal.id))).toMatchObject({ status: 404 });
+    expect(store.list(page).data).toEqual([el9]);
+  });
+
+  it("lists a page of a repository's distributions in the order of creation", () => {
+    const store = storeOf();
+
+    expect(valueOf(store.listDistributions(internal.id, { offset: 1, limit: 1 }))).toEqual({
+      data: [responseOf(trixie)],
+      pagination: { offset: 1, limit: 1, nextOffset: null },
+    });
+    expect(valueOf(store.listDistributions(el9.id, page)).data).toEqual([]);
+    expect(problemOf(store.listDistributions(unknownId, page))).toMatchObject({ status: 404 });
+  });
+
+  it("creates a distribution as the actor, at now", () => {
+    const store = storeOf();
+
+    const created = valueOf(store.createDistribution(el9.id, { name: "el9.4" }));
+
+    expect(created).toEqual({ name: "el9.4", createdBy: actorId, createdAt: at.toISOString() });
+    expect(valueOf(store.listDistributions(el9.id, page)).data).toEqual([created]);
+  });
+
+  it("checks a distribution's body, and its repository", () => {
+    const store = storeOf();
+
+    expect(problemOf(store.createDistribution(internal.id, { name: "Sid" }))).toMatchObject({
+      type: invalidBody,
+      errors: [
+        {
+          pointer: "#/name",
+          detail:
+            "must consist of lowercase letters and digits, optionally separated by single '.', '_' or '-'",
+        },
+      ],
+    });
+    expect(problemOf(store.createDistribution(internal.id, {}))).toMatchObject({
+      type: invalidBody,
+      errors: [{ pointer: "#/name", detail: "cannot be blank" }],
+    });
+    expect(problemOf(store.createDistribution(internal.id, { name: 1 }))).toMatchObject({
+      status: 400,
+    });
+    expect(store.checkDistribution({ name: "sid", other: true })).toMatchObject({ status: 400 });
+    expect(problemOf(store.createDistribution(unknownId, { name: "sid" }))).toMatchObject({
+      status: 404,
+      type: "https://pkgsilo/problems/repository-not-found",
+    });
+  });
+
+  it("answers a taken name with distribution-name-taken, only within its repository", () => {
+    const store = storeOf();
+
+    expect(problemOf(store.createDistribution(internal.id, { name: "bookworm" }))).toMatchObject({
+      status: 409,
+      type: "https://pkgsilo/problems/distribution-name-taken",
+    });
+    expect(valueOf(store.createDistribution(el9.id, { name: "bookworm" })).name).toBe("bookworm");
+  });
+
+  it("removes a distribution, and answers a missing one with distribution-not-found", () => {
+    const store = storeOf();
+
+    expect(valueOf(store.removeDistribution(internal.id, "bookworm"))).toBeUndefined();
+    expect(valueOf(store.listDistributions(internal.id, page)).data).toEqual([responseOf(trixie)]);
+    expect(problemOf(store.removeDistribution(internal.id, "bookworm"))).toMatchObject({
+      status: 404,
+      type: "https://pkgsilo/problems/distribution-not-found",
+    });
+    expect(problemOf(store.removeDistribution(unknownId, "trixie"))).toMatchObject({
+      type: "https://pkgsilo/problems/repository-not-found",
+    });
+  });
+
+  it("removes a repository's distributions with it", () => {
+    // A new repository gets the id of the removed one.
+    const store = createRepositoriesStore({
+      repositories: [internal],
+      distributions: [bookworm],
+      actorId: () => actorId,
+      newId: () => internal.id,
+    });
+
+    valueOf(store.remove(internal.id));
+    valueOf(store.create({ name: "internal", format: "deb" }));
+
+    expect(valueOf(store.listDistributions(internal.id, page)).data).toEqual([]);
+  });
+});

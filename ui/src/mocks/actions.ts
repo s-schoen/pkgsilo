@@ -55,6 +55,22 @@ export const allActions: ReadonlyArray<string> = [
   "policy:create:source",
   "policy:update:name",
   "policy:update:source",
+  "repository:read",
+  "repository:delete",
+  "repository:readDistributions",
+  "repository:createDistribution",
+  "repository:deleteDistribution",
+  "repository:read:name",
+  "repository:read:format",
+  "repository:read:description",
+  "repository:read:createdBy",
+  "repository:read:updatedBy",
+  "repository:read:createdAt",
+  "repository:read:updatedAt",
+  "repository:create:name",
+  "repository:create:format",
+  "repository:create:description",
+  "repository:update:description",
 ];
 
 // The types whose resources an identity owns: their actions are listed with the permissions

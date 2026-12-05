@@ -62,3 +62,27 @@ func TestIdentityQueryParam(t *testing.T) {
 		})
 	}
 }
+
+func TestStringQueryParam(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		target string
+		want   *string
+	}{
+		{name: "absent", target: "/things"},
+		{name: "value", target: "/things?name=internal", want: new("internal")},
+		{name: "escaped", target: "/things?name=a%20b", want: new("a b")},
+		{name: "empty", target: "/things?name=", want: new("")},
+		{name: "first of several", target: "/things?name=a&name=b", want: new("a")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := StringQueryParam(httptest.NewRequest(http.MethodGet, tt.target, nil), "name")
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

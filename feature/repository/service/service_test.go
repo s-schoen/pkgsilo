@@ -1,0 +1,1218 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+	"uuid"
+
+	validation "github.com/go-ozzo/ozzo-validation/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"pkgsilo/core/authz"
+	authzmocks "pkgsilo/core/authz/mocks"
+	"pkgsilo/core/pagination"
+	"pkgsilo/feature/repository/repository"
+	"pkgsilo/feature/repository/repository/mocks"
+	"pkgsilo/test/servicetest"
+)
+
+var (
+	now         = time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC)
+	actor       = uuid.MustParse("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
+	input       = RepositoryInput{Name: "internal", Format: FormatDeb, Description: new("Team\npackages")}
+	replacement = RepositoryReplacement{Description: "Team\npackages"}
+	patch       = RepositoryPatch{Description: new("Team\npackages")}
+
+	// stored is a record as the repository returns it, with a distinct value in every field.
+	stored = repository.Record{
+		ID:          uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4"),
+		Name:        "public",
+		Format:      FormatRPM,
+		Description: "Released\npackages",
+		CreatedBy:   uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+		UpdatedBy:   uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"),
+		CreatedAt:   now.Add(-time.Hour),
+		UpdatedAt:   now.Add(-time.Minute),
+	}
+	// storedRepository is stored, translated to the domain model, with every field visible.
+	storedRepository = Repository{
+		ID:             stored.ID,
+		Name:           authz.Visible("public"),
+		Format:         authz.Visible(FormatRPM),
+		Description:    authz.Visible("Released\npackages"),
+		CreatedBy:      authz.Visible(stored.CreatedBy),
+		UpdatedBy:      authz.Visible(stored.UpdatedBy),
+		CreatedAt:      authz.Visible(stored.CreatedAt),
+		UpdatedAt:      authz.Visible(stored.UpdatedAt),
+		AllowedActions: authz.AllowedActions(actions.Allowable()),
+	}
+	// storedResource is stored as a resource of decisions.
+	storedResource = authz.Resource{Type: "Repository", ID: stored.ID}
+
+	// storedDistribution is a distribution record of stored as the repository returns it.
+	storedDistribution = repository.DistributionRecord{
+		RepositoryID: stored.ID,
+		Name:         "bookworm",
+		CreatedBy:    uuid.MustParse("4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a"),
+		CreatedAt:    now.Add(-time.Second),
+	}
+	// distribution is storedDistribution, translated to the domain model.
+	distribution = Distribution{
+		Name:      "bookworm",
+		CreatedBy: storedDistribution.CreatedBy,
+		CreatedAt: storedDistribution.CreatedAt,
+	}
+
+	createName        = authz.NewAction("repository:create:name", "repository:create")
+	createFormat      = authz.NewAction("repository:create:format", "repository:create")
+	createDescription = authz.NewAction("repository:create:description", "repository:create")
+	updateDescription = authz.NewAction("repository:update:description", "repository:update")
+	readName          = authz.NewAction("repository:read:name", "read", "repository:readFields")
+
+	errDB = errors.New("connection refused")
+)
+
+// newTestService returns a service that may do everything, on a mock repository.
+func newTestService(t *testing.T) (*repositoryService, *mocks.MockRepository) {
+	t.Helper()
+
+	return newTestServiceWith(t, authz.AllowAll())
+}
+
+// newTestServiceWith returns a service that asks authorizer, on a mock repository.
+func newTestServiceWith(
+	t *testing.T, authorizer authz.Authorizer,
+) (*repositoryService, *mocks.MockRepository) {
+	t.Helper()
+
+	repo := mocks.NewMockRepository(t)
+
+	return newRepositoryService(repo, authorizer, func() time.Time { return now }), repo
+}
+
+// newDeciding returns an authorizer that answers actor's requests with a mock decider.
+func newDeciding(t *testing.T) (*authzmocks.MockAuthorizer, *authzmocks.MockDecider) {
+	t.Helper()
+
+	authorizer := authzmocks.NewMockAuthorizer(t)
+	decider := authzmocks.NewMockDecider(t)
+	authorizer.EXPECT().For(mock.Anything, actor).Return(decider, nil)
+
+	return authorizer, decider
+}
+
+// expectReadable makes the repository return stored and the decider allow reading it.
+func expectReadable(repo *mocks.MockRepository, decider *authzmocks.MockDecider) {
+	repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+}
+
+// expectFullAccess makes the decider allow reading every field of the resource and every action on it,
+// once each.
+func expectFullAccess(decider *authzmocks.MockDecider, resource authz.Resource) {
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), resource, actions.ReadFields().Fields()...)
+	servicetest.ExpectAllowedActions(decider, actions, resource, actions.Allowable()...)
+}
+
+// isReadField reports whether the action is one of reading a field of a repository.
+func isReadField(action authz.Action) bool {
+	return slices.ContainsFunc(actions.ReadFields().Actions(), func(a authz.Action) bool {
+		return assert.ObjectsAreEqual(a, action)
+	})
+}
+
+// expectAllowed makes the repository return stored and the decider allow reading it and the action on it.
+func expectAllowed(repo *mocks.MockRepository, decider *authzmocks.MockDecider, action authz.Action) {
+	expectReadable(repo, decider)
+	decider.EXPECT().Can(action, storedResource).Return(true, nil)
+}
+
+// newRecords returns stored records with the given IDs' last bytes, in order, each named after its byte.
+func newRecords(lastBytes ...byte) []repository.Record {
+	recs := make([]repository.Record, len(lastBytes))
+	for i, lastByte := range lastBytes {
+		recs[i] = stored
+		recs[i].ID = uuid.UUID{15: lastByte}
+		recs[i].Name = fmt.Sprintf("repo-%d", lastByte)
+	}
+
+	return recs
+}
+
+// idsOf returns the IDs' last bytes of the repositories, in order.
+func idsOf(repositories []Repository) []byte {
+	ids := make([]byte, len(repositories))
+	for i, repo := range repositories {
+		ids[i] = repo.ID[15]
+	}
+
+	return ids
+}
+
+func TestDescriptionRules(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		description string
+		wantErr     bool
+	}{
+		{name: "empty", description: ""},
+		{name: "Markdown over lines", description: "# Internal\r\n\n* Release builds\n\t* of `main`"},
+		{name: "NUL", description: "Internal\x00", wantErr: true},
+		{name: "escape", description: "\x1b[31mInternal", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := validation.Validate(tt.description, DescriptionRules...)
+
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestNameRules(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		value   string
+		wantErr bool
+	}{
+		{name: "one character", value: "a"},
+		{name: "separators", value: "team-a.internal_v2"},
+		{name: "longest", value: string(slices.Repeat([]byte("a"), MaxNameLength))},
+		{name: "empty", value: "", wantErr: true},
+		{name: "too long", value: string(slices.Repeat([]byte("a"), MaxNameLength+1)), wantErr: true},
+		{name: "upper case", value: "Internal", wantErr: true},
+		{name: "double separator", value: "team--a", wantErr: true},
+		{name: "leading separator", value: "-team", wantErr: true},
+		{name: "slash", value: "team/a", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := validation.Validate(tt.value, NameRules...)
+
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestFormatRules(t *testing.T) {
+	t.Parallel()
+	for _, format := range Formats {
+		require.NoError(t, validation.Validate(format, FormatRules...), format)
+	}
+	for _, format := range []string{"", "apk", "DEB"} {
+		assert.Error(t, validation.Validate(format, FormatRules...), format)
+	}
+}
+
+func TestRepositoryService_Create(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		description     *string
+		wantDescription string
+	}{
+		{name: "description", description: new("Team\npackages"), wantDescription: "Team\npackages"},
+		{name: "no description", wantDescription: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc, repo := newTestService(t)
+			var inserted repository.Record
+			repo.EXPECT().Insert(mock.Anything, servicetest.Capture(&inserted)).Return(stored, nil)
+
+			got, err := svc.Create(t.Context(), actor,
+				RepositoryInput{Name: "internal", Format: FormatDeb, Description: tt.description})
+			require.NoError(t, err)
+
+			assert.Equal(t, byte(4), inserted.ID[6]>>4, "ID must be a version 4 UUID")
+			assert.Equal(t, repository.Record{
+				ID:          inserted.ID,
+				Name:        "internal",
+				Format:      FormatDeb,
+				Description: tt.wantDescription,
+				CreatedBy:   actor,
+				UpdatedBy:   actor,
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			}, inserted)
+			// The repository as stored is returned, not the one sent to the repository.
+			assert.Equal(t, storedRepository, got)
+		})
+	}
+}
+
+func TestRepositoryService_Create_GeneratesUniqueIDs(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	ids := map[uuid.UUID]bool{}
+	repo.EXPECT().Insert(mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, rec repository.Record) (repository.Record, error) {
+			ids[rec.ID] = true
+			return rec, nil
+		},
+	).Times(2)
+
+	for range 2 {
+		_, err := svc.Create(t.Context(), actor, input)
+		require.NoError(t, err)
+	}
+
+	assert.Len(t, ids, 2)
+}
+
+// TestRepositoryService_Create_ChecksFields checks that creating needs the action of each field that the
+// input sets, on the repository to be created, and that a denial creates nothing.
+func TestRepositoryService_Create_ChecksFields(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		in         RepositoryInput
+		denied     []authz.Action
+		wantChecks []authz.Action
+		wantDenied []string
+	}{
+		{
+			name: "all allowed", in: input,
+			wantChecks: []authz.Action{createName, createFormat, createDescription},
+		},
+		{
+			name: "no description", in: RepositoryInput{Name: "internal", Format: FormatDeb},
+			denied:     []authz.Action{createDescription},
+			wantChecks: []authz.Action{createName, createFormat},
+		},
+		{
+			name: "name denied", in: input, denied: []authz.Action{createName},
+			wantChecks: []authz.Action{createName, createFormat, createDescription},
+			wantDenied: []string{"name"},
+		},
+		{
+			name: "format denied", in: input, denied: []authz.Action{createFormat},
+			wantChecks: []authz.Action{createName, createFormat, createDescription},
+			wantDenied: []string{"format"},
+		},
+		{
+			name: "description denied", in: input, denied: []authz.Action{createDescription},
+			wantChecks: []authz.Action{createName, createFormat, createDescription},
+			wantDenied: []string{"description"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo := newTestServiceWith(t, authorizer)
+			var checks []authz.Action
+			var checked []authz.Resource
+			for _, action := range []authz.Action{createName, createFormat, createDescription} {
+				decider.EXPECT().Can(action, mock.Anything).RunAndReturn(
+					func(action authz.Action, resource authz.Resource) (bool, error) {
+						checks = append(checks, action)
+						checked = append(checked, resource)
+						return !slices.ContainsFunc(tt.denied, func(a authz.Action) bool {
+							return assert.ObjectsAreEqual(a, action)
+						}), nil
+					},
+				).Maybe()
+			}
+			var inserted repository.Record
+			if tt.wantDenied == nil {
+				decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil)
+				decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(false, nil)
+				repo.EXPECT().Insert(mock.Anything, servicetest.Capture(&inserted)).Return(stored, nil)
+			}
+
+			_, err := svc.Create(t.Context(), actor, tt.in)
+
+			assert.Equal(t, tt.wantChecks, checks)
+			if tt.wantDenied == nil {
+				require.NoError(t, err)
+				for _, resource := range checked {
+					assert.Equal(t, authz.Resource{Type: "Repository", ID: inserted.ID}, resource,
+						"the checks must be on the repository to be created")
+				}
+				return
+			}
+			// The mock fails the test if the repository is called.
+			var denied *authz.FieldsDeniedError
+			require.ErrorAs(t, err, &denied)
+			assert.Equal(t, tt.wantDenied, denied.Fields)
+		})
+	}
+}
+
+// TestRepositoryService_Create_ReadableFields checks that the new repository is returned with the fields that
+// the actor may read and the actions that it may do, and with only its ID if it may not read the repository.
+func TestRepositoryService_Create_ReadableFields(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		canRead  bool
+		readable []string
+		allowed  []string
+		want     Repository
+	}{
+		{
+			name: "all", canRead: true, readable: actions.ReadFields().Fields(), allowed: actions.Allowable(),
+			want: storedRepository,
+		},
+		{
+			name: "some", canRead: true, readable: []string{"name"}, allowed: []string{"repository:delete"},
+			want: Repository{
+				ID: stored.ID, Name: authz.Visible("public"), AllowedActions: authz.AllowedActions{"repository:delete"},
+			},
+		},
+		{name: "unreadable repository", canRead: false, want: Repository{ID: stored.ID}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo := newTestServiceWith(t, authorizer)
+			// The service generates the ID, so the checks match any resource. That they're on the new
+			// repository is checked by TestRepositoryService_Create_ChecksFields.
+			for _, action := range []authz.Action{createName, createFormat, createDescription} {
+				decider.EXPECT().Can(action, mock.Anything).Return(true, nil).Once()
+			}
+			decider.EXPECT().Can(actions.Read(), mock.Anything).Return(tt.canRead, nil).Once()
+			if tt.canRead {
+				for i, action := range actions.ReadFields().Actions() {
+					decider.EXPECT().Can(action, mock.Anything).
+						Return(slices.Contains(tt.readable, actions.ReadFields().Fields()[i]), nil).Once()
+				}
+				servicetest.ExpectAllowedActions(decider, actions, mock.Anything, tt.allowed...)
+			}
+			repo.EXPECT().Insert(mock.Anything, mock.Anything).Return(stored, nil)
+
+			got, err := svc.Create(t.Context(), actor, input)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestRepositoryService_Get(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectReadable(repo, decider)
+	expectFullAccess(decider, storedResource)
+
+	got, err := svc.Get(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, storedRepository, got)
+}
+
+// TestRepositoryService_Get_HiddenFields checks that only the fields that the actor may read are visible, and
+// the ID always, and that only the actions that it may do are allowed.
+func TestRepositoryService_Get_HiddenFields(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectReadable(repo, decider)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "name", "format")
+	servicetest.ExpectAllowedActions(decider, actions, storedResource, "repository:update:description")
+
+	got, err := svc.Get(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, Repository{
+		ID:             stored.ID,
+		Name:           authz.Visible("public"),
+		Format:         authz.Visible(FormatRPM),
+		AllowedActions: authz.AllowedActions{"repository:update:description"},
+	}, got)
+}
+
+// TestRepositoryService_Get_NothingAllowed checks that a repository that the actor may read but do nothing to
+// tells so with an empty list of allowed actions.
+func TestRepositoryService_Get_NothingAllowed(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectReadable(repo, decider)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource)
+	servicetest.ExpectAllowedActions(decider, actions, storedResource)
+
+	got, err := svc.Get(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, Repository{ID: stored.ID, AllowedActions: authz.AllowedActions{}}, got)
+}
+
+// TestRepositoryService_List_Pages cuts the pages out of what the actor may read, with hidden rows between
+// them, so that only the last page can be short and HasMore counts readable rows only.
+func TestRepositoryService_List_Pages(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		offset, limit int
+		wantIDs       []byte
+		wantHasMore   bool
+	}{
+		{name: "first page", offset: 0, limit: 2, wantIDs: []byte{2, 4}, wantHasMore: true},
+		{name: "middle page", offset: 1, limit: 2, wantIDs: []byte{4, 6}, wantHasMore: true},
+		{name: "full last page, with hidden rows after it", offset: 2, limit: 2, wantIDs: []byte{6, 8}},
+		{name: "short last page", offset: 3, limit: 2, wantIDs: []byte{8}},
+		{name: "all", offset: 0, limit: 50, wantIDs: []byte{2, 4, 6, 8}},
+		{name: "past the end", offset: 4, limit: 2, wantIDs: []byte{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo := newTestServiceWith(t, authorizer)
+			repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3, 4, 5, 6, 7, 8, 9), nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					assert.Equal(t, "Repository", resource.Type)
+					return resource.ID[15]%2 == 0, nil
+				},
+			).Times(9)
+			fieldChecks := map[byte]int{}
+			decider.EXPECT().Can(mock.MatchedBy(isReadField), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					fieldChecks[resource.ID[15]]++
+					return true, nil
+				},
+			).Maybe()
+			hints := map[byte]int{}
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					hints[resource.ID[15]]++
+					return true, nil
+				},
+			).Maybe()
+
+			got, err := svc.List(t.Context(), actor, ListFilter{}, tt.offset, tt.limit)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
+			assert.Equal(t, tt.wantHasMore, got.HasMore)
+			wantFieldChecks, wantHints := map[byte]int{}, map[byte]int{}
+			for _, id := range tt.wantIDs {
+				wantFieldChecks[id] = len(actions.ReadFields().Fields())
+				wantHints[id] = len(actions.Allowable())
+			}
+			assert.Equal(t, wantFieldChecks, fieldChecks, "the fields of the rows on the page must be checked, and only those")
+			assert.Equal(t, wantHints, hints, "the actions of the rows on the page must be checked, and only those")
+		})
+	}
+}
+
+func TestRepositoryService_List_TranslatesRecords(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	repo.EXPECT().ListAll(mock.Anything).Return([]repository.Record{stored}, nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, pagination.Page[Repository]{Items: []Repository{storedRepository}}, got)
+}
+
+func TestRepositoryService_List_NothingReadable(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2), nil)
+	decider.EXPECT().Can(actions.Read(), mock.Anything).Return(false, nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Items)
+	assert.False(t, got.HasMore)
+}
+
+func TestRepositoryService_List_Empty(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	repo.EXPECT().ListAll(mock.Anything).Return(nil, nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Items)
+	assert.False(t, got.HasMore)
+}
+
+func TestRepositoryService_List_ChecksContextBetweenRows(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3), nil)
+	decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+		func(authz.Action, authz.Resource) (bool, error) {
+			cancel()
+			return true, nil
+		},
+	).Once()
+
+	_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// TestRepositoryService_List_Name checks that the name filter keeps only the repository with the name, and
+// only if the actor may read both the repository and its name. It checks the name of every readable
+// repository, so that the time it takes doesn't reveal whether the name exists.
+func TestRepositoryService_List_Name(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// filter is the name to filter on: repo-<n> is the record whose ID ends in n.
+		filter string
+		// readable and nameReadable are the last bytes of the IDs whose repository and whose name the actor
+		// may read.
+		readable, nameReadable []byte
+		wantIDs                []byte
+	}{
+		{name: "match", filter: "repo-4", readable: []byte{2, 4, 6}, nameReadable: []byte{2, 4, 6}, wantIDs: []byte{4}},
+		{name: "no match", filter: "repo-9", readable: []byte{2, 4, 6}, nameReadable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{
+			name: "hidden repository", filter: "repo-3",
+			readable: []byte{2, 4, 6}, nameReadable: []byte{2, 3, 4, 6}, wantIDs: []byte{},
+		},
+		{name: "hidden name", filter: "repo-4", readable: []byte{2, 4, 6}, nameReadable: []byte{2, 6}, wantIDs: []byte{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo := newTestServiceWith(t, authorizer)
+			repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3, 4, 5, 6, 7), nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					return slices.Contains(tt.readable, resource.ID[15]), nil
+				},
+			).Times(7)
+			var nameChecks []byte
+			decider.EXPECT().Can(readName, mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					nameChecks = append(nameChecks, resource.ID[15])
+					return slices.Contains(tt.nameReadable, resource.ID[15]), nil
+				},
+			)
+			// The fields and actions of the rows on the page.
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+			got, err := svc.List(t.Context(), actor, ListFilter{Name: &tt.filter}, 0, 5)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
+			assert.False(t, got.HasMore)
+			// The name of every readable repository is checked once by the filter, and again for the row on the
+			// page.
+			wantNameChecks := slices.Concat(tt.readable, tt.wantIDs)
+			assert.Equal(t, wantNameChecks, nameChecks)
+		})
+	}
+}
+
+// TestRepositoryService_List_NamePages checks that the page is cut out after the name filter.
+func TestRepositoryService_List_NamePages(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	recs := newRecords(1, 2, 3)
+	repo.EXPECT().ListAll(mock.Anything).Return(recs, nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{Name: new("repo-3")}, 0, 1)
+	require.NoError(t, err)
+
+	assert.Equal(t, []byte{3}, idsOf(got.Items))
+	assert.False(t, got.HasMore)
+}
+
+func TestRepositoryService_Replace(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectAllowed(repo, decider, updateDescription)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "name")
+	servicetest.ExpectAllowedActions(decider, actions, storedResource, "repository:delete")
+	repo.EXPECT().Update(mock.Anything, repository.Update{
+		ID:          stored.ID,
+		Description: "Team\npackages",
+		UpdatedBy:   actor,
+		UpdatedAt:   now,
+	}).Return(stored, nil)
+
+	got, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
+	require.NoError(t, err)
+
+	// The response to a write is masked like a read, with the actions as they were before it.
+	assert.Equal(t, Repository{
+		ID: stored.ID, Name: authz.Visible("public"), AllowedActions: authz.AllowedActions{"repository:delete"},
+	}, got)
+}
+
+// TestRepositoryService_Replace_FieldsDenied checks that replacing checks every field, even one whose value
+// doesn't change, and that a denial writes nothing.
+func TestRepositoryService_Replace_FieldsDenied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mock fails the test if the repository updates anything.
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectReadable(repo, decider)
+	decider.EXPECT().Can(updateDescription, storedResource).Return(false, nil)
+
+	_, err := svc.Replace(t.Context(), actor, stored.ID, RepositoryReplacement{Description: stored.Description})
+
+	var denied *authz.FieldsDeniedError
+	require.ErrorAs(t, err, &denied)
+	assert.Equal(t, []string{"description"}, denied.Fields)
+}
+
+func TestRepositoryService_Patch(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectAllowed(repo, decider, updateDescription)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "name")
+	servicetest.ExpectAllowedActions(decider, actions, storedResource, "repository:delete")
+	repo.EXPECT().Patch(mock.Anything, repository.Patch{
+		ID:          stored.ID,
+		Description: new("Team\npackages"),
+		UpdatedBy:   actor,
+		UpdatedAt:   now,
+	}).Return(stored, nil)
+
+	got, err := svc.Patch(t.Context(), actor, stored.ID, patch)
+	require.NoError(t, err)
+
+	// The response to a write is masked like a read, with the actions as they were before it.
+	assert.Equal(t, Repository{
+		ID: stored.ID, Name: authz.Visible("public"), AllowedActions: authz.AllowedActions{"repository:delete"},
+	}, got)
+}
+
+// TestRepositoryService_Patch_Empty checks that a patch that sets no field returns the repository as it is,
+// with no write and no write decision, so that its update time doesn't change.
+func TestRepositoryService_Patch_Empty(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test on a write decision or a write.
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectReadable(repo, decider)
+	expectFullAccess(decider, storedResource)
+
+	got, err := svc.Patch(t.Context(), actor, stored.ID, RepositoryPatch{})
+	require.NoError(t, err)
+
+	assert.Equal(t, storedRepository, got)
+}
+
+func TestRepositoryService_Patch_FieldsDenied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mock fails the test if the repository patches anything.
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectReadable(repo, decider)
+	decider.EXPECT().Can(updateDescription, storedResource).Return(false, nil)
+
+	_, err := svc.Patch(t.Context(), actor, stored.ID, patch)
+
+	var denied *authz.FieldsDeniedError
+	require.ErrorAs(t, err, &denied)
+	assert.Equal(t, []string{"description"}, denied.Fields)
+}
+
+func TestRepositoryService_Delete(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectAllowed(repo, decider, actions.Delete())
+	repo.EXPECT().Delete(mock.Anything, stored.ID).Return(nil)
+
+	assert.NoError(t, svc.Delete(t.Context(), actor, stored.ID))
+}
+
+// TestRepositoryService_Get_DistributionActions checks that allowedActions holds the actions on the
+// distributions of the repository that the actor may do, read ones too.
+func TestRepositoryService_Get_DistributionActions(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectReadable(repo, decider)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource)
+	servicetest.ExpectAllowedActions(decider, actions, storedResource,
+		"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution")
+
+	got, err := svc.Get(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, authz.AllowedActions{
+		"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
+	}, got.AllowedActions)
+}
+
+func TestRepositoryService_CreateDistribution(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectAllowed(repo, decider, actionCreateDistribution)
+	repo.EXPECT().InsertDistribution(mock.Anything, repository.DistributionRecord{
+		RepositoryID: stored.ID,
+		Name:         "bookworm",
+		CreatedBy:    actor,
+		CreatedAt:    now,
+	}).Return(storedDistribution, nil)
+
+	got, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
+	require.NoError(t, err)
+
+	// The distribution as stored is returned, not the one sent to the repository.
+	assert.Equal(t, distribution, got)
+}
+
+func TestRepositoryService_ListDistributions(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	// The distributions aren't checked one by one: reading the distributions covers them all.
+	expectAllowed(repo, decider, actionReadDistributions)
+	// The repository is asked for one more record than the page holds.
+	repo.EXPECT().ListDistributions(mock.Anything, stored.ID, 10, 3).
+		Return([]repository.DistributionRecord{storedDistribution, storedDistribution}, nil)
+
+	got, err := svc.ListDistributions(t.Context(), actor, stored.ID, 10, 2)
+	require.NoError(t, err)
+
+	assert.Equal(t, pagination.Page[Distribution]{Items: []Distribution{distribution, distribution}}, got)
+}
+
+func TestRepositoryService_ListDistributions_HasMore(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+	repo.EXPECT().ListDistributions(mock.Anything, stored.ID, 10, 3).
+		Return([]repository.DistributionRecord{storedDistribution, storedDistribution, storedDistribution}, nil)
+
+	got, err := svc.ListDistributions(t.Context(), actor, stored.ID, 10, 2)
+	require.NoError(t, err)
+
+	assert.Equal(t,
+		pagination.Page[Distribution]{Items: []Distribution{distribution, distribution}, HasMore: true}, got)
+}
+
+func TestRepositoryService_ListDistributions_Empty(t *testing.T) {
+	t.Parallel()
+	svc, repo := newTestService(t)
+	repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+	repo.EXPECT().ListDistributions(mock.Anything, stored.ID, 0, 6).Return(nil, nil)
+
+	got, err := svc.ListDistributions(t.Context(), actor, stored.ID, 0, 5)
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Items)
+	assert.False(t, got.HasMore)
+}
+
+func TestRepositoryService_DeleteDistribution(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectAllowed(repo, decider, actionDeleteDistribution)
+	repo.EXPECT().DeleteDistribution(mock.Anything, stored.ID, "bookworm").Return(nil)
+
+	assert.NoError(t, svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm"))
+}
+
+// calls returns a call of each method on stored that checks reading it first, by name.
+func calls(t *testing.T) map[string]func(*repositoryService) error {
+	t.Helper()
+
+	return map[string]func(*repositoryService) error{
+		"get": func(svc *repositoryService) error {
+			_, err := svc.Get(t.Context(), actor, stored.ID)
+			return err
+		},
+		"replace": func(svc *repositoryService) error {
+			_, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
+			return err
+		},
+		"patch": func(svc *repositoryService) error {
+			_, err := svc.Patch(t.Context(), actor, stored.ID, patch)
+			return err
+		},
+		"delete": func(svc *repositoryService) error {
+			return svc.Delete(t.Context(), actor, stored.ID)
+		},
+		"create distribution": func(svc *repositoryService) error {
+			_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
+			return err
+		},
+		"list distributions": func(svc *repositoryService) error {
+			_, err := svc.ListDistributions(t.Context(), actor, stored.ID, 0, 5)
+			return err
+		},
+		"delete distribution": func(svc *repositoryService) error {
+			return svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm")
+		},
+	}
+}
+
+// TestRepositoryService_Hidden checks that every method on a repository that the actor may not read reports
+// it like a missing repository, before anything else is checked: whether the actor may do the action would
+// otherwise reveal that the repository exists.
+func TestRepositoryService_Hidden(t *testing.T) {
+	t.Parallel()
+	for name, call := range calls(t) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on any other decision or on a write.
+			svc, repo := newTestServiceWith(t, authorizer)
+			repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+			decider.EXPECT().Can(actions.Read(), storedResource).Return(false, nil)
+
+			err := call(svc)
+
+			require.ErrorIs(t, err, ErrRepositoryNotFound)
+			assert.NotErrorIs(t, err, authz.ErrDenied)
+		})
+	}
+}
+
+// TestRepositoryService_ActionDenied checks that an action on a readable repository that the actor may not do
+// is denied, without anything else being checked or written.
+func TestRepositoryService_ActionDenied(t *testing.T) {
+	t.Parallel()
+	actions := map[string]authz.Action{
+		"delete":              actions.Delete(),
+		"create distribution": actionCreateDistribution,
+		"list distributions":  actionReadDistributions,
+		"delete distribution": actionDeleteDistribution,
+	}
+	for name, call := range calls(t) {
+		action, ok := actions[name]
+		if !ok {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on any other decision or on a write.
+			svc, repo := newTestServiceWith(t, authorizer)
+			expectReadable(repo, decider)
+			decider.EXPECT().Can(action, storedResource).Return(false, nil)
+
+			err := call(svc)
+
+			require.ErrorIs(t, err, authz.ErrDenied)
+			assert.NotErrorIs(t, err, ErrRepositoryNotFound)
+		})
+	}
+}
+
+func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
+	t.Parallel()
+	type call func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error
+
+	create := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Insert(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		_, err := svc.Create(ctx, actor, input)
+		return err
+	}
+	get := func(ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.Get(ctx, actor, stored.ID)
+		return err
+	}
+	list := func(ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error) error {
+		repo.EXPECT().ListAll(mock.Anything).Return(nil, repoErr)
+		_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
+		return err
+	}
+	replaceGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.Replace(ctx, actor, stored.ID, replacement)
+		return err
+	}
+	replace := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().Update(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		_, err := svc.Replace(ctx, actor, stored.ID, replacement)
+		return err
+	}
+	patchGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.Patch(ctx, actor, stored.ID, patch)
+		return err
+	}
+	patchCall := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		_, err := svc.Patch(ctx, actor, stored.ID, patch)
+		return err
+	}
+	delGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		return svc.Delete(ctx, actor, stored.ID)
+	}
+	del := func(ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().Delete(mock.Anything, stored.ID).Return(repoErr)
+		return svc.Delete(ctx, actor, stored.ID)
+	}
+
+	createDistributionGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.CreateDistribution(ctx, actor, stored.ID, "bookworm")
+		return err
+	}
+	createDistribution := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().InsertDistribution(mock.Anything, mock.Anything).
+			Return(repository.DistributionRecord{}, repoErr)
+		_, err := svc.CreateDistribution(ctx, actor, stored.ID, "bookworm")
+		return err
+	}
+	listDistributionsGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.ListDistributions(ctx, actor, stored.ID, 0, 5)
+		return err
+	}
+	listDistributions := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().ListDistributions(mock.Anything, stored.ID, 0, 6).Return(nil, repoErr)
+		_, err := svc.ListDistributions(ctx, actor, stored.ID, 0, 5)
+		return err
+	}
+	deleteDistributionGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		return svc.DeleteDistribution(ctx, actor, stored.ID, "bookworm")
+	}
+	deleteDistribution := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().DeleteDistribution(mock.Anything, stored.ID, "bookworm").Return(repoErr)
+		return svc.DeleteDistribution(ctx, actor, stored.ID, "bookworm")
+	}
+
+	tests := []struct {
+		name    string
+		call    call
+		repoErr error
+		wantErr error
+	}{
+		{
+			name: "create name taken", call: create,
+			repoErr: repository.ErrDuplicateName, wantErr: ErrRepositoryNameTaken,
+		},
+		// The transports validate the format, so an invalid one is a bug, answered like an unexpected error.
+		{
+			name: "create invalid format", call: create,
+			repoErr: repository.ErrInvalidFormat, wantErr: repository.ErrInvalidFormat,
+		},
+		{name: "create unexpected", call: create, repoErr: errDB, wantErr: errDB},
+		{name: "get not found", call: get, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
+		{name: "get unexpected", call: get, repoErr: errDB, wantErr: errDB},
+		{name: "list unexpected", call: list, repoErr: errDB, wantErr: errDB},
+		{
+			name: "replace get not found", call: replaceGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "replace get unexpected", call: replaceGet, repoErr: errDB, wantErr: errDB},
+		{name: "replace not found", call: replace, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
+		{name: "replace unexpected", call: replace, repoErr: errDB, wantErr: errDB},
+		{
+			name: "patch get not found", call: patchGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "patch get unexpected", call: patchGet, repoErr: errDB, wantErr: errDB},
+		{name: "patch not found", call: patchCall, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
+		{name: "patch unexpected", call: patchCall, repoErr: errDB, wantErr: errDB},
+		{name: "delete get not found", call: delGet, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
+		{name: "delete get unexpected", call: delGet, repoErr: errDB, wantErr: errDB},
+		{name: "delete not found", call: del, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
+		{name: "delete unexpected", call: del, repoErr: errDB, wantErr: errDB},
+		{
+			name: "create distribution get not found", call: createDistributionGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "create distribution get unexpected", call: createDistributionGet, repoErr: errDB, wantErr: errDB},
+		{
+			name: "create distribution name taken", call: createDistribution,
+			repoErr: repository.ErrDuplicateDistributionName, wantErr: ErrDistributionNameTaken,
+		},
+		// The repository was deleted after it was read.
+		{
+			name: "create distribution repository not found", call: createDistribution,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "create distribution unexpected", call: createDistribution, repoErr: errDB, wantErr: errDB},
+		{
+			name: "list distributions get not found", call: listDistributionsGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "list distributions get unexpected", call: listDistributionsGet, repoErr: errDB, wantErr: errDB},
+		{name: "list distributions unexpected", call: listDistributions, repoErr: errDB, wantErr: errDB},
+		{
+			name: "delete distribution get not found", call: deleteDistributionGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "delete distribution get unexpected", call: deleteDistributionGet, repoErr: errDB, wantErr: errDB},
+		{
+			name: "delete distribution not found", call: deleteDistribution,
+			repoErr: repository.ErrDistributionNotFound, wantErr: ErrDistributionNotFound,
+		},
+		{name: "delete distribution unexpected", call: deleteDistribution, repoErr: errDB, wantErr: errDB},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc, repo := newTestService(t)
+			// The repository wraps its errors with context.
+			err := tt.call(t.Context(), svc, repo, fmt.Errorf("query: %w", tt.repoErr))
+
+			servicetest.AssertTranslated(t, err, tt.wantErr, tt.repoErr)
+		})
+	}
+}
+
+// TestRepositoryService_AuthorizationFails checks that failing to decide is an error and never an answer: not
+// access, and not a missing repository, which would hide a broken policy from the logs.
+func TestRepositoryService_AuthorizationFails(t *testing.T) {
+	t.Parallel()
+	errDecision := errors.New("policy failed")
+
+	all := calls(t)
+	all["create"] = func(svc *repositoryService) error {
+		_, err := svc.Create(t.Context(), actor, input)
+		return err
+	}
+	all["list"] = func(svc *repositoryService) error {
+		_, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
+		return err
+	}
+	all["list by name"] = func(svc *repositoryService) error {
+		_, err := svc.List(t.Context(), actor, ListFilter{Name: new("public")}, 0, 5)
+		return err
+	}
+	assertFailed := func(t *testing.T, err error) {
+		t.Helper()
+		require.ErrorIs(t, err, errDecision)
+		require.NotErrorIs(t, err, ErrRepositoryNotFound)
+		assert.NotErrorIs(t, err, authz.ErrDenied)
+	}
+
+	for name, call := range all {
+		t.Run(name+" no decider", func(t *testing.T) {
+			t.Parallel()
+			authorizer := authzmocks.NewMockAuthorizer(t)
+			authorizer.EXPECT().For(mock.Anything, actor).Return(nil, errDecision)
+			// The mock fails the test if the repository is called.
+			svc, _ := newTestServiceWith(t, authorizer)
+
+			assertFailed(t, call(svc))
+		})
+		t.Run(name+" no decision", func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(false, errDecision)
+			// The mock fails the test if the repository writes anything.
+			svc, repo := newTestServiceWith(t, authorizer)
+			repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil).Maybe()
+			repo.EXPECT().ListAll(mock.Anything).Return([]repository.Record{stored}, nil).Maybe()
+
+			assertFailed(t, call(svc))
+		})
+	}
+
+	// The decisions after the actor was allowed to read the repository.
+	for name, call := range calls(t) {
+		if name == "get" {
+			continue
+		}
+		t.Run(name+" no action decision", func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo := newTestServiceWith(t, authorizer)
+			expectReadable(repo, decider)
+			decider.EXPECT().Can(mock.Anything, storedResource).Return(false, errDecision)
+
+			assertFailed(t, call(svc))
+		})
+	}
+
+	// The decision on the name of the name filter, after the actor was allowed to read the repository.
+	t.Run("list by name no name decision", func(t *testing.T) {
+		t.Parallel()
+		authorizer, decider := newDeciding(t)
+		svc, repo := newTestServiceWith(t, authorizer)
+		repo.EXPECT().ListAll(mock.Anything).Return([]repository.Record{stored}, nil)
+		decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+		decider.EXPECT().Can(readName, storedResource).Return(false, errDecision)
+
+		assertFailed(t, all["list by name"](svc))
+	})
+
+	// The field read decisions, after every other decision allowed the request. They come before any write,
+	// so that a failed one can't fail a request whose write succeeded.
+	for _, name := range []string{"create", "get", "list", "replace", "patch"} {
+		t.Run(name+" no field decision", func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			decider.EXPECT().Can(mock.MatchedBy(isReadField), mock.Anything).Return(false, errDecision)
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+			// The mock fails the test if the repository writes anything.
+			svc, repo := newTestServiceWith(t, authorizer)
+			repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil).Maybe()
+			repo.EXPECT().ListAll(mock.Anything).Return([]repository.Record{stored}, nil).Maybe()
+
+			assertFailed(t, all[name](svc))
+		})
+	}
+}

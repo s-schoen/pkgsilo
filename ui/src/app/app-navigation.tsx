@@ -1,4 +1,5 @@
 import IconHome from "@tabler/icons-react/icons/IconHome";
+import IconPackages from "@tabler/icons-react/icons/IconPackages";
 import IconShieldLock from "@tabler/icons-react/icons/IconShieldLock";
 import IconUsers from "@tabler/icons-react/icons/IconUsers";
 import IconUsersGroup from "@tabler/icons-react/icons/IconUsersGroup";
@@ -25,6 +26,14 @@ export function AppNavigation({ onNavigate }: { onNavigate?: () => void }) {
     >
       <NavItem href="/" icon={IconHome} isCurrent={matchRoute({ to: "/" }) !== false}>
         {m.home()}
+      </NavItem>
+      <NavItem
+        href="/repositories"
+        icon={IconPackages}
+        action="repository:read"
+        isCurrent={matchRoute({ to: "/repositories", fuzzy: true }) !== false}
+      >
+        {m.repositories()}
       </NavItem>
       <NavSection title={m.administration()}>
         <NavItem
