@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fixedIdentities } from "@/mocks/identities-data.ts";
-import { fixedRepositories } from "@/mocks/repositories-data.ts";
+import { fixedDistributions, fixedRepositories } from "@/mocks/repositories-data.ts";
 
 describe("fixedRepositories", () => {
   it("holds uniquely named repositories of both formats that refer to fixed identities", () => {
@@ -33,3 +33,38 @@ describe("fixedRepositories", () => {
     expect(fixedRepositories).toEqual(ordered);
   });
 });
+
+describe("fixedDistributions", () => {
+  it("belong to fixed repositories, each name once within its repository, by fixed identities", () => {
+    const identityIds = fixedIdentities.map(({ id }) => id);
+    const repositoryIds = fixedRepositories.map(({ id }) => id);
+    const keys = new Set(
+      fixedDistributions.map(({ repositoryId, name }) => `${repositoryId}/${name}`),
+    );
+
+    expect(keys.size).toBe(fixedDistributions.length);
+    for (const { repositoryId, createdBy } of fixedDistributions) {
+      expect(repositoryIds).toContain(repositoryId);
+      expect(identityIds).toContain(createdBy);
+    }
+    // A repository without distributions shows the tab's empty state.
+    expect(
+      fixedRepositories.some(({ id }) => !fixedDistributions.some((d) => d.repositoryId === id)),
+    ).toBe(true);
+  });
+
+  it("is in the order of the API's lists: by repository, then by creation and name", () => {
+    const ordered = fixedDistributions.toSorted(
+      (a, b) =>
+        repositoryIndex(a.repositoryId) - repositoryIndex(b.repositoryId) ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.name.localeCompare(b.name),
+    );
+
+    expect(fixedDistributions).toEqual(ordered);
+  });
+});
+
+function repositoryIndex(id: string): number {
+  return fixedRepositories.findIndex((repository) => repository.id === id);
+}

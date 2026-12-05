@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { adminId } from "@/mocks/identities-data.ts";
-import { fixedRepositories } from "@/mocks/repositories-data.ts";
+import { fixedDistributions, fixedRepositories } from "@/mocks/repositories-data.ts";
 import { createRepositoriesStore } from "@/mocks/repositories-store.ts";
 
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
 import type { StoreResult } from "@/mocks/problems.ts";
+import type { DistributionRecord } from "@/mocks/repositories-data.ts";
 
 const actorId = "00000000-0000-4000-8000-0000000000aa";
 const newId = "00000000-0000-4000-8000-0000000000bb";
@@ -31,9 +32,31 @@ const el9: RepositoryResponse = {
   description: "",
 };
 
-function storeOf(repositories: Array<RepositoryResponse> = [internal, el9]) {
+// bookworm and trixie, the distributions of internal, in the order they were created.
+const bookworm: DistributionRecord = {
+  repositoryId: internal.id,
+  name: "bookworm",
+  createdBy: adminId,
+  createdAt: "2026-01-02T00:00:00Z",
+};
+const trixie: DistributionRecord = {
+  ...bookworm,
+  name: "trixie",
+  createdAt: "2026-01-03T00:00:00Z",
+};
+
+// The distribution of a record, as the API answers it.
+function responseOf({ name, createdBy, createdAt }: DistributionRecord) {
+  return { name, createdBy, createdAt };
+}
+
+function storeOf(
+  repositories: Array<RepositoryResponse> = [internal, el9],
+  distributions: Array<DistributionRecord> = [bookworm, trixie],
+) {
   return createRepositoriesStore({
     repositories,
+    distributions,
     actorId: () => actorId,
     now: () => at,
     newId: () => newId,
@@ -60,10 +83,20 @@ const invalidBody = "https://pkgsilo/problems/invalid-body";
 const controlCharacters = "must not contain control characters other than tabs and line breaks";
 
 describe("createRepositoriesStore", () => {
-  it("starts with the fixed repositories", () => {
+  it("starts with the fixed repositories and their distributions", () => {
     const store = createRepositoriesStore({ actorId: () => actorId });
 
     expect(store.list({ offset: 0, limit: 100 }).data).toEqual(fixedRepositories);
+    const listed = fixedRepositories.flatMap(
+      ({ id }) => valueOf(store.listDistributions(id, { offset: 0, limit: 100 })).data,
+    );
+    expect(listed).toEqual(fixedDistributions.map(responseOf));
+  });
+
+  it("starts without distributions for repositories of the caller's", () => {
+    const store = createRepositoriesStore({ repositories: [internal], actorId: () => actorId });
+
+    expect(valueOf(store.listDistributions(internal.id, page)).data).toEqual([]);
   });
 
   it("lists a page in the order of creation, with only the visible ones and the name", () => {
@@ -190,5 +223,91 @@ describe("createRepositoriesStore", () => {
     expect(problemOf(store.get(internal.id))).toMatchObject({ status: 404 });
     expect(problemOf(store.remove(internal.id))).toMatchObject({ status: 404 });
     expect(store.list(page).data).toEqual([el9]);
+  });
+
+  it("lists a page of a repository's distributions in the order of creation", () => {
+    const store = storeOf();
+
+    expect(valueOf(store.listDistributions(internal.id, { offset: 1, limit: 1 }))).toEqual({
+      data: [responseOf(trixie)],
+      pagination: { offset: 1, limit: 1, nextOffset: null },
+    });
+    expect(valueOf(store.listDistributions(el9.id, page)).data).toEqual([]);
+    expect(problemOf(store.listDistributions(unknownId, page))).toMatchObject({ status: 404 });
+  });
+
+  it("creates a distribution as the actor, at now", () => {
+    const store = storeOf();
+
+    const created = valueOf(store.createDistribution(el9.id, { name: "el9.4" }));
+
+    expect(created).toEqual({ name: "el9.4", createdBy: actorId, createdAt: at.toISOString() });
+    expect(valueOf(store.listDistributions(el9.id, page)).data).toEqual([created]);
+  });
+
+  it("checks a distribution's body, and its repository", () => {
+    const store = storeOf();
+
+    expect(problemOf(store.createDistribution(internal.id, { name: "Sid" }))).toMatchObject({
+      type: invalidBody,
+      errors: [
+        {
+          pointer: "#/name",
+          detail:
+            "must consist of lowercase letters and digits, optionally separated by single '.', '_' or '-'",
+        },
+      ],
+    });
+    expect(problemOf(store.createDistribution(internal.id, {}))).toMatchObject({
+      type: invalidBody,
+      errors: [{ pointer: "#/name", detail: "cannot be blank" }],
+    });
+    expect(problemOf(store.createDistribution(internal.id, { name: 1 }))).toMatchObject({
+      status: 400,
+    });
+    expect(store.checkDistribution({ name: "sid", other: true })).toMatchObject({ status: 400 });
+    expect(problemOf(store.createDistribution(unknownId, { name: "sid" }))).toMatchObject({
+      status: 404,
+      type: "https://pkgsilo/problems/repository-not-found",
+    });
+  });
+
+  it("answers a taken name with distribution-name-taken, only within its repository", () => {
+    const store = storeOf();
+
+    expect(problemOf(store.createDistribution(internal.id, { name: "bookworm" }))).toMatchObject({
+      status: 409,
+      type: "https://pkgsilo/problems/distribution-name-taken",
+    });
+    expect(valueOf(store.createDistribution(el9.id, { name: "bookworm" })).name).toBe("bookworm");
+  });
+
+  it("removes a distribution, and answers a missing one with distribution-not-found", () => {
+    const store = storeOf();
+
+    expect(valueOf(store.removeDistribution(internal.id, "bookworm"))).toBeUndefined();
+    expect(valueOf(store.listDistributions(internal.id, page)).data).toEqual([responseOf(trixie)]);
+    expect(problemOf(store.removeDistribution(internal.id, "bookworm"))).toMatchObject({
+      status: 404,
+      type: "https://pkgsilo/problems/distribution-not-found",
+    });
+    expect(problemOf(store.removeDistribution(unknownId, "trixie"))).toMatchObject({
+      type: "https://pkgsilo/problems/repository-not-found",
+    });
+  });
+
+  it("removes a repository's distributions with it", () => {
+    // A new repository gets the id of the removed one.
+    const store = createRepositoriesStore({
+      repositories: [internal],
+      distributions: [bookworm],
+      actorId: () => actorId,
+      newId: () => internal.id,
+    });
+
+    valueOf(store.remove(internal.id));
+    valueOf(store.create({ name: "internal", format: "deb" }));
+
+    expect(valueOf(store.listDistributions(internal.id, page)).data).toEqual([]);
   });
 });

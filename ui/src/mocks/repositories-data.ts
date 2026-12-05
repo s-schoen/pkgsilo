@@ -51,3 +51,48 @@ export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
     updatedAt: "2026-09-14T08:15:00Z",
   },
 ];
+
+// A distribution of a repository, as the mock API stores it: the API's DistributionResponse with
+// the repository it belongs to.
+export type DistributionRecord = {
+  repositoryId: string;
+  name: string;
+  createdBy: string;
+  createdAt: string;
+};
+
+// The distributions that the mock API starts with, on every page load: APT suites in the deb
+// repositories, release directories in the rpm one, and none in third-party. They're in the order
+// the API lists them per repository: by creation, then by name.
+export const fixedDistributions: ReadonlyArray<DistributionRecord> = [
+  {
+    repositoryId: fixedRepositories[0].id,
+    name: "bookworm",
+    createdBy: adminId,
+    createdAt: "2026-01-06T10:01:00Z",
+  },
+  {
+    repositoryId: fixedRepositories[0].id,
+    name: "trixie",
+    createdBy: adminId,
+    createdAt: "2026-06-10T08:00:00Z",
+  },
+  {
+    repositoryId: fixedRepositories[1].id,
+    name: "el9",
+    createdBy: adminId,
+    createdAt: "2026-01-06T10:06:00Z",
+  },
+  {
+    repositoryId: fixedRepositories[2].id,
+    name: "stable",
+    createdBy: idOf("grace.hopper"),
+    createdAt: "2026-03-02T09:31:00Z",
+  },
+  {
+    repositoryId: fixedRepositories[2].id,
+    name: "testing",
+    createdBy: idOf("grace.hopper"),
+    createdAt: "2026-03-02T09:31:00Z",
+  },
+];

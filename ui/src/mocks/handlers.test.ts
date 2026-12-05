@@ -157,10 +157,15 @@ describe("createHandlers", () => {
     expect(asAdmin[0].allowedActions).toEqual([
       "repository:delete",
       "repository:update:description",
+      "repository:readDistributions",
+      "repository:createDistribution",
+      "repository:deleteDistribution",
     ]);
     await signInAs("reader");
 
-    expect((await listRepositories()).data.data[0].allowedActions).toEqual([]);
+    expect((await listRepositories()).data.data[0].allowedActions).toEqual([
+      "repository:readDistributions",
+    ]);
   });
 
   it("lists only the actor's own permissions", async () => {

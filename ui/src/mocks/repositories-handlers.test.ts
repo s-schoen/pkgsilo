@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   createRepository,
+  createRepositoryDistribution,
   deleteRepository,
+  deleteRepositoryDistribution,
   getRepository,
   listRepositories,
+  listRepositoryDistributions,
   patchRepository,
   replaceRepository,
 } from "@/api/gen/client/repositories/repositories.ts";
@@ -45,7 +48,13 @@ function serveAs(actor: Actor) {
   );
 }
 
-const everyRepositoryAction = ["repository:delete", "repository:update:description"];
+const everyRepositoryAction = [
+  "repository:delete",
+  "repository:update:description",
+  "repository:readDistributions",
+  "repository:createDistribution",
+  "repository:deleteDistribution",
+];
 
 // The handlers over a store of the fixed repositories, through the generated client, as the UI
 // calls them.
@@ -136,6 +145,54 @@ describe("createRepositoriesHandlers", () => {
 
     expect((await errorOf(getRepository(internal.id))).status).toBe(404);
     expect((await listRepositories()).data.data.map(({ id }) => id)).not.toContain(internal.id);
+    expect((await errorOf(listRepositoryDistributions(internal.id))).status).toBe(404);
+  });
+
+  it("lists a repository's distributions in the order of creation", async () => {
+    const response = await listRepositoryDistributions(internal.id, { offset: 0, limit: 1 });
+
+    expect(response.data.data.map(({ name }) => name)).toEqual(["bookworm"]);
+    expect(response.data.pagination).toEqual({ offset: 0, limit: 1, nextOffset: 1 });
+  });
+
+  it("creates a distribution with its Location, and deletes it", async () => {
+    const created = await createRepositoryDistribution(internal.id, { name: "sid" });
+
+    expect(created.status).toBe(201);
+    expect(created.headers.get("Location")).toBe(
+      `/api/v1/repositories/${internal.id}/distributions/sid`,
+    );
+    expect(created.data.data).toMatchObject({ name: "sid", createdBy: adminId });
+    expect((await deleteRepositoryDistribution(internal.id, "sid")).status).toBe(204);
+    expect(
+      (await listRepositoryDistributions(internal.id)).data.data.map(({ name }) => name),
+    ).toEqual(["bookworm", "trixie"]);
+  });
+
+  it("answers the distributions' problems", async () => {
+    expect(
+      await errorOf(createRepositoryDistribution(internal.id, { name: "bookworm" })),
+    ).toMatchObject({
+      status: 409,
+      info: { type: "https://pkgsilo/problems/distribution-name-taken" },
+    });
+    expect(await errorOf(createRepositoryDistribution(internal.id, { name: "Sid" }))).toMatchObject(
+      { status: 422, info: { errors: [{ pointer: "#/name" }] } },
+    );
+    expect(await errorOf(deleteRepositoryDistribution(internal.id, "sid"))).toMatchObject({
+      status: 404,
+      info: { type: "https://pkgsilo/problems/distribution-not-found" },
+    });
+    for (const request of [
+      listRepositoryDistributions(unknownId),
+      createRepositoryDistribution(unknownId, { name: "sid" }),
+      deleteRepositoryDistribution(unknownId, "sid"),
+    ]) {
+      expect(await errorOf(request)).toMatchObject({
+        status: 404,
+        info: { type: "https://pkgsilo/problems/repository-not-found" },
+      });
+    }
   });
 });
 
@@ -149,8 +206,11 @@ describe("createRepositoriesHandlers for the reader and self", () => {
       fixedRepositories.map(({ description }) => description),
     );
     expect(response.data.data.map(({ allowedActions }) => allowedActions)).toEqual(
-      fixedRepositories.map(() => []),
+      fixedRepositories.map(() => ["repository:readDistributions"]),
     );
+    expect(
+      (await listRepositoryDistributions(internal.id)).data.data.map(({ name }) => name),
+    ).toEqual(["bookworm", "trixie"]);
   });
 
   it("denies every write", async () => {
@@ -185,5 +245,11 @@ describe("createRepositoriesHandlers for the reader and self", () => {
       name: internal.name,
       description: internal.description,
     });
+    for (const request of [
+      createRepositoryDistribution(internal.id, { name: "sid" }),
+      deleteRepositoryDistribution(internal.id, "bookworm"),
+    ]) {
+      expect(await errorOf(request)).toMatchObject({ status: 403, info: { type: "about:blank" } });
+    }
   });
 });
