@@ -33,3 +33,11 @@ type Patch struct {
 	UpdatedBy   uuid.UUID
 	UpdatedAt   time.Time
 }
+
+// DistributionRecord is the stored form of a distribution of a repository, one row of the distributions table.
+type DistributionRecord struct {
+	RepositoryID uuid.UUID `db:"repository_id"`
+	Name         string    `db:"name"`
+	CreatedBy    uuid.UUID `db:"created_by"`
+	CreatedAt    time.Time `db:"created_at"`
+}

@@ -11,13 +11,16 @@ import (
 // Docs describes the repository endpoints of Routes in the OpenAPI document.
 func Docs() openapi.Section {
 	id := openapi.PathID("id", "The ID of the repository.")
+	name := openapi.PathString("name", "The name of the distribution.")
 	// writeProblems are the problems of a request that changes a repository.
 	writeProblems := []envelope.ProblemType{envelope.ForbiddenProblem, request.FieldsDeniedType, repositoryNotFoundType}
 
 	return openapi.Section{
 		Name: "Repositories",
 		Description: "A repository is a named container for the packages of one format, deb or rpm, that pkgsilo " +
-			"hosts. Its name and format are fixed at creation. Fields that the policies don't allow the caller to " +
+			"hosts. Its name and format are fixed at creation. A distribution is a named part of a repository " +
+			"with a metadata index of its own, an APT suite or an RPM directory with its own repodata, which " +
+			"clients configure together with the repository. Fields that the policies don't allow the caller to " +
 			"read are absent from a response.",
 		Operations: []openapi.Operation{
 			{
@@ -68,6 +71,35 @@ func Docs() openapi.Section {
 				Parameters:  []openapi.Parameter{id},
 				Responses:   []openapi.Response{openapi.NoContent("The repository is deleted.")},
 				Problems:    []envelope.ProblemType{envelope.ForbiddenProblem, repositoryNotFoundType},
+			},
+			{
+				Method: http.MethodGet, Pattern: "/{id}/distributions", ID: "listRepositoryDistributions",
+				Summary:     "List repository distributions",
+				Description: "Lists the distributions of a repository, oldest first.",
+				Parameters:  []openapi.Parameter{id},
+				Responses:   []openapi.Response{openapi.Collection[DistributionResponse]("A page of distributions.")},
+				Problems:    []envelope.ProblemType{envelope.ForbiddenProblem, repositoryNotFoundType},
+			},
+			{
+				Method: http.MethodPost, Pattern: "/{id}/distributions", ID: "createRepositoryDistribution",
+				Summary:     "Create a repository distribution",
+				Description: "Creates an empty distribution in a repository.",
+				Parameters:  []openapi.Parameter{id},
+				Body:        openapi.JSONBody[CreateDistributionRequest]("The new distribution."),
+				Responses:   []openapi.Response{openapi.Created[DistributionResponse]("The new distribution.")},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, repositoryNotFoundType, distributionNameTakenType,
+				},
+			},
+			{
+				Method: http.MethodDelete, Pattern: "/{id}/distributions/{name}", ID: "deleteRepositoryDistribution",
+				Summary:     "Delete a repository distribution",
+				Description: "Deletes a distribution of a repository. This can't be undone.",
+				Parameters:  []openapi.Parameter{id, name},
+				Responses:   []openapi.Response{openapi.NoContent("The distribution is deleted.")},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, repositoryNotFoundType, distributionNotFoundType,
+				},
 			},
 		},
 	}

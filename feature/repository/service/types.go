@@ -1,5 +1,5 @@
 // Package service implements the repository domain: the named containers for the packages of one format that
-// pkgsilo hosts, and the rules for managing them.
+// pkgsilo hosts, their distributions, and the rules for managing them.
 package service
 
 import (
@@ -47,6 +47,8 @@ var (
 		validation.Required,
 		validation.In(FormatDeb, FormatRPM).Error("must be one of deb and rpm"),
 	}
+	// DistributionNameRules are the rules of a distribution name, which are those of a repository name.
+	DistributionNameRules = NameRules
 	// DescriptionRules are the rules of a repository description: any text, which may span lines and be
 	// empty, without control characters other than tabs and line breaks.
 	DescriptionRules = []validation.Rule{
@@ -100,4 +102,14 @@ type RepositoryPatch struct {
 type ListFilter struct {
 	// Name, if set, keeps only the repository with exactly this name, if the actor may read its name.
 	Name *string
+}
+
+// Distribution is a named part of a repository with a metadata index of its own: an APT suite under
+// dists/<name>/, or an RPM directory with its own repodata/. Its name is unique within its repository and fixed
+// at creation.
+type Distribution struct {
+	Name string
+	// CreatedBy is the identity, or audit.SystemActor, that created the distribution, and CreatedAt is when.
+	CreatedBy uuid.UUID
+	CreatedAt time.Time
 }
