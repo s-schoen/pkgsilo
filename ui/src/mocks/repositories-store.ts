@@ -1,16 +1,19 @@
 import { badRequest, invalidBody, memberPointer } from "@/mocks/problems.ts";
-import { fixedRepositories } from "@/mocks/repositories-data.ts";
+import { fixedDistributions, fixedRepositories } from "@/mocks/repositories-data.ts";
 import { pageOf } from "@/mocks/requests.ts";
 
+import type { DistributionResponse } from "@/api/gen/client/model/distributionResponse.ts";
 import type { Pagination } from "@/api/gen/client/model/pagination.ts";
 import type { Problem } from "@/api/gen/client/model/problem.ts";
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
 import type { RepositoryResponseFormat } from "@/api/gen/client/model/repositoryResponseFormat.ts";
 import type { ValidationError } from "@/api/gen/client/model/validationError.ts";
 import type { StoreResult } from "@/mocks/problems.ts";
+import type { DistributionRecord } from "@/mocks/repositories-data.ts";
 import type { PageRequest } from "@/mocks/requests.ts";
 
 export type RepositoryPage = { data: Array<RepositoryResponse>; pagination: Pagination };
+export type DistributionPage = { data: Array<DistributionResponse>; pagination: Pagination };
 
 // The fields of a create or replace request, and of a merge patch, as the request's JSON holds
 // them: the store checks them, as the API does, so they may be of any type.
@@ -20,8 +23,8 @@ type RepositoryBody = Record<string, unknown>;
 // empties when the body leaves it out, and a merge patch only the description, if it sets it.
 export type RepositoryWrite = "create" | "replace" | "patch";
 
-// The repositories, as the API stores them, in the order of creation. Who may do what, the handlers
-// check (repositories-handlers.ts).
+// The repositories and their distributions, as the API stores them, in the order of creation. Who
+// may do what, the handlers check (repositories-handlers.ts).
 export type RepositoriesStore = {
   // A page of the repositories, oldest first: with visible, only those that it keeps, and with
   // name, only the one with exactly that name, before the page is cut.
@@ -37,12 +40,25 @@ export type RepositoriesStore = {
   create: (body: RepositoryBody) => StoreResult<RepositoryResponse>;
   replace: (id: string, body: RepositoryBody) => StoreResult<RepositoryResponse>;
   patch: (id: string, body: RepositoryBody) => StoreResult<RepositoryResponse>;
+  // Deletes the repository with this id and its distributions.
   remove: (id: string) => StoreResult<undefined>;
+  // A page of the repository's distributions, in the order they were created.
+  listDistributions: (repositoryId: string, page: PageRequest) => StoreResult<DistributionPage>;
+  // The problem of an invalid body of a distribution's create, which it would answer, if any.
+  checkDistribution: (body: RepositoryBody) => Problem | undefined;
+  createDistribution: (
+    repositoryId: string,
+    body: RepositoryBody,
+  ) => StoreResult<DistributionResponse>;
+  removeDistribution: (repositoryId: string, name: string) => StoreResult<undefined>;
 };
 
 export type RepositoriesStoreOptions = {
   // The repositories that the store starts with: fixedRepositories by default.
   repositories?: ReadonlyArray<RepositoryResponse>;
+  // Their distributions that the store starts with: fixedDistributions by default, and none with
+  // repositories of the caller's.
+  distributions?: ReadonlyArray<DistributionRecord>;
   // The identity whose changes the store records in createdBy and updatedBy: the signed-in one,
   // which a sign-in changes.
   actorId: () => string;
@@ -65,6 +81,20 @@ const repositoryNameTaken: Problem = {
   title: "Repository name taken",
   status: 409,
   detail: "The repository name is already taken.",
+};
+
+const distributionNameTaken: Problem = {
+  type: "https://pkgsilo/problems/distribution-name-taken",
+  title: "Distribution name taken",
+  status: 409,
+  detail: "The repository already has a distribution with this name.",
+};
+
+export const distributionNotFound: Problem = {
+  type: "https://pkgsilo/problems/distribution-not-found",
+  title: "Distribution not found",
+  status: 404,
+  detail: "The repository has no distribution with this name.",
 };
 
 // The rules of the service (feature/repository/service), with the messages of its validation.
@@ -140,6 +170,21 @@ function validate(body: RepositoryBody, write: RepositoryWrite): Problem | undef
   return errors.length === 0 ? undefined : invalidBody(errors);
 }
 
+// The problem of a distribution's create body, if any: only a name, with a repository name's rules.
+function validateDistribution(body: RepositoryBody): Problem | undefined {
+  if (Object.keys(body).some((member) => member !== "name")) {
+    return badRequest;
+  }
+  const { name } = body;
+  if (name !== undefined && name !== null && typeof name !== "string") {
+    return badRequest;
+  }
+  const detail = typeof name === "string" ? fieldRules.name(name) : "cannot be blank";
+  return detail === undefined
+    ? undefined
+    : invalidBody([{ pointer: memberPointer("name"), detail }]);
+}
+
 // An in-memory store of repositories that answers as the API's repositories do, for the mock API
 // of `task ui:dev:mock`. Every persona may read every field, so no field is ever absent.
 export function createRepositoriesStore(options: RepositoriesStoreOptions): RepositoriesStore {
@@ -150,6 +195,14 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
       { ...repository },
     ]),
   );
+  let distributions: Array<DistributionRecord> = (
+    options.distributions ?? (options.repositories === undefined ? fixedDistributions : [])
+  ).map((distribution) => ({ ...distribution }));
+
+  const hasDistribution = (repositoryId: string, name: string) =>
+    distributions.some(
+      (distribution) => distribution.repositoryId === repositoryId && distribution.name === name,
+    );
 
   // Names are unique across both formats.
   const isTaken = (name: string) =>
@@ -235,9 +288,54 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
 
     patch: (id, body) => write(id, body, "patch"),
 
-    remove: (id) =>
-      repositories.delete(id)
-        ? { ok: true, value: undefined }
-        : { ok: false, problem: repositoryNotFound },
+    remove: (id) => {
+      if (!repositories.delete(id)) {
+        return { ok: false, problem: repositoryNotFound };
+      }
+      distributions = distributions.filter((distribution) => distribution.repositoryId !== id);
+      return { ok: true, value: undefined };
+    },
+
+    listDistributions: (repositoryId, page) => {
+      if (!repositories.has(repositoryId)) {
+        return { ok: false, problem: repositoryNotFound };
+      }
+      const listed = distributions
+        .filter((distribution) => distribution.repositoryId === repositoryId)
+        .map(({ name, createdBy, createdAt }) => ({ name, createdBy, createdAt }));
+      return { ok: true, value: pageOf(listed, page) };
+    },
+
+    checkDistribution: validateDistribution,
+
+    createDistribution: (repositoryId, body) => {
+      const invalid = validateDistribution(body);
+      if (invalid !== undefined) {
+        return { ok: false, problem: invalid };
+      }
+      if (!repositories.has(repositoryId)) {
+        return { ok: false, problem: repositoryNotFound };
+      }
+      const name = String(body.name);
+      if (hasDistribution(repositoryId, name)) {
+        return { ok: false, problem: distributionNameTaken };
+      }
+      const distribution = { name, createdBy: actorId(), createdAt: now().toISOString() };
+      distributions.push({ repositoryId, ...distribution });
+      return { ok: true, value: { ...distribution } };
+    },
+
+    removeDistribution: (repositoryId, name) => {
+      if (!repositories.has(repositoryId)) {
+        return { ok: false, problem: repositoryNotFound };
+      }
+      if (!hasDistribution(repositoryId, name)) {
+        return { ok: false, problem: distributionNotFound };
+      }
+      distributions = distributions.filter(
+        (distribution) => distribution.repositoryId !== repositoryId || distribution.name !== name,
+      );
+      return { ok: true, value: undefined };
+    },
   };
 }

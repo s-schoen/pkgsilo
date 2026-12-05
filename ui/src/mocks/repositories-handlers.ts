@@ -13,6 +13,8 @@ import type { RepositoriesStore, RepositoryWrite } from "@/mocks/repositories-st
 
 const collectionPath = "*/api/v1/repositories";
 const resourcePath = `${collectionPath}/:id`;
+const distributionsPath = `${resourcePath}/distributions`;
+const distributionPath = `${distributionsPath}/:name`;
 
 const forbidden = forbiddenWith("The policies do not allow this action on the repository.");
 
@@ -21,13 +23,15 @@ const forbidden = forbiddenWith("The policies do not allow this action on the re
 const createFields = ["name", "format", "description"] as const;
 const updateFields = ["description"] as const;
 
-// The handlers of the repository endpoints over repositories, for the mock API of `task
-// ui:dev:mock`, as actor: every repository carries the actions that actor may do to it
+// The handlers of the repository and distribution endpoints over repositories, for the mock API of
+// `task ui:dev:mock`, as actor: every repository carries the actions that actor may do to it
 // (allowedActions), a repository that actor may not read answers like a missing one, a delete that
 // it may not do 403, a write of a field that it may not set fields-denied. They check in the API's
 // order: the body, the repository, the fields, then the name's uniqueness, which the store checks.
 // ?name= keeps only the repository with that name, as the API's filter does for an actor that may
-// read the names, as every persona may.
+// read the names, as every persona may. The distributions' endpoints check the repository first,
+// then their action on it (repository:readDistributions, repository:createDistribution,
+// repository:deleteDistribution).
 export function createRepositoriesHandlers(repositories: RepositoriesStore, actor: () => Actor) {
   const allows = (action: string, id?: string) => isAllowed(actor(), action, id);
   const withActions = (repository: RepositoryResponse): RepositoryResponse => ({
@@ -144,6 +148,50 @@ export function createRepositoriesHandlers(repositories: RepositoriesStore, acto
         return problemResponse(problem);
       }
       const result = repositories.remove(params.id);
+      return result.ok ? new HttpResponse(null, { status: 204 }) : problemResponse(result.problem);
+    }),
+
+    http.get<{ id: string }>(distributionsPath, ({ params, request }) => {
+      const page = parsePage(new URL(request.url));
+      if (!page.ok) {
+        return problemResponse(page.problem);
+      }
+      const problem = checkRepository(params.id, "repository:readDistributions");
+      if (problem !== undefined) {
+        return problemResponse(problem);
+      }
+      const result = repositories.listDistributions(params.id, page.value);
+      return result.ok ? HttpResponse.json(result.value) : problemResponse(result.problem);
+    }),
+
+    http.post<{ id: string }>(distributionsPath, async ({ params, request }) => {
+      const body = await readBody(request);
+      if (!body.ok) {
+        return problemResponse(body.problem);
+      }
+      const problem =
+        repositories.checkDistribution(body.value) ??
+        checkRepository(params.id, "repository:createDistribution");
+      if (problem !== undefined) {
+        return problemResponse(problem);
+      }
+      const result = repositories.createDistribution(params.id, body.value);
+      if (!result.ok) {
+        return problemResponse(result.problem);
+      }
+      const location = `${new URL(request.url).pathname}/${result.value.name}`;
+      return HttpResponse.json(
+        { data: result.value },
+        { status: 201, headers: { Location: location } },
+      );
+    }),
+
+    http.delete<{ id: string; name: string }>(distributionPath, ({ params }) => {
+      const problem = checkRepository(params.id, "repository:deleteDistribution");
+      if (problem !== undefined) {
+        return problemResponse(problem);
+      }
+      const result = repositories.removeDistribution(params.id, params.name);
       return result.ok ? new HttpResponse(null, { status: 204 }) : problemResponse(result.problem);
     }),
   ];
