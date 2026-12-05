@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 
 import {
   CreateRepositoryBody,
+  CreateRepositoryDistributionBody,
   PatchRepositoryBody,
 } from "@/api/gen/zod/repositories/repositories.zod.ts";
 import { m } from "@/paraglide/messages.js";
@@ -9,7 +10,7 @@ import { m } from "@/paraglide/messages.js";
 import type { RepositoryResponseFormat } from "@/api/gen/client/model/repositoryResponseFormat.ts";
 
 // The rules of a repository's fields, as the API's service checks them (feature/repository/service:
-// NameRules, FormatRules, DescriptionRules): the generated schemas check only the types, since the
+// NameRules, FormatRules, DescriptionRules, DistributionNameRules): the generated schemas check only the types, since the
 // API states the rules in descriptions. The messages are functions, so that they follow the locale
 // at the time of the check.
 
@@ -52,3 +53,15 @@ export const newRepositoryFormSchema = z.object({
     .refine((value) => value !== null, { error: () => m.repositoryFormatRequired() }),
   description: repositoryDescriptionSchema,
 });
+
+// A distribution's name, with the rules of a repository's, which can't be changed once it's
+// created either.
+export const distributionNameSchema = CreateRepositoryDistributionBody.shape.name
+  .refine((value) => value !== "", { error: () => m.repositoryDistributionNameRequired() })
+  .regex(namePattern, { error: () => m.repositoryDistributionNameInvalid() });
+
+// The values of the create distribution dialog's form.
+export type NewDistributionFormValues = { name: string };
+
+// The rules of the create distribution dialog's form: a name.
+export const newDistributionFormSchema = z.object({ name: distributionNameSchema });

@@ -54,9 +54,13 @@ const hidden: RepositoryResponse = {
 // delete removed, so that the list's refetch after it lists what's left.
 let stored: Array<RepositoryResponse> = [];
 
-// The API's lists: the repositories, and the identities that resolve who created and changed them.
+// The API's lists: the repositories, the identities that resolve who created and changed them,
+// and the repositories' distributions, of which there are none.
 function lists() {
   return [
+    http.get("/api/v1/repositories/:id/distributions", () =>
+      HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
+    ),
     getListRepositoriesMockHandler(() => ({
       data: stored,
       pagination: { offset: 0, limit: 100, nextOffset: null },

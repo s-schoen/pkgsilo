@@ -478,5 +478,65 @@
   "repositoryCreate": "Erstellen",
   "repositoryCreated": "{name} erstellt.",
   "repositoryCreateFailed": "Das Repository konnte nicht erstellt werden. Versuche es gleich noch einmal.",
-  "repositoryCreateForbidden": "Du darfst keine Repositorys erstellen."
+  "repositoryCreateForbidden": "Du darfst keine Repositorys erstellen.",
+  "repositoryTabs": "Bereiche des Repositorys",
+  "repositoryDistributions": "Distributionen",
+  "repositoryDistributionName": "Name",
+  "repositoryDistributionCreatedBy": "Erstellt von",
+  "repositoryDistributionCreatedAt": "Erstellt",
+  "repositoryDistributionsEmpty": "Noch keine Distributionen.",
+  "repositoryDistributionsHidden": "Du darfst Distributionen erstellen, aber nicht sehen, welche es gibt.",
+  "repositoryDistributionNew": "Neue Distribution",
+  "repositoryDistributionNameHint": "Zum Beispiel bookworm oder stable. Der Name lässt sich später nicht ändern.",
+  "repositoryDistributionNameRequired": "Gib einen Namen ein.",
+  "repositoryDistributionNameInvalid": "Verwende 1 bis 64 Kleinbuchstaben und Ziffern, getrennt durch einzelne Punkte, Unterstriche oder Bindestriche.",
+  "repositoryDistributionNameTaken": "Das Repository hat schon eine Distribution mit diesem Namen.",
+  "repositoryDistributionCreate": "Erstellen",
+  "repositoryDistributionCreated": "{name} erstellt.",
+  "repositoryDistributionCreateForbidden": "Du darfst in diesem Repository keine Distributionen erstellen.",
+  "repositoryDistributionCreateFailed": "Die Distribution konnte nicht erstellt werden. Versuche es gleich noch einmal.",
+  "repositoryDistributionDelete": "Löschen",
+  "repositoryDistributionsDeleteTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Distribution löschen?",
+        "countPlural=other": "{count} Distributionen löschen?"
+      }
+    }
+  ],
+  "repositoryDistributionsDeleteDescription": "Clients, die sie nutzen, finden sie danach nicht mehr. Das lässt sich nicht rückgängig machen.",
+  "repositoryDistributionDeleted": "{name} gelöscht.",
+  "repositoryDistributionsDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Distribution gelöscht.",
+        "countPlural=other": "{count} Distributionen gelöscht."
+      }
+    }
+  ],
+  "repositoryDistributionsDeletedPartly": "{deleted} von {count} Distributionen gelöscht. Die übrigen konnten nicht gelöscht werden.",
+  "repositoryDistributionsDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Die Distribution konnte nicht gelöscht werden. Versuche es gleich noch einmal.",
+        "countPlural=other": "Die Distributionen konnten nicht gelöscht werden. Versuche es gleich noch einmal."
+      }
+    }
+  ],
+  "repositoryDistributionsDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst diese Distribution nicht löschen.",
+        "countPlural=other": "Du darfst diese Distributionen nicht löschen."
+      }
+    }
+  ]
 }

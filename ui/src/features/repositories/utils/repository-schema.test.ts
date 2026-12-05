@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  distributionNameSchema,
   newRepositoryFormSchema,
   repositoryDescriptionSchema,
   repositoryNameSchema,
@@ -60,4 +61,21 @@ describe("newRepositoryFormSchema", () => {
       errorOf(newRepositoryFormSchema, { name: "Internal", format: "deb", description: "" }),
     ).toBe(m.repositoryNameInvalid());
   });
+});
+
+describe("distributionNameSchema", () => {
+  it.each(["a", "bookworm", "el9.4", "stable-updates", "a".repeat(64)])("accepts %s", (value) => {
+    expect(errorOf(distributionNameSchema, value)).toBeUndefined();
+  });
+
+  it("requires a name", () => {
+    expect(errorOf(distributionNameSchema, "")).toBe(m.repositoryDistributionNameRequired());
+  });
+
+  it.each(["Bookworm", "stable--updates", "-sid", "sid-", "sid main", "a/b", "a".repeat(65)])(
+    "rejects %j",
+    (value) => {
+      expect(errorOf(distributionNameSchema, value)).toBe(m.repositoryDistributionNameInvalid());
+    },
+  );
 });

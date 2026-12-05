@@ -1,3 +1,4 @@
+import IconStack2 from "@tabler/icons-react/icons/IconStack2";
 import IconTrash from "@tabler/icons-react/icons/IconTrash";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
@@ -8,16 +9,22 @@ import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ActionMenu } from "@/components/ui/menu";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
+import { DistributionsTab } from "@/features/repositories/components/distributions-tab.tsx";
 import { RepositoryDescription } from "@/features/repositories/components/repository-description.tsx";
 import { RepositoryProperties } from "@/features/repositories/components/repository-properties.tsx";
 import { useDeleteRepositories } from "@/features/repositories/hooks/use-delete-repositories.ts";
 import { useRepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
 import { useSaveRepositoryDescription } from "@/features/repositories/hooks/use-save-repository-description.ts";
 import { repositoryName } from "@/features/repositories/utils/repository-name.ts";
+import { repositoryTabs } from "@/features/repositories/utils/repository-tabs.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
+import type { RepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
+import type { RepositoryTab } from "@/features/repositories/utils/repository-tabs.ts";
+import type { Key } from "react";
 
 const route = getRouteApi("/_authenticated/repositories/$id");
 
@@ -26,7 +33,9 @@ const route = getRouteApi("/_authenticated/repositories/$id");
 // which the route's loader has loaded. The user edits the description in its editor, where the
 // actor may update it. A repository that isn't there, since it doesn't exist or the actor can't
 // read it, is a page that doesn't exist. A description that the actor can't read leaves its
-// section out. The header's ⋯ menu deletes the repository with everything in it, where the actor
+// section out. Below it, the repository's tabs: its distributions, where the actor may read or
+// create them; the selected tab is the URL's ?tab=, and without a visible tab there's no tab bar.
+// The header's ⋯ menu deletes the repository with everything in it, where the actor
 // may (useRepositoryPermissions); without it, there's no menu. The breadcrumb "Repositories" links
 // to the list only where the actor may open it.
 export function RepositoryPage() {
@@ -54,11 +63,12 @@ type RepositoryDetailsProps = {
   onDeletingChange: (repository: RepositoryResponse | undefined) => void;
 };
 
-// The page of a repository that's there: its header, title, description and sidebar.
+// The page of a repository that's there: its header, title, description, tabs and sidebar.
 function RepositoryDetails({ repository, onDeletingChange }: RepositoryDetailsProps) {
   const save = useSaveRepositoryDescription(repository.id);
   const permissions = useRepositoryPermissions();
-  const { canDelete, canEdit } = permissions.of(repository);
+  const repositoryPermissions = permissions.of(repository);
+  const { canDelete, canEdit } = repositoryPermissions;
   const name = repositoryName(repository);
 
   return (
@@ -89,8 +99,46 @@ function RepositoryDetails({ repository, onDeletingChange }: RepositoryDetailsPr
             onSave={save}
           />
         )}
+        <RepositoryTabs repositoryId={repository.id} permissions={repositoryPermissions} />
       </DetailLayout>
     </>
+  );
+}
+
+type RepositoryTabsProps = {
+  repositoryId: string;
+  // What the signed-in identity may do to the repository, which decides the visible tabs.
+  permissions: RepositoryPermissions;
+};
+
+// The tabs of a repository's page, which the URL's ?tab= selects; a missing or hidden one selects
+// the first visible tab. Without a visible tab, it renders nothing.
+function RepositoryTabs({ repositoryId, permissions }: RepositoryTabsProps) {
+  const { tab } = route.useSearch();
+  const navigate = route.useNavigate();
+  const visibleTabs: Array<RepositoryTab> = permissions.canViewDistributions
+    ? ["distributions"]
+    : [];
+  const selected = tab !== undefined && visibleTabs.includes(tab) ? tab : visibleTabs.at(0);
+
+  if (selected === undefined) {
+    return undefined;
+  }
+  const select = (key: Key) => {
+    const next = repositoryTabs.find((id) => id === key);
+    void navigate({ search: (previous) => ({ ...previous, tab: next }), replace: true });
+  };
+  return (
+    <Tabs selectedKey={selected} onSelectionChange={select}>
+      <TabList aria-label={m.repositoryTabs()}>
+        <Tab id="distributions" icon={IconStack2}>
+          {m.repositoryDistributions()}
+        </Tab>
+      </TabList>
+      <TabPanel id="distributions">
+        <DistributionsTab repositoryId={repositoryId} permissions={permissions} />
+      </TabPanel>
+    </Tabs>
   );
 }
 
