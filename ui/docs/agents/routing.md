@@ -24,7 +24,7 @@ TanStack Router routes by the files in `src/app/routes/`: `__root.tsx` is the la
   The Vite plugin does so for `task ui:dev`, `task ui:build` and `task ui:test`, and `task ui:routes` (`tsr generate`) for the type check of the build and the lint, which depend on that task.
   Both read their options from `tsr.config.json`.
   The file is ignored by git, as is `.tanstack/`, the generator's temporary folder.
-- The router splits each route's component into its own chunk (`autoCodeSplitting`).
+- The router splits each route's component into its own chunk (`autoCodeSplitting`), except under Vitest (`vite.config.ts`, `ui/docs/agents/tests.md`).
 - `createAppRouter` in `src/app/router.tsx` creates the router, with the `QueryClient` and the `DbClient` in the context of every route (`RouterContext` in `__root.tsx`).
   A loader fills the cache of the API's hooks with `context.queryClient.ensureQueryData(…)`, and the page then reads it with the same hook.
   A loader loads a collection with `await context.dbClient.collection(groupsCollection).preload()`, and the page then reads it with `useLiveQuery` (`ui/docs/agents/client-store.md`).
@@ -36,7 +36,7 @@ TanStack Router routes by the files in `src/app/routes/`: `__root.tsx` is the la
 - A stale tab whose route chunk is gone after a deploy reloads the page once when it renders that route, so that it loads the new build (`lazyRouteComponent` of the router, which the code splitting uses).
 - Test a route with `renderRoute(path)` from `@/test/render-route`, which renders the whole app at that path, with a memory history and its own `QueryClient` and `DbClient`, and returns the `router` too.
   A page below `_authenticated` needs a session first: `server.use(...signedIn())`, or `signedOut()`, from `@/test/session`.
-  A route's component loads from its own chunk, so find it with a `findBy` query.
+  The route's loaders still fetch asynchronously, so find the page with a `findBy` query.
 - A test file in `src/app/routes/` isn't a route (`routeFileIgnorePattern` in `tsr.config.json`).
 
 ## Creating a resource
