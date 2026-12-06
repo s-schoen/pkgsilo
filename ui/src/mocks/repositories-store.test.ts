@@ -309,6 +309,14 @@ describe("createRepositoriesStore", () => {
     });
   });
 
+  it("names a repository's distributions in the order they were created", () => {
+    const store = storeOf();
+
+    expect(store.distributionNames(internal.id)).toEqual(["bookworm", "trixie"]);
+    expect(store.distributionNames(el9.id)).toEqual([]);
+    expect(store.distributionNames(unknownId)).toEqual([]);
+  });
+
   it("removes a repository's distributions with it", () => {
     // A new repository gets the id of the removed one.
     const store = createRepositoriesStore({
