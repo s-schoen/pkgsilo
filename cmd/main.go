@@ -101,8 +101,9 @@ func run() error {
 	sessionLifetimes := sessionservice.Lifetimes{
 		IdleTimeout: time.Duration(cfg.SessionIdleTimeout), MaxAge: time.Duration(cfg.SessionMaxAge),
 	}
-	h := app.NewHandler(router.Options{TrustedProxies: cfg.TrustedProxies, Dev: cfg.IsDev()}, db, cfg.APIKeyPepper,
-		sessionLifetimes, log, tel.MeterProvider(), tel.TracerProvider())
+	h := app.NewHandler(router.Options{TrustedProxies: cfg.TrustedProxies, Dev: cfg.IsDev()}, db,
+		app.Storage{Files: storage, MaxPackageSize: int64(cfg.MaxPackageSize)}, cfg.APIKeyPepper, sessionLifetimes,
+		log, tel.MeterProvider(), tel.TracerProvider())
 
 	return serve(ctx, cfg, log, h, tel)
 }

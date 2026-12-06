@@ -41,6 +41,10 @@
     {
       "name": "Repositories",
       "description": "A repository is a named container for the packages of one format, deb or rpm, that pkgsilo hosts. Its name and format are fixed at creation. A distribution is a named part of a repository with a metadata index of its own, an APT suite or an RPM directory with its own repodata, which clients configure together with the repository. Fields that the policies don't allow the caller to read are absent from a response."
+    },
+    {
+      "name": "Packages",
+      "description": "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the same format. It's identified within its repository by its name, version and architecture, read from the file, and never changes: a new version is a new package. Fields that the policies don't allow the caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP."
     }
   ],
   "paths": {
@@ -7402,6 +7406,586 @@
         }
       }
     },
+    "/api/v1/repositories/{repositoryID}/packages": {
+      "post": {
+        "tags": [
+          "Packages"
+        ],
+        "summary": "Upload a package",
+        "description": "Uploads a package file into the pool of a repository, as the raw request body, such as with `curl -H 'Content-Type: application/octet-stream' --data-binary @hello_1.0-1_amd64.deb`. The file is parsed as the repository's format. Uploading the same bytes again answers 200 with the existing package, so that a retry succeeds; other bytes with the same name, version and architecture answer 409, since a package is never overwritten. The whole body is received before the policies decide on the package parsed from it.",
+        "operationId": "uploadPackage",
+        "parameters": [
+          {
+            "name": "repositoryID",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The package file.",
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/vnd.debian.binary-package": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/x-rpm": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The package, which the repository has with the same bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PackageResponse"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The new package.",
+            "headers": {
+              "Location": {
+                "description": "The path of the new resource.",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PackageResponse"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A problem of one of these types:\n\n- Forbidden: `about:blank`\n- Cross-origin request: `https://pkgsilo/problems/cross-origin-request`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 403
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank",
+                        "https://pkgsilo/problems/cross-origin-request"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A problem of one of these types:\n\n- Package exists: `https://pkgsilo/problems/package-exists`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 409
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/package-exists"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A problem of one of these types:\n\n- Package too large: `https://pkgsilo/problems/package-too-large`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 413
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/package-too-large"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A problem of one of these types:\n\n- Unsupported Media Type: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 415
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A problem of one of these types:\n\n- Invalid package: `https://pkgsilo/problems/invalid-package`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 422
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/invalid-package"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{repositoryID}/packages/{packageID}": {
+      "get": {
+        "tags": [
+          "Packages"
+        ],
+        "summary": "Get a package",
+        "description": "Returns a package of a repository. One that the caller may not read is answered like a missing one.",
+        "operationId": "getPackage",
+        "parameters": [
+          {
+            "name": "repositoryID",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "packageID",
+            "in": "path",
+            "description": "The ID of the package.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The package.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PackageResponse"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Package not found: `https://pkgsilo/problems/package-not-found`\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/package-not-found",
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{repositoryID}/packages/{packageID}/file": {
+      "get": {
+        "tags": [
+          "Packages"
+        ],
+        "summary": "Download a package",
+        "description": "Returns the file of a package, as an attachment with its filename.",
+        "operationId": "downloadPackage",
+        "parameters": [
+          {
+            "name": "repositoryID",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "packageID",
+            "in": "path",
+            "description": "The ID of the package.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The package file.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "attachment, with the name of the file.",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "The size of the file in bytes.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "content": {
+              "application/vnd.debian.binary-package": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/x-rpm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A problem of one of these types:\n\n- Forbidden: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 403
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Package not found: `https://pkgsilo/problems/package-not-found`\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/package-not-found",
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions": {
       "post": {
         "tags": [
@@ -8248,6 +8832,80 @@
             "format": "date-time"
           }
         },
+        "additionalProperties": false
+      },
+      "PackageResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the package, such as hello."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version in its format's canonical form, without an epoch of 0: [epoch:]upstream[-revision] for deb, [epoch:]version-release for rpm."
+          },
+          "architecture": {
+            "type": "string",
+            "description": "The architecture that the package states, such as amd64, all, x86_64 or noarch."
+          },
+          "filename": {
+            "type": "string",
+            "description": "The name of the file, derived from the name, version and architecture: name_version_architecture.deb without the epoch, or name-version-release.architecture.rpm."
+          },
+          "size": {
+            "type": "integer",
+            "description": "The size of the file in bytes."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the file, in lowercase hex."
+          },
+          "summary": {
+            "type": "string",
+            "description": "The one-line summary: the first line of a deb's Description, an rpm's Summary."
+          },
+          "description": {
+            "type": "string",
+            "description": "The description, which may span lines: the rest of a deb's Description, an rpm's Description."
+          },
+          "maintainer": {
+            "type": "string",
+            "description": "The maintainer: a deb's Maintainer, an rpm's Packager. Empty if the package states none."
+          },
+          "homepage": {
+            "type": "string",
+            "description": "The homepage: a deb's Homepage, an rpm's URL. Empty if the package states none."
+          },
+          "createdBy": {
+            "type": "string",
+            "description": "The identity that uploaded the package.",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When the package was uploaded. Packages never change.",
+            "format": "date-time"
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "package:delete",
+                "package:download"
+              ]
+            },
+            "description": "The actions that the policies allow the caller to do to it, such as package:download. Absent only from an uploaded package that the caller may not read."
+          }
+        },
+        "required": [
+          "id"
+        ],
         "additionalProperties": false
       },
       "Pagination": {
