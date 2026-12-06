@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,8 @@ import (
 	"hash"
 	"io"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 	"uuid"
 
@@ -16,7 +19,9 @@ import (
 
 	"pkgsilo/core/authz"
 	"pkgsilo/core/packagefile"
+	"pkgsilo/core/pagination"
 	"pkgsilo/feature/package/repository"
+	repositoryservice "pkgsilo/feature/repository/service"
 )
 
 // PackageService manages the packages in the pools of repositories. Changes are attributed to the given actor.
@@ -44,6 +49,18 @@ type PackageService interface {
 	// and reveals the file's name and size to an actor that may download it, even if it may not read those
 	// fields. The caller closes the content.
 	Download(ctx context.Context, actor, repositoryID, id uuid.UUID) (Download, error)
+	// List returns the page of up to limit packages of the repository that skips the first offset, out of those
+	// that the actor may read and that the filter keeps, ordered by name, then by version newest first, as the
+	// repository's format compares versions, then by architecture. Only the last page can be short.
+	//
+	// Each filter keeps only the packages whose field it compares the actor may read too, so that it never
+	// matches a hidden value.
+	List(
+		ctx context.Context, actor, repositoryID uuid.UUID, filter ListFilter, offset, limit int,
+	) (pagination.Page[Package], error)
+	// Delete removes the package with the given ID from the repository, with its file. A file that can't be
+	// deleted is logged and left behind, since the package is gone.
+	Delete(ctx context.Context, actor, repositoryID, id uuid.UUID) error
 }
 
 // Repositories are the repositories that packages live in, as the package service needs them. The repository
@@ -168,6 +185,74 @@ func (s *packageService) Download(ctx context.Context, actor, repositoryID, id u
 	return Download{
 		Filename: rec.Filename, Format: format, Size: file.Size(), CreatedAt: rec.CreatedAt, Content: file,
 	}, nil
+}
+
+func (s *packageService) List(
+	ctx context.Context, actor, repositoryID uuid.UUID, filter ListFilter, offset, limit int,
+) (pagination.Page[Package], error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return pagination.Page[Package]{}, fmt.Errorf("list packages: %w", err)
+	}
+
+	// The format decides the order of the versions, not what the actor sees.
+	format, err := s.repositories.Format(ctx, actor, repositoryID)
+	if err != nil {
+		return pagination.Page[Package]{}, fmt.Errorf("list packages: %w", translateError(err))
+	}
+
+	readable, err := s.listReadable(ctx, decider, repositoryID, filter)
+	if err != nil {
+		return pagination.Page[Package]{}, fmt.Errorf("list packages: %w", err)
+	}
+
+	if err := sortPackages(format, readable); err != nil {
+		return pagination.Page[Package]{}, fmt.Errorf("list packages: %w", err)
+	}
+
+	// Only the fields of the rows on the page are checked.
+	page := pagination.FromAll(readable, offset, limit)
+	packages := make([]Package, len(page.Items))
+	for i, rec := range page.Items {
+		access, err := actions.Access(decider, toResource(rec))
+		if err != nil {
+			return pagination.Page[Package]{}, fmt.Errorf("list packages: %w", err)
+		}
+		packages[i] = toPackage.Map(rec, access)
+	}
+
+	return pagination.Page[Package]{Items: packages, HasMore: page.HasMore}, nil
+}
+
+func (s *packageService) Delete(ctx context.Context, actor, repositoryID, id uuid.UUID) error {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return fmt.Errorf("delete package: %w", err)
+	}
+
+	rec, _, err := s.getReadable(ctx, decider, actor, repositoryID, id)
+	if err != nil {
+		return fmt.Errorf("delete package: %w", err)
+	}
+
+	can, err := decider.Can(actions.Delete(), toResource(rec))
+	if err != nil {
+		return fmt.Errorf("delete package: check delete: %w", err)
+	}
+	if !can {
+		return fmt.Errorf("delete package: %w", authz.ErrDenied)
+	}
+
+	// The record goes first, so that no package is left without its file.
+	if err := s.repo.Delete(ctx, repositoryID, id); err != nil {
+		return fmt.Errorf("delete package: %w", translateError(err))
+	}
+	if err := s.files.Delete(ctx, repositoryID, id); err != nil {
+		s.logger.ErrorContext(ctx, "the file of a deleted package is left behind",
+			"error", err, "repository_id", repositoryID, "package_id", id)
+	}
+
+	return nil
 }
 
 // store parses the file stored for the package with the given ID, whose bytes have the SHA-256 sum, and stores
@@ -311,6 +396,76 @@ func (s *packageService) getReadable(
 	return rec, format, nil
 }
 
+// listReadable returns the records of the packages of the repository that the decider allows to read and that
+// the filter keeps, in no particular order. It checks every package, so that the time it takes doesn't depend on
+// where the hidden rows sit. With a filter, it checks the filtered field of every readable package too, and only
+// then compares it, so that the time doesn't depend on whether the value exists either.
+func (s *packageService) listReadable(
+	ctx context.Context, decider authz.Decider, repositoryID uuid.UUID, filter ListFilter,
+) ([]repository.Record, error) {
+	recs, err := s.repo.ListAll(ctx, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("load packages: %w", translateError(err))
+	}
+
+	readable, err := authz.Filter(ctx, decider, actions.Read(), recs, toResource)
+	if err != nil {
+		return nil, fmt.Errorf("check package reads: %w", err)
+	}
+
+	fieldFilters := []struct {
+		value  *string
+		action authz.Action
+		field  func(repository.Record) string
+	}{
+		{filter.Name, actionReadName, func(rec repository.Record) string { return rec.Name }},
+		{filter.Architecture, actionReadArchitecture, func(rec repository.Record) string { return rec.Architecture }},
+	}
+	for _, f := range fieldFilters {
+		if f.value == nil {
+			continue
+		}
+		// The filter compares the field, so the actor must be allowed to read it.
+		readable, err = authz.Filter(ctx, decider, f.action, readable, toResource)
+		if err != nil {
+			return nil, fmt.Errorf("check package field reads: %w", err)
+		}
+		readable = slices.DeleteFunc(readable, func(rec repository.Record) bool {
+			return f.field(rec) != *f.value
+		})
+	}
+
+	return readable, nil
+}
+
+// sortPackages sorts the records of packages of the format by name, then by version newest first, as the format
+// compares versions, then by architecture. Versions that compare equal but are written differently, such as 1.0
+// and 1.00, are sorted by their text, so that the order is the same on every request.
+func sortPackages(format string, recs []repository.Record) error {
+	versions := make(map[string]packagefile.Version, len(recs))
+	for _, rec := range recs {
+		if _, ok := versions[rec.Version]; ok {
+			continue
+		}
+		v, err := packagefile.ParseVersion(format, rec.Version)
+		if err != nil {
+			return fmt.Errorf("parse the version of package %s: %w", rec.ID, err)
+		}
+		versions[rec.Version] = v
+	}
+
+	slices.SortFunc(recs, func(a, b repository.Record) int {
+		return cmp.Or(
+			strings.Compare(a.Name, b.Name),
+			versions[b.Version].Compare(versions[a.Version]),
+			strings.Compare(a.Architecture, b.Architecture),
+			strings.Compare(a.Version, b.Version),
+		)
+	})
+
+	return nil
+}
+
 // toResource returns the package of a record as a resource of decisions: in its repository, with its name,
 // version and architecture.
 func toResource(rec repository.Record) authz.Resource {
@@ -352,4 +507,26 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 	l.n -= int64(n)
 
 	return n, err //nolint:wrapcheck // io.EOF must stay as it is.
+}
+
+// RepositoryFiles removes the files of the packages of deleted repositories, for the repository service. It's apart
+// from PackageService, which needs the repository service to be built.
+type RepositoryFiles struct {
+	files repository.FileRepository
+}
+
+var _ repositoryservice.FileRemover = (*RepositoryFiles)(nil)
+
+// NewRepositoryFiles returns a RepositoryFiles that removes the files from files.
+func NewRepositoryFiles(files repository.FileRepository) *RepositoryFiles {
+	return &RepositoryFiles{files: files}
+}
+
+// RemoveRepositoryFiles removes the files of every package of the repository with the given ID.
+func (f *RepositoryFiles) RemoveRepositoryFiles(ctx context.Context, repositoryID uuid.UUID) error {
+	if err := f.files.DeleteRepository(ctx, repositoryID); err != nil {
+		return fmt.Errorf("remove repository files: %w", err)
+	}
+
+	return nil
 }

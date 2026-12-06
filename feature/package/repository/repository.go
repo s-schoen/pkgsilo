@@ -18,6 +18,11 @@ type PackageRepository interface {
 	Get(ctx context.Context, repositoryID, id uuid.UUID) (Record, error)
 	// GetByIdentity returns the record of the repository with the given name, version and architecture.
 	GetByIdentity(ctx context.Context, repositoryID uuid.UUID, name, version, architecture string) (Record, error)
+	// ListAll returns every record of the repository, in no particular order, for the service to filter and
+	// sort per row.
+	ListAll(ctx context.Context, repositoryID uuid.UUID) ([]Record, error)
+	// Delete deletes the record with the given ID from the repository.
+	Delete(ctx context.Context, repositoryID, id uuid.UUID) error
 }
 
 const packageColumns = "id, repository_id, name, version, architecture, filename, size, sha256, summary, " +
@@ -79,4 +84,33 @@ func (r *PostgresPackageRepository) GetByIdentity(
 	}
 
 	return rec, nil
+}
+
+// ListAll returns every record of the repository, in no particular order.
+func (r *PostgresPackageRepository) ListAll(ctx context.Context, repositoryID uuid.UUID) ([]Record, error) {
+	recs := []Record{}
+	err := r.db.SelectContext(ctx, &recs,
+		`SELECT `+packageColumns+` FROM packages WHERE repository_id = $1`, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("list packages: %w", translateError(err))
+	}
+
+	return recs, nil
+}
+
+// Delete deletes the record with the given ID from the repository.
+func (r *PostgresPackageRepository) Delete(ctx context.Context, repositoryID, id uuid.UUID) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM packages WHERE repository_id = $1 AND id = $2`, repositoryID, id)
+	if err != nil {
+		return fmt.Errorf("delete package: %w", translateError(err))
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete package: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("delete package: %w", ErrNotFound)
+	}
+
+	return nil
 }

@@ -21,6 +21,22 @@ func Docs() openapi.Section {
 			"caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP.",
 		Operations: []openapi.Operation{
 			{
+				Method: http.MethodGet, Pattern: "/", ID: "listPackages", Summary: "List packages",
+				Description: "Lists the packages of a repository that the caller may read, by name, then by version " +
+					"newest first, as the repository's format compares versions (so 1.10 comes before 1.9), then by " +
+					"architecture. The others are left out, as if they didn't exist. With name or architecture, it " +
+					"lists only the packages with exactly that value, among those whose name or architecture the " +
+					"caller may read.",
+				Parameters: []openapi.Parameter{
+					repositoryID,
+					openapi.QueryString(nameParam, "The exact name of the packages to list, such as hello."),
+					openapi.QueryString(architectureParam,
+						"The exact architecture of the packages to list, such as amd64 or noarch."),
+				},
+				Responses: []openapi.Response{openapi.Collection[PackageResponse]("A page of packages.")},
+				Problems:  []envelope.ProblemType{repositoryNotFoundType},
+			},
+			{
 				Method: http.MethodPost, Pattern: "/", ID: "uploadPackage", Summary: "Upload a package",
 				Description: "Uploads a package file into the pool of a repository, as the raw request body, such " +
 					"as with `curl -H 'Content-Type: application/octet-stream' --data-binary @hello_1.0-1_amd64.deb`. " +
@@ -46,6 +62,16 @@ func Docs() openapi.Section {
 				Parameters: []openapi.Parameter{repositoryID, packageID},
 				Responses:  []openapi.Response{openapi.Resource[PackageResponse]("The package.")},
 				Problems:   []envelope.ProblemType{repositoryNotFoundType, packageNotFoundType},
+			},
+			{
+				Method: http.MethodDelete, Pattern: "/{packageID}", ID: "deletePackage", Summary: "Delete a package",
+				Description: "Deletes a package from the pool of a repository, with its file. It needn't be " +
+					"unpublished first. This can't be undone.",
+				Parameters: []openapi.Parameter{repositoryID, packageID},
+				Responses:  []openapi.Response{openapi.NoContent("The package is deleted.")},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType,
+				},
 			},
 			{
 				Method: http.MethodGet, Pattern: "/{packageID}/file", ID: "downloadPackage",

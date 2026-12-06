@@ -58,3 +58,13 @@ type Download struct {
 	// Content is the content of the file.
 	Content io.ReadSeekCloser
 }
+
+// ListFilter narrows the packages that List returns. Its zero value lists every package of the repository that the
+// actor may read.
+type ListFilter struct {
+	// Name, if set, keeps only the packages with exactly this name, if the actor may read their names.
+	Name *string
+	// Architecture, if set, keeps only the packages with exactly this architecture, if the actor may read their
+	// architectures.
+	Architecture *string
+}

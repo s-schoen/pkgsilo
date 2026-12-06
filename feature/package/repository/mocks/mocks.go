@@ -49,6 +49,126 @@ func (_m *MockFileRepository) EXPECT() *MockFileRepository_Expecter {
 	return &MockFileRepository_Expecter{mock: &_m.Mock}
 }
 
+// Delete provides a mock function for the type MockFileRepository
+func (_mock *MockFileRepository) Delete(ctx context.Context, repositoryID uuid.UUID, packageID uuid.UUID) error {
+	ret := _mock.Called(ctx, repositoryID, packageID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Delete")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) error); ok {
+		r0 = returnFunc(ctx, repositoryID, packageID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockFileRepository_Delete_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Delete'
+type MockFileRepository_Delete_Call struct {
+	*mock.Call
+}
+
+// Delete is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+//   - packageID uuid.UUID
+func (_e *MockFileRepository_Expecter) Delete(ctx any, repositoryID any, packageID any) *MockFileRepository_Delete_Call {
+	return &MockFileRepository_Delete_Call{Call: _e.mock.On("Delete", ctx, repositoryID, packageID)}
+}
+
+func (_c *MockFileRepository_Delete_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, packageID uuid.UUID)) *MockFileRepository_Delete_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockFileRepository_Delete_Call) Return(err error) *MockFileRepository_Delete_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockFileRepository_Delete_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, packageID uuid.UUID) error) *MockFileRepository_Delete_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteRepository provides a mock function for the type MockFileRepository
+func (_mock *MockFileRepository) DeleteRepository(ctx context.Context, repositoryID uuid.UUID) error {
+	ret := _mock.Called(ctx, repositoryID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteRepository")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) error); ok {
+		r0 = returnFunc(ctx, repositoryID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockFileRepository_DeleteRepository_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteRepository'
+type MockFileRepository_DeleteRepository_Call struct {
+	*mock.Call
+}
+
+// DeleteRepository is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+func (_e *MockFileRepository_Expecter) DeleteRepository(ctx any, repositoryID any) *MockFileRepository_DeleteRepository_Call {
+	return &MockFileRepository_DeleteRepository_Call{Call: _e.mock.On("DeleteRepository", ctx, repositoryID)}
+}
+
+func (_c *MockFileRepository_DeleteRepository_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID)) *MockFileRepository_DeleteRepository_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockFileRepository_DeleteRepository_Call) Return(err error) *MockFileRepository_DeleteRepository_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockFileRepository_DeleteRepository_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID) error) *MockFileRepository_DeleteRepository_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Open provides a mock function for the type MockFileRepository
 func (_mock *MockFileRepository) Open(ctx context.Context, repositoryID uuid.UUID, packageID uuid.UUID) (repository.File, error) {
 	ret := _mock.Called(ctx, repositoryID, packageID)
@@ -237,6 +357,69 @@ type MockPackageRepository_Expecter struct {
 
 func (_m *MockPackageRepository) EXPECT() *MockPackageRepository_Expecter {
 	return &MockPackageRepository_Expecter{mock: &_m.Mock}
+}
+
+// Delete provides a mock function for the type MockPackageRepository
+func (_mock *MockPackageRepository) Delete(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID) error {
+	ret := _mock.Called(ctx, repositoryID, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Delete")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) error); ok {
+		r0 = returnFunc(ctx, repositoryID, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockPackageRepository_Delete_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Delete'
+type MockPackageRepository_Delete_Call struct {
+	*mock.Call
+}
+
+// Delete is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+//   - id uuid.UUID
+func (_e *MockPackageRepository_Expecter) Delete(ctx any, repositoryID any, id any) *MockPackageRepository_Delete_Call {
+	return &MockPackageRepository_Delete_Call{Call: _e.mock.On("Delete", ctx, repositoryID, id)}
+}
+
+func (_c *MockPackageRepository_Delete_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID)) *MockPackageRepository_Delete_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageRepository_Delete_Call) Return(err error) *MockPackageRepository_Delete_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockPackageRepository_Delete_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID) error) *MockPackageRepository_Delete_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // Get provides a mock function for the type MockPackageRepository
@@ -457,6 +640,74 @@ func (_c *MockPackageRepository_Insert_Call) Return(record repository.Record, er
 }
 
 func (_c *MockPackageRepository_Insert_Call) RunAndReturn(run func(ctx context.Context, rec repository.Record) (repository.Record, error)) *MockPackageRepository_Insert_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListAll provides a mock function for the type MockPackageRepository
+func (_mock *MockPackageRepository) ListAll(ctx context.Context, repositoryID uuid.UUID) ([]repository.Record, error) {
+	ret := _mock.Called(ctx, repositoryID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListAll")
+	}
+
+	var r0 []repository.Record
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) ([]repository.Record, error)); ok {
+		return returnFunc(ctx, repositoryID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) []repository.Record); ok {
+		r0 = returnFunc(ctx, repositoryID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]repository.Record)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, repositoryID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPackageRepository_ListAll_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListAll'
+type MockPackageRepository_ListAll_Call struct {
+	*mock.Call
+}
+
+// ListAll is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+func (_e *MockPackageRepository_Expecter) ListAll(ctx any, repositoryID any) *MockPackageRepository_ListAll_Call {
+	return &MockPackageRepository_ListAll_Call{Call: _e.mock.On("ListAll", ctx, repositoryID)}
+}
+
+func (_c *MockPackageRepository_ListAll_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID)) *MockPackageRepository_ListAll_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageRepository_ListAll_Call) Return(records []repository.Record, err error) *MockPackageRepository_ListAll_Call {
+	_c.Call.Return(records, err)
+	return _c
+}
+
+func (_c *MockPackageRepository_ListAll_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID) ([]repository.Record, error)) *MockPackageRepository_ListAll_Call {
 	_c.Call.Return(run)
 	return _c
 }

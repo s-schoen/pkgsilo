@@ -15,7 +15,7 @@ type Tools struct {
 
 var _ mcpserver.Toolset = (*Tools)(nil)
 
-// New returns the package tools, which inspect packages through svc.
+// New returns the package tools, which manage packages through svc.
 func New(svc service.PackageService) *Tools {
 	return &Tools{service: svc}
 }
@@ -40,10 +40,42 @@ const (
 // Register adds the package tools to reg.
 func (t *Tools) Register(reg *mcpserver.Registry) {
 	reg.Add(mcpserver.Tool{
+		Name: "package_list",
+		Description: "Lists the packages of a repository that the policies allow you to read, one page at a time, " +
+			"by name, then by version newest first, as the repository's format compares versions (so 1.10 comes " +
+			"before 1.9), then by architecture. " + packageTerm + "With name or architecture, it lists only the " +
+			"packages with exactly that value, among those whose name or architecture the policies allow you to " +
+			"read, so that you can find the versions of a package. " + mcpserver.PagingDescription +
+			"Packages that you may not read are left out, as if they did not exist. " + masking +
+			"Fails with repository_not_found if the repository does not exist, or if the policies do not allow " +
+			"you to read it, which looks the same.",
+		Kind: mcpserver.Read,
+	}, t.list)
+	reg.Add(mcpserver.Tool{
 		Name:        "package_get",
 		Description: "Returns the package with the given ID of a repository. " + packageTerm + masking + notFound,
 		Kind:        mcpserver.Read,
 	}, t.get)
+	reg.Add(mcpserver.Tool{
+		Name: "package_delete",
+		Description: "Deletes a package from the pool of a repository, with its file. It needn't be unpublished " +
+			"first. This can't be undone, and clients that installed it can no longer fetch it. " + packageTerm +
+			"The output is empty. " + notFound + "Fails with forbidden if the policies allow you to read the " +
+			"package, but not to delete it; nothing is deleted then.",
+		Kind: mcpserver.Delete,
+	}, t.delete)
+}
+
+func (t *Tools) list(
+	ctx context.Context, actor uuid.UUID, in ListInput,
+) (mcpserver.ListOutput[PackageOutput], error) {
+	page := in.Pagination()
+	packages, err := t.service.List(ctx, actor, in.RepositoryID, in.toFilter(), page.Offset, page.Limit)
+	if err != nil {
+		return mcpserver.ListOutput[PackageOutput]{}, translateError(err)
+	}
+
+	return mcpserver.NewListOutput(packages, page.Offset, toPackageOutput), nil
 }
 
 func (t *Tools) get(ctx context.Context, actor uuid.UUID, in GetInput) (PackageOutput, error) {
@@ -53,4 +85,12 @@ func (t *Tools) get(ctx context.Context, actor uuid.UUID, in GetInput) (PackageO
 	}
 
 	return toPackageOutput(pkg), nil
+}
+
+func (t *Tools) delete(ctx context.Context, actor uuid.UUID, in GetInput) (mcpserver.DoneOutput, error) {
+	if err := t.service.Delete(ctx, actor, in.RepositoryID, in.ID); err != nil {
+		return mcpserver.DoneOutput{}, translateError(err)
+	}
+
+	return mcpserver.DoneOutput{}, nil
 }

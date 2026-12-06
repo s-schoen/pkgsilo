@@ -72,6 +72,13 @@ packages:
   pkgsilo/feature/repository/service:
     interfaces:
       RepositoryService: {}
+      # In the package, as a test file: the service's own tests use it, and the mocks package imports the
+      # service.
+      FileRemover:
+        config:
+          dir: "{{.InterfaceDir}}"
+          pkgname: service
+          filename: files_mock_test.go
   pkgsilo/feature/package/repository:
     interfaces:
       FileRepository: {}
