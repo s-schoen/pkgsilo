@@ -144,6 +144,7 @@ export function apiKeyColumns(byId: IdentitiesById): Array<DataTableColumnDef<Ke
       accessorKey: "createdAt",
       meta: { label: m.apiKeyCreatedAt, placement: "property" },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
       cell: ({ row }) =>
         row.original.createdAt !== undefined &&

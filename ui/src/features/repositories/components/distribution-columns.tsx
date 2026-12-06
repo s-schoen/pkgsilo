@@ -49,6 +49,7 @@ export function distributionColumns({
       accessorKey: "createdAt",
       meta: { label: m.repositoryDistributionCreatedAt, placement: "property" },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
       cell: ({ row }) =>
         row.original.createdAt !== undefined && (

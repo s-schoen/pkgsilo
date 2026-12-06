@@ -103,6 +103,7 @@ export function repositoryColumns({
       accessorKey: "createdAt",
       meta: { label: m.repositoryCreatedAt },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
     },
     {
@@ -110,6 +111,7 @@ export function repositoryColumns({
       accessorKey: "updatedAt",
       meta: { label: m.repositoryUpdatedAt, placement: "property" },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
       cell: ({ row }) =>
         row.original.updatedAt !== undefined && (

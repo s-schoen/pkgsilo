@@ -14,10 +14,11 @@ import {
   rowSortingFeature,
   sortFn_alphanumeric,
   sortFn_basic,
-  sortFn_datetime,
   sortFn_text,
   tableFeatures,
 } from "@tanstack/react-table";
+
+import { sortFn_datetime } from "@/components/ui/data-table/sort-fns.ts";
 
 import type { TablerIcon } from "@tabler/icons-react";
 import type { CellData, Column, ColumnDef, ReactTable, Row, RowData } from "@tanstack/react-table";
@@ -88,7 +89,8 @@ export const dataTableFeatures = tableFeatures({
   filterFns: {
     includesString: filterFn_includesString,
   },
-  // The "auto" sort function picks one of these by the column's values.
+  // The "auto" sort function picks one of these by the column's values. A column of the API's
+  // times names datetime itself, since "auto" takes them for text.
   sortFns: {
     alphanumeric: sortFn_alphanumeric,
     basic: sortFn_basic,

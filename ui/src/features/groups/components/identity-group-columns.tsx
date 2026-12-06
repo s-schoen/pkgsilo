@@ -47,6 +47,7 @@ export function identityGroupColumns({
       accessorKey: "createdAt",
       meta: { label: m.groupCreatedAt },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
     },
   ];
