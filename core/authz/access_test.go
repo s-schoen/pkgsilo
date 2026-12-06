@@ -7,6 +7,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/cedar-policy/cedar-go/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -173,4 +174,89 @@ func TestTypeActions_NoAccess(t *testing.T) {
 
 	assert.Nil(t, access.AllowedActions())
 	assert.Equal(t, accessActions.ReadFields().NoneReadable(), access.Fields())
+}
+
+// contextActions are the actions of a type whose further actions declare contexts.
+var contextActions = DeclareType(TypeSpec{
+	Type:  "Thing",
+	Model: reflect.TypeFor[testModel](),
+	Actions: []Action{
+		NewAction("thing:archive"),
+		NewAction("thing:move").WithContext("place"),
+		NewAction("thing:copy").WithContext("place"),
+	},
+})
+
+// placeDecider allows the actions with a context only in the places of allowed, by action name, and every other
+// action. It records the places that it was hinted with, by action name.
+type placeDecider struct {
+	allowed map[string][]string
+	// fail names the place whose decisions fail.
+	fail   string
+	hinted map[string][]string
+}
+
+// Can allows every field read.
+func (*placeDecider) Can(Action, Resource) (bool, error) {
+	return true, nil
+}
+
+func (d *placeDecider) Hint(action Action, _ Resource) (bool, error) {
+	if err := action.checkContext(); err != nil {
+		return false, err
+	}
+	if len(action.contextMembers) == 0 {
+		return true, nil
+	}
+
+	place, _ := action.context.Get("place")
+	value := string(place.(types.String)) //nolint:forcetypeassert // Every context value is a string.
+	if d.hinted == nil {
+		d.hinted = map[string][]string{}
+	}
+	d.hinted[action.Name()] = append(d.hinted[action.Name()], value)
+	if value == d.fail {
+		return false, errDecision
+	}
+
+	return slices.Contains(d.allowed[action.Name()], value), nil
+}
+
+func (*placeDecider) CanSome(action Action, _ string) (bool, error) {
+	panic("unexpected CanSome " + action.Name())
+}
+
+// TestTypeActions_AccessWith checks that an action with a context is allowed if it's allowed with at least one of
+// its contexts, that hinting it stops at the first one allowed, that a failing hint counts as not allowed, and that
+// one without contexts is left out without a hint.
+func TestTypeActions_AccessWith(t *testing.T) {
+	t.Parallel()
+	decider := &placeDecider{allowed: map[string][]string{"thing:move": {"b", "c"}}, fail: "a"}
+
+	access, err := contextActions.AccessWith(decider, accessResource, HintContexts{
+		"thing:move": {{"place": "a"}, {"place": "b"}, {"place": "c"}},
+		"thing:copy": {{"place": "a"}},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, AllowedActions{"thing:delete", "thing:archive", "thing:move"}, access.AllowedActions())
+	assert.Equal(t, map[string][]string{"thing:move": {"a", "b"}, "thing:copy": {"a"}}, decider.hinted)
+}
+
+// TestTypeActions_Access_Context checks that Access leaves the actions with a context out without hinting them,
+// since it has no context to decide them with, and that AccessIfWith passes the contexts on.
+func TestTypeActions_Access_Context(t *testing.T) {
+	t.Parallel()
+	decider := &placeDecider{allowed: map[string][]string{"thing:move": {"b"}, "thing:copy": {"b"}}}
+
+	access, err := contextActions.Access(decider, accessResource)
+
+	require.NoError(t, err)
+	assert.Equal(t, AllowedActions{"thing:delete", "thing:archive"}, access.AllowedActions())
+	assert.Empty(t, decider.hinted)
+
+	access, err = contextActions.AccessIfWith(decider, accessResource, HintContexts{"thing:copy": {{"place": "b"}}})
+
+	require.NoError(t, err)
+	assert.Equal(t, AllowedActions{"thing:delete", "thing:archive", "thing:copy"}, access.AllowedActions())
 }

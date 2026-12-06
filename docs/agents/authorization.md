@@ -35,6 +35,7 @@ The service builds it from its record with `authz.NewMapper[<Name>Record, <Model
 `NewMapper` fails the package's initialization if a member of the model but `AllowedActions` has no member of the record with the same name and type, so that no field can be forgotten.
 
 `AllowedActions` lists the actions that the actor may do to the object, so that a client offers only those: every action of `actions.Allowable()`, which is `<type>:delete`, `<type>:update:<field>` and the further actions, read ones too, such as `group:readMembers`.
+A further action with a context (see below) can't be decided without one: `Access` leaves it out, and `AccessWith` and `AccessIfWith` take `authz.HintContexts`, the contexts to hint it with by action name, and list it if one of them allows it, such as `package:publish` for one of the repository's distributions.
 It holds no `<type>:read`, `<type>:read:<field>` (the object and its visible fields tell those), no `<type>:create:<field>` (no existing object has them) and no collection action (one object says nothing about them).
 `Access` enforces the field reads with `Can` and asks about the actions with `Decider.Hint`, which decides alike but counts as a hint in the decisions metric.
 An action whose hint fails is left out rather than failing the read, since the request it hints at fails the same way.
@@ -45,7 +46,7 @@ A write's response is masked like a read.
 A `POST` gets its access from `AccessIf`, which checks the object's read action first, so that an object the actor can't read returns only its ID, without `AllowedActions`.
 A model that doesn't map member by member onto its record is built by hand from `Access.Fields()` and `Access.AllowedActions()`.
 
-`feature/identity/service` is the reference; its tests expect the hints with `servicetest.ExpectAllowedActions`.
+`feature/identity/service` is the reference; its tests expect the hints with `servicetest.ExpectAllowedActions`, which lets an action with a context be hinted any number of times, so a test that cares about the contexts expects them first (see `feature/package/service`).
 
 ## Permissions without an object
 
