@@ -539,6 +539,9 @@
       }
     }
   ],
+  "repositoryDistributionActions": "Distribution actions",
+  "repositoryDistributionDeleteTitle": "Delete {name}?",
+  "repositoryDistributionDeleteDescription": "Clients that use it no longer find it. Its packages stay in the repository's pool. This can't be undone.",
   "packages": "Packages",
   "packageName": "Name",
   "packageVersion": "Version",
@@ -670,6 +673,49 @@
       "match": {
         "countPlural=one": "Unpublishing {name} failed. Try again in a moment.",
         "countPlural=other": "Unpublishing {name} failed. Try again in a moment."
+      }
+    }
+  ],
+  "distributionPackagesEmpty": "No packages are published in this distribution.",
+  "distributionPackagesUnpublishTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Unpublish {count} package from {distribution}?",
+        "countPlural=other": "Unpublish {count} packages from {distribution}?"
+      }
+    }
+  ],
+  "distributionPackagesUnpublishDescription": "The packages stay in the repository's pool and in their other distributions.",
+  "distributionPackagesUnpublished": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Unpublished {count} package from {distribution}.",
+        "countPlural=other": "Unpublished {count} packages from {distribution}."
+      }
+    }
+  ],
+  "distributionPackagesUnpublishedPartly": "Unpublished {unpublished} of {count} packages from {distribution}. The others failed.",
+  "distributionPackagesUnpublishForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not unpublish this package from {distribution}.",
+        "countPlural=other": "You may not unpublish these packages from {distribution}."
+      }
+    }
+  ],
+  "distributionPackagesUnpublishFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Unpublishing the package from {distribution} failed. Try again in a moment.",
+        "countPlural=other": "Unpublishing the packages from {distribution} failed. Try again in a moment."
       }
     }
   ]

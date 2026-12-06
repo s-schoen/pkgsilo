@@ -18,6 +18,7 @@ import {
 } from "@/features/repositories/components/distribution-columns.tsx";
 import { useDeleteDistributions } from "@/features/repositories/hooks/use-delete-distributions.ts";
 import { m } from "@/paraglide/messages.js";
+import { routeHref } from "@/utils/route-href.ts";
 
 import type { DataTableDeleteText } from "@/components/ui/data-table";
 import type { RepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
@@ -109,7 +110,8 @@ type DistributionListProps = {
   toolbarActions: ReactNode;
 };
 
-// The list of the repository's distributions, for an actor that may read them.
+// The list of the repository's distributions, for an actor that may read them, whose rows link to
+// their pages.
 function DistributionList({
   repositoryId,
   canDelete,
@@ -136,6 +138,12 @@ function DistributionList({
         rows={distributions}
         isLoading={isLoading}
         getRowId={distributionKey}
+        getRowHref={(distribution) =>
+          routeHref("/repositories/$id/distributions/$name", {
+            id: repositoryId,
+            name: distributionKey(distribution),
+          })
+        }
         initialSorting={distributionSorting}
         hasDisplayOptions={false}
         // Without distributions, the empty state's button creates one instead.
