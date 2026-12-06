@@ -147,6 +147,7 @@ export function identityColumns({
       accessorKey: "createdAt",
       meta: { label: m.identityCreatedAt },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
     },
     {
@@ -154,6 +155,7 @@ export function identityColumns({
       accessorKey: "updatedAt",
       meta: { label: m.identityUpdatedAt, placement: "property" },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
       cell: ({ row }) =>
         row.original.updatedAt !== undefined && (

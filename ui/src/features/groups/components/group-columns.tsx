@@ -67,6 +67,7 @@ export function groupColumns({
       accessorKey: "createdAt",
       meta: { label: m.groupCreatedAt },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
     },
     {
@@ -74,6 +75,7 @@ export function groupColumns({
       accessorKey: "updatedAt",
       meta: { label: m.groupUpdatedAt, placement: "property" },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
       cell: ({ row }) =>
         row.original.updatedAt !== undefined && (

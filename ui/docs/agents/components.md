@@ -58,6 +58,8 @@ How to build a component of the UI library, style it with a CSS module and the t
 
 `toast/` builds on React Aria's `UNSTABLE_` toasts: only that folder names them, so that a change of their API stays there.
 
+A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.
+
 ## CSS modules
 
 - A component's styles live in `<name>.module.css` in its folder, imported as `styles` and applied as `styles.<class>`.

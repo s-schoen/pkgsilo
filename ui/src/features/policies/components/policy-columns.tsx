@@ -67,6 +67,7 @@ export function policyColumns({
       accessorKey: "createdAt",
       meta: { label: m.policyCreatedAt },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
     },
     {
@@ -74,6 +75,7 @@ export function policyColumns({
       accessorKey: "updatedAt",
       meta: { label: m.policyUpdatedAt, placement: "property" },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
       cell: ({ row }) =>
         row.original.updatedAt !== undefined && (

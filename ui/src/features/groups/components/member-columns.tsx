@@ -84,6 +84,7 @@ export function memberColumns({
       accessorKey: "createdAt",
       meta: { label: m.groupMemberAddedAt, placement: "property" },
       enableGlobalFilter: false,
+      sortFn: "datetime",
       sortUndefined: "last",
       cell: ({ row }) =>
         row.original.createdAt !== undefined && (
