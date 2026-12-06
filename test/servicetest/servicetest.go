@@ -51,12 +51,31 @@ func ExpectReadableFields(
 
 // ExpectAllowedActions makes the decider hint that the actions with the given names are allowed on the
 // resource, and deny the others that actions.Allowable names, as when a service tells an object's
-// AllowedActions. Each action is expected to be asked about once.
+// AllowedActions. Each action is expected to be asked about once, but one that declares a context, which is
+// asked about once for each of its contexts until one allows it, any number of times, with any context; a test
+// that cares about the contexts expects them before.
 func ExpectAllowedActions(
 	decider *authzmocks.MockDecider, actions authz.TypeActions, resource any, allowed ...string,
 ) {
 	for _, name := range actions.Allowable() {
-		decider.EXPECT().Hint(mock.MatchedBy(func(action authz.Action) bool { return action.Name() == name }), resource).
-			Return(slices.Contains(allowed, name), nil).Once()
+		call := decider.EXPECT().
+			Hint(mock.MatchedBy(func(action authz.Action) bool { return action.Name() == name }), resource).
+			Return(slices.Contains(allowed, name), nil)
+		if hasContext(actions, name) {
+			call.Maybe()
+		} else {
+			call.Once()
+		}
 	}
+}
+
+// hasContext reports whether the action of actions with the name declares a context.
+func hasContext(actions authz.TypeActions, name string) bool {
+	for _, action := range actions.Actions() {
+		if action.Name() == name {
+			return len(action.ContextMembers()) > 0
+		}
+	}
+
+	return false
 }

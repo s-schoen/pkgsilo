@@ -31,6 +31,11 @@ func (a Access) AllowedActions() AllowedActions {
 	return slices.Clone(a.allowed)
 }
 
+// HintContexts holds the contexts to hint the actions of Allowable that declare one with, by action name, such
+// as the distributions of a package for package:publish. Such an action is allowed if the decider allows it with
+// at least one of its contexts.
+type HintContexts map[string][]Context
+
 // Access checks what the decider allows on the resource: reading each field of the Model, and each action
 // of Allowable, which count as hints. The resource must be one that the decider allows reading at all. The
 // allowed actions are never nil, so that an object that the actor may do nothing to tells so.
@@ -38,7 +43,17 @@ func (a Access) AllowedActions() AllowedActions {
 // An error from a field read fails it, since it would hide a field that may be readable. An action whose hint
 // fails is left out instead, since the request it hints at fails the same way: a forbid on a write that
 // fails to evaluate must not fail every read of the type. The decider counts such a hint as an error.
+//
+// An action that declares a context can't be decided without one, so Access leaves it out without asking
+// about it; AccessWith hints it with the contexts it's given.
 func (a TypeActions) Access(decider Decider, resource Resource) (Access, error) {
+	return a.AccessWith(decider, resource, nil)
+}
+
+// AccessWith returns what the decider allows on the resource like Access, but hints each action that declares a
+// context with its contexts in contexts: it's allowed if it's allowed with at least one of them, and left out
+// without any.
+func (a TypeActions) AccessWith(decider Decider, resource Resource, contexts HintContexts) (Access, error) {
 	fields, err := a.readFields.Readable(decider, resource)
 	if err != nil {
 		return Access{}, err
@@ -46,7 +61,7 @@ func (a TypeActions) Access(decider Decider, resource Resource) (Access, error) 
 
 	allowed := AllowedActions{}
 	for _, action := range a.allowable {
-		if can, err := decider.Hint(action, resource); can && err == nil {
+		if hintAny(decider, action, resource, contexts) {
 			allowed = append(allowed, action.Name())
 		}
 	}
@@ -54,10 +69,34 @@ func (a TypeActions) Access(decider Decider, resource Resource) (Access, error) 
 	return Access{fields: fields, allowed: allowed}, nil
 }
 
+// hintAny reports whether the decider allows the action on the resource, as a hint: an action that declares a
+// context with at least one of its contexts, and one that declares none as it is. A hint that fails counts as
+// not allowed.
+func hintAny(decider Decider, action Action, resource Resource, contexts HintContexts) bool {
+	if len(action.contextMembers) == 0 {
+		can, err := decider.Hint(action, resource)
+		return can && err == nil
+	}
+
+	for _, values := range contexts[action.Name()] {
+		if can, err := decider.Hint(action.With(values), resource); can && err == nil {
+			return true
+		}
+	}
+
+	return false
+}
+
 // AccessIf checks the action Read of reading the object first, and returns what the decider allows on the
 // resource like Access if it allows that, and NoAccess otherwise. It's for an object whose read isn't
 // checked yet, such as one that the actor creates, which it may not be allowed to read.
 func (a TypeActions) AccessIf(decider Decider, resource Resource) (Access, error) {
+	return a.AccessIfWith(decider, resource, nil)
+}
+
+// AccessIfWith checks the action Read like AccessIf, and returns what the decider allows on the resource like
+// AccessWith if it allows that, and NoAccess otherwise.
+func (a TypeActions) AccessIfWith(decider Decider, resource Resource, contexts HintContexts) (Access, error) {
 	can, err := decider.Can(a.read, resource)
 	if err != nil {
 		return Access{}, fmt.Errorf("check read: %w", err)
@@ -66,7 +105,7 @@ func (a TypeActions) AccessIf(decider Decider, resource Resource) (Access, error
 		return a.NoAccess(), nil
 	}
 
-	return a.Access(decider, resource)
+	return a.AccessWith(decider, resource, contexts)
 }
 
 // NoAccess returns that no field is readable and no action allowed, for an object that the actor may not
