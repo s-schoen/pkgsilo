@@ -1,8 +1,10 @@
 import { createFormHook } from "@tanstack/react-form";
 
+import { CheckboxGroup } from "@/components/form/checkbox-group.tsx";
 import { Checkbox } from "@/components/form/checkbox.tsx";
 import { ComboBox } from "@/components/form/combo-box.tsx";
 import { DatePicker } from "@/components/form/date-picker.tsx";
+import { FileField } from "@/components/form/file-field.tsx";
 import { fieldContext, formContext } from "@/components/form/form-contexts.ts";
 import { Form } from "@/components/form/form.tsx";
 import { InlineTextField } from "@/components/form/inline-text-field.tsx";
@@ -26,10 +28,12 @@ export const { useAppForm, withForm } = createFormHook({
     PasswordField,
     InlineTextField,
     Checkbox,
+    CheckboxGroup,
     Switch,
     Select,
     ComboBox,
     DatePicker,
+    FileField,
   },
   formComponents: { Form, SubmitButton, PageActions },
 });

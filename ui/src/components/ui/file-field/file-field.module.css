@@ -1,0 +1,23 @@
+/* The button, then the chosen file's name, which takes the rest of the line and is cut short with
+   an ellipsis. */
+.control {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.file {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+/* No file yet. */
+.empty {
+  color: var(--color-text-tertiary);
+}

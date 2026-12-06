@@ -588,5 +588,24 @@
         "countPlural=other": "You may not delete these packages."
       }
     }
-  ]
+  ],
+  "fileFieldChoose": "Choose file",
+  "fileFieldEmpty": "No file chosen",
+  "packageUpload": "Upload package",
+  "packageUploadSubmit": "Upload",
+  "packageUploadFile": "Package file",
+  "packageUploadFileHint": "A {extension} package. Large files take a while to upload: keep this dialog open until it's done.",
+  "packageUploadFileHintAny": "A .deb or .rpm package. Large files take a while to upload: keep this dialog open until it's done.",
+  "packageUploadFileRequired": "Choose a package file.",
+  "packageUploadDistributions": "Publish into",
+  "packageUploadDistributionsHint": "The package goes into the repository's pool either way, and into each distribution you check.",
+  "packageUploaded": "Uploaded {name}.",
+  "packageUploadExisted": "{name} was uploaded already.",
+  "packageUploadExistedPublished": "{name} was uploaded already, and is published in {distributions}.",
+  "packageUploadExists": "The repository already has a package with this name, version and architecture, but with other content. Packages are never overwritten: upload a new version.",
+  "packageUploadTooLarge": "The file is larger than the largest package the server accepts.",
+  "packageUploadInvalid": "The file isn't a package of this repository's format: {reason}",
+  "packageUploadDistributionMissing": "A distribution you checked no longer exists. Check the distributions again.",
+  "packageUploadForbidden": "You may not upload this package, or not publish it into the distributions you checked.",
+  "packageUploadFailed": "The package couldn't be uploaded. Try again."
 }
