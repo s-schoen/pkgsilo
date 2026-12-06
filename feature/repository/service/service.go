@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -63,6 +64,11 @@ type RepositoryService interface {
 	GetDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) (Distribution, error)
 	// DeleteDistribution removes the distribution with the given name from the repository.
 	DeleteDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) error
+	// DistributionNames returns the names of the distributions of the repository that the actor may read, in
+	// order: every one if it may read the repository's distributions, and none otherwise. It's for the features
+	// that refer to distributions, such as the packages published in them, which report a distribution that the
+	// actor may not read like a missing one.
+	DistributionNames(ctx context.Context, actor, repositoryID uuid.UUID) ([]string, error)
 }
 
 // FileRemover removes the files that other features keep in a repository, such as its packages'. The repository
@@ -386,6 +392,30 @@ func (s *repositoryService) DeleteDistribution(
 	}
 
 	return nil
+}
+
+func (s *repositoryService) DistributionNames(
+	ctx context.Context, actor, repositoryID uuid.UUID,
+) ([]string, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return nil, fmt.Errorf("list distribution names: %w", err)
+	}
+
+	err = s.checkAction(ctx, decider, repositoryID, actionReadDistributions)
+	if errors.Is(err, authz.ErrDenied) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list distribution names: %w", err)
+	}
+
+	names, err := s.repo.ListDistributionNames(ctx, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("list distribution names: %w", err)
+	}
+
+	return names, nil
 }
 
 // checkAction checks that the decider allows reading the repository with the given ID and the action on it.
