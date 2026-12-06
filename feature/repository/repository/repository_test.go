@@ -379,6 +379,33 @@ func TestPostgresRepository_ListDistributions_Empty(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+func TestPostgresRepository_GetDistribution(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	repository := insertRepository(t, repo, "internal")
+	want := newDistribution(repository.ID, "stable", baseTime)
+	insertDistribution(t, repo, want)
+	insertDistribution(t, repo, newDistribution(repository.ID, "testing", baseTime))
+	// The same name in another repository, which must not be returned.
+	other := insertRepository(t, repo, "public")
+	insertDistribution(t, repo, newDistribution(other.ID, "stable", baseTime.Add(time.Hour)))
+
+	got, err := repo.GetDistribution(t.Context(), repository.ID, "stable")
+	require.NoError(t, err)
+
+	assert.Equal(t, want, got)
+}
+
+func TestPostgresRepository_GetDistribution_NotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	repository := insertRepository(t, repo, "internal")
+
+	_, err := repo.GetDistribution(t.Context(), repository.ID, "stable")
+
+	assert.ErrorIs(t, err, ErrDistributionNotFound)
+}
+
 func TestPostgresRepository_DeleteDistribution(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)

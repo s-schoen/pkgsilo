@@ -51,6 +51,9 @@ type RepositoryService interface {
 	ListDistributions(
 		ctx context.Context, actor, repositoryID uuid.UUID, offset, limit int,
 	) (pagination.Page[Distribution], error)
+	// GetDistribution returns the distribution with the given name of the repository. Reading the distributions
+	// of a repository covers each of them.
+	GetDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) (Distribution, error)
 	// DeleteDistribution removes the distribution with the given name from the repository.
 	DeleteDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) error
 }
@@ -303,6 +306,26 @@ func (s *repositoryService) ListDistributions(
 	}
 
 	return pagination.FromLookahead(distributions, limit), nil
+}
+
+func (s *repositoryService) GetDistribution(
+	ctx context.Context, actor, repositoryID uuid.UUID, name string,
+) (Distribution, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return Distribution{}, fmt.Errorf("get distribution: %w", err)
+	}
+
+	if err := s.checkAction(ctx, decider, repositoryID, actionReadDistributions); err != nil {
+		return Distribution{}, fmt.Errorf("get distribution: %w", err)
+	}
+
+	rec, err := s.repo.GetDistribution(ctx, repositoryID, name)
+	if err != nil {
+		return Distribution{}, fmt.Errorf("get distribution: %w", translateError(err))
+	}
+
+	return toDistribution(rec), nil
 }
 
 func (s *repositoryService) DeleteDistribution(

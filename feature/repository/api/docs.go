@@ -92,6 +92,16 @@ func Docs() openapi.Section {
 				},
 			},
 			{
+				Method: http.MethodGet, Pattern: "/{id}/distributions/{name}", ID: "getRepositoryDistribution",
+				Summary:     "Get a repository distribution",
+				Description: "Returns a distribution of a repository.",
+				Parameters:  []openapi.Parameter{id, name},
+				Responses:   []openapi.Response{openapi.Resource[DistributionResponse]("The distribution.")},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, repositoryNotFoundType, distributionNotFoundType,
+				},
+			},
+			{
 				Method: http.MethodDelete, Pattern: "/{id}/distributions/{name}", ID: "deleteRepositoryDistribution",
 				Summary:     "Delete a repository distribution",
 				Description: "Deletes a distribution of a repository. This can't be undone.",

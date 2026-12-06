@@ -283,15 +283,17 @@ func TestRepositories_NameFilterOnHiddenName(t *testing.T) {
 //  1. Create internal, a deb repository, and public, an rpm repository: 201.
 //  2. List the distributions of internal: none.
 //  3. Create bookworm in internal: 201 with the distribution, its Location under the distributions of
-//     internal, and its audit fields set by the server.
+//     internal, and its audit fields set by the server. Get it through the Location: the created
+//     distribution.
 //  4. Create bookworm in internal again: 409 distribution-name-taken. Create one with an invalid name: 422
 //     invalid-body.
 //  5. Create bookworm in public: 201, since a name is unique only within its repository.
 //  6. Create trixie and sid in internal, and list them in pages: bookworm and trixie with a next offset, then
 //     sid.
-//  7. Delete trixie: 204, and bookworm and sid remain. Delete it again: 404 distribution-not-found.
-//  8. List, create and delete the distributions of a repository that doesn't exist, and of one whose ID isn't
-//     a UUID: 404 repository-not-found for each.
+//  7. Delete trixie: 204, and bookworm and sid remain. Get it and delete it again: 404
+//     distribution-not-found for each.
+//  8. List, create, get and delete the distributions of a repository that doesn't exist, and of one whose ID
+//     isn't a UUID: 404 repository-not-found for each.
 //  9. Delete internal, which still has distributions: 204. Its distributions answer 404 repository-not-found,
 //     and those of public remain.
 func TestRepositories_Distributions(t *testing.T) {
@@ -313,6 +315,7 @@ func TestRepositories_Distributions(t *testing.T) {
 	assert.Equal(t, envelope.Visible("bookworm"), bookworm.Name)
 	assert.Equal(t, internal.CreatedBy, bookworm.CreatedBy, "the change is attributed to the caller")
 	assert.WithinDuration(t, time.Now(), bookworm.CreatedAt.Value, time.Minute)
+	assert.Equal(t, bookworm, api.Get(created.Header().Get("Location")).DecodeResource[distribution](http.StatusOK))
 
 	// 4. Taken and invalid names.
 	api.Post(distributionsPath, `{"name":"bookworm"}`).AssertProblemType(distributionNameTaken)
@@ -340,12 +343,14 @@ func TestRepositories_Distributions(t *testing.T) {
 	// 7. Delete trixie.
 	api.Delete(distributionsPath + "/trixie").AssertNoContent()
 	assert.Equal(t, []string{"bookworm", "sid"}, distributionNames(api, internalPath))
+	api.Get(distributionsPath + "/trixie").AssertProblemType(distributionNotFound)
 	api.Delete(distributionsPath + "/trixie").AssertProblemType(distributionNotFound)
 
 	// 8. A missing repository.
 	for _, missingPath := range []string{repositoriesPath + "/" + uuid.NewV4().String(), repositoriesPath + "/x"} {
 		api.Get(missingPath + "/distributions").AssertProblemType(repositoryNotFound)
 		api.Post(missingPath+"/distributions", `{"name":"bookworm"}`).AssertProblemType(repositoryNotFound)
+		api.Get(missingPath + "/distributions/bookworm").AssertProblemType(repositoryNotFound)
 		api.Delete(missingPath + "/distributions/bookworm").AssertProblemType(repositoryNotFound)
 	}
 
@@ -361,10 +366,10 @@ func TestRepositories_Distributions(t *testing.T) {
 //  1. Create ada with an API key, and internal with the distribution bookworm: 201.
 //  2. Add a policy that lets ada read repositories: 201. As ada, get internal: no action on its distributions
 //     is allowed.
-//  3. As ada, list, create and delete the distributions of internal: 403 Forbidden for each, and nothing was
-//     written.
+//  3. As ada, list, create, get and delete the distributions of internal: 403 Forbidden for each, and nothing
+//     was written.
 //  4. Add a policy that lets ada read the distributions of repositories: 201. As ada, get internal:
-//     repository:readDistributions is allowed. List its distributions: bookworm.
+//     repository:readDistributions is allowed. List its distributions: bookworm. Get bookworm: 200.
 func TestRepositories_DistributionsByPolicy(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -384,6 +389,7 @@ func TestRepositories_DistributionsByPolicy(t *testing.T) {
 	// 3. Use the distributions.
 	asAda.Get(distributionsPath).AssertProblemType(forbidden)
 	asAda.Post(distributionsPath, `{"name":"trixie"}`).AssertProblemType(forbidden)
+	asAda.Get(distributionsPath + "/bookworm").AssertProblemType(forbidden)
 	asAda.Delete(distributionsPath + "/bookworm").AssertProblemType(forbidden)
 	assert.Equal(t, []string{"bookworm"}, distributionNames(api, internalPath))
 
@@ -393,6 +399,7 @@ func TestRepositories_DistributionsByPolicy(t *testing.T) {
 	assert.Equal(t, envelope.Visible([]repositoryapi.RepositoryAction{"repository:readDistributions"}),
 		asAda.Get(internalPath).DecodeResource[repository](http.StatusOK).AllowedActions)
 	assert.Equal(t, []string{"bookworm"}, distributionNames(asAda, internalPath))
+	asAda.Get(distributionsPath + "/bookworm").AssertStatus(http.StatusOK)
 }
 
 // addPolicy creates a policy with the given source, under a name of its own, through the client.

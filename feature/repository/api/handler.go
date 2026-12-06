@@ -40,6 +40,7 @@ func (h *Handler) Routes() chi.Router {
 	r.Delete("/{id}", h.delete)
 	r.Get("/{id}/distributions", h.listDistributions)
 	r.Post("/{id}/distributions", h.createDistribution)
+	r.Get("/{id}/distributions/{name}", h.getDistribution)
 	r.Delete("/{id}/distributions/{name}", h.deleteDistribution)
 
 	return r
@@ -193,6 +194,22 @@ func (h *Handler) createDistribution(w http.ResponseWriter, r *http.Request) {
 	}
 
 	envelope.WriteCreated(w, path.Join(r.URL.Path, distribution.Name), toDistributionResponse(distribution))
+}
+
+func (h *Handler) getDistribution(w http.ResponseWriter, r *http.Request) {
+	id, ok := repositoryID(w, r)
+	if !ok {
+		return
+	}
+
+	// A name that breaks the rules of a distribution name is no distribution's, which the service reports.
+	distribution, err := h.service.GetDistribution(r.Context(), authn.Actor(r), id, chi.URLParam(r, "name"))
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	envelope.WriteResource(w, toDistributionResponse(distribution))
 }
 
 func (h *Handler) deleteDistribution(w http.ResponseWriter, r *http.Request) {

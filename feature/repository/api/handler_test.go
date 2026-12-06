@@ -425,6 +425,25 @@ func TestHandler_CreateDistribution_InvalidBody(t *testing.T) {
 	}
 }
 
+func TestHandler_GetDistribution(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().GetDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").Return(bookworm, nil)
+
+	api.Get(bookwormPath).AssertResource(bookwormJSON)
+}
+
+// TestHandler_GetDistribution_InvalidName checks that a name that no distribution can have reaches the service
+// as sent, which then answers it like an unknown one.
+func TestHandler_GetDistribution_InvalidName(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().GetDistribution(mock.Anything, apitest.Actor, internal.ID, "Not a name").
+		Return(service.Distribution{}, fmt.Errorf("get distribution: %w", service.ErrDistributionNotFound))
+
+	api.Get(distributionsPath + "/Not%20a%20name").AssertProblem(distributionNotFoundProblem)
+}
+
 func TestHandler_DeleteDistribution(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
@@ -498,6 +517,7 @@ func TestHandler_InvalidID(t *testing.T) {
 		{method: http.MethodDelete, target: badRepository},
 		{method: http.MethodGet, target: badRepository + "/distributions"},
 		{method: http.MethodPost, target: badRepository + "/distributions", body: `{"name":"bookworm"}`},
+		{method: http.MethodGet, target: badRepository + "/distributions/bookworm"},
 		{method: http.MethodDelete, target: badRepository + "/distributions/bookworm"},
 	}
 	for _, tt := range tests {
@@ -571,6 +591,13 @@ func TestHandler_ServiceErrors(t *testing.T) {
 					Return(service.Distribution{}, err)
 			},
 		}
+		getDistribution = endpoint{
+			method: http.MethodGet, target: bookwormPath,
+			expect: func(svc *mocks.MockRepositoryService, err error) {
+				svc.EXPECT().GetDistribution(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(service.Distribution{}, err)
+			},
+		}
 		deleteDistribution = endpoint{
 			method: http.MethodDelete, target: bookwormPath,
 			expect: func(svc *mocks.MockRepositoryService, err error) {
@@ -636,6 +663,16 @@ func TestHandler_ServiceErrors(t *testing.T) {
 			name: "create distribution unexpected", endpoint: createDistribution,
 			err: unexpectedErr, want: internalError,
 		},
+		{
+			name: "get distribution repository not found", endpoint: getDistribution,
+			err: notFoundErr, want: repositoryNotFoundProblem,
+		},
+		{name: "get distribution denied", endpoint: getDistribution, err: deniedErr, want: forbiddenProblem},
+		{
+			name: "get distribution not found", endpoint: getDistribution,
+			err: distributionNotFoundErr, want: distributionNotFoundProblem,
+		},
+		{name: "get distribution unexpected", endpoint: getDistribution, err: unexpectedErr, want: internalError},
 		{
 			name: "delete distribution repository not found", endpoint: deleteDistribution,
 			err: notFoundErr, want: repositoryNotFoundProblem,
