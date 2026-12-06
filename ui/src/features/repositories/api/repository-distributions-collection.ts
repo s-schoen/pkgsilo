@@ -99,7 +99,8 @@ const collections = new Map<string, RepositoryDistributionsCollection>();
 // and is sent to the API; if it fails, the distribution comes back and the caller's transaction
 // rejects with the API's error. Creating a distribution goes through the generated
 // createRepositoryDistribution and then invalidates the query key (useCreateDistribution). Its query
-// key is the list's, so that a denied write refreshes it (invalidateOnForbidden).
+// key is the list's, so that a denied write refreshes it, and the repositories with it, whose
+// allowedActions hold the actions on the distributions (invalidateOnForbidden).
 export function repositoryDistributionsCollection(
   repositoryId: string,
 ): RepositoryDistributionsCollection {

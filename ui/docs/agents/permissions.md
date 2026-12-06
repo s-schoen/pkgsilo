@@ -81,7 +81,9 @@ An object's page needs no guard: an object that isn't there, since the identity 
 ## Freshness
 
 - The list refetches on every window focus and reconnect, and stays fresh otherwise, so that a component that mounts later reads the list the route loaded.
-- Any `403` of a write, `fields-denied` included, invalidates every permissions query and the affected collection, in one place for every request (`invalidateOnForbidden`, which `AuthenticatedLayout` subscribes to through `useInvalidateOnForbidden`): don't handle that per feature.
+- Any `403` of a write, `fields-denied` included, invalidates every permissions query and the affected collections, in one place for every request (`invalidateOnForbidden`, which `AuthenticatedLayout` subscribes to through `useInvalidateOnForbidden`): don't handle that per feature.
+  The affected collections are the one that the request addresses and each one above it, since an object's `allowedActions` hold the actions on what's below it: a denied delete of a distribution refreshes the repository's distributions and the repositories.
+  It reads them from the path, whose segments alternate between a collection and one of its objects, by ID or by name (`collectionPaths`), so a new endpoint keeps that shape.
   A denied read invalidates nothing, since its own query would refetch and be denied again without end.
 - An object's `allowedActions` refresh with its collection.
 - The slices of groups and group members invalidate the permissions queries (`permissionsQueryKeyPrefix`) after the signed-in identity's own writes there, since those writes change what it may do.

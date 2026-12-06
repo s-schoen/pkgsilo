@@ -13,7 +13,13 @@ import {
 } from "@/api/gen/client/identities/identities.ts";
 import { getListPermissionsQueryKey } from "@/api/gen/client/permissions/permissions.ts";
 import {
-  collectionPath,
+  deleteRepositoryDistribution,
+  getGetRepositoryQueryKey,
+  getListRepositoriesQueryKey,
+  getListRepositoryDistributionsQueryKey,
+} from "@/api/gen/client/repositories/repositories.ts";
+import {
+  collectionPaths,
   invalidateOnForbidden,
 } from "@/features/permissions/utils/invalidate-on-forbidden.ts";
 import { createTestClients } from "@/test/clients.ts";
@@ -50,22 +56,38 @@ const keys = {
   apiKeys: [`/api/v1/identities/${id}/api-keys`],
   group: getGetGroupQueryKey(id),
   members: getListGroupMembersQueryKey(id),
+  repositories: getListRepositoriesQueryKey({ offset: 0, limit: 100 }),
+  repository: getGetRepositoryQueryKey(id),
+  distributions: getListRepositoryDistributionsQueryKey(id),
 };
 
-describe("collectionPath", () => {
-  it("leaves out an object's id", () => {
-    expect(collectionPath(`/api/v1/identities/${id}`)).toBe("/api/v1/identities");
-    expect(collectionPath("/api/v1/identities/me")).toBe("/api/v1/identities");
-    expect(collectionPath(`/api/v1/groups/${id}/members/${id}`)).toBe(
-      `/api/v1/groups/${id}/members`,
-    );
+describe("collectionPaths", () => {
+  it("leaves out the object that the path names, by its id or its name", () => {
+    expect(collectionPaths(`/api/v1/identities/${id}`)).toEqual(["/api/v1/identities"]);
+    expect(collectionPaths("/api/v1/identities/me")).toEqual(["/api/v1/identities"]);
+    expect(collectionPaths(`/api/v1/repositories/${id}/distributions/bookworm`)).toEqual([
+      "/api/v1/repositories",
+      `/api/v1/repositories/${id}/distributions`,
+    ]);
   });
 
   it("keeps the path of a collection", () => {
-    expect(collectionPath("/api/v1/identities")).toBe("/api/v1/identities");
-    expect(collectionPath(`/api/v1/identities/${id}/api-keys`)).toBe(
+    expect(collectionPaths("/api/v1/identities")).toEqual(["/api/v1/identities"]);
+  });
+
+  it("adds the collections above, whose objects' actions allow what's below them", () => {
+    expect(collectionPaths(`/api/v1/identities/${id}/api-keys`)).toEqual([
+      "/api/v1/identities",
       `/api/v1/identities/${id}/api-keys`,
-    );
+    ]);
+    expect(collectionPaths(`/api/v1/groups/${id}/members/${id}`)).toEqual([
+      "/api/v1/groups",
+      `/api/v1/groups/${id}/members`,
+    ]);
+  });
+
+  it("keeps a path outside the API", () => {
+    expect(collectionPaths("/mcp")).toEqual(["/mcp"]);
   });
 });
 
@@ -89,6 +111,36 @@ describe("invalidateOnForbidden", () => {
     // Not the collections below an identity, nor another type's.
     expect(isInvalidated(keys.apiKeys)).toBe(false);
     expect(isInvalidated(keys.group)).toBe(false);
+  });
+
+  it("invalidates the object's collection too after a denied write below it", async () => {
+    server.use(
+      http.delete("/api/v1/repositories/:id/distributions/:name", () =>
+        HttpResponse.json(
+          { type: "about:blank", title: "Forbidden", status: 403 },
+          { status: 403, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+    const queryClient = clientWith(Object.values(keys));
+    const stop = invalidateOnForbidden(queryClient);
+
+    await expect(deleteRepositoryDistribution(id, "bookworm")).rejects.toMatchObject({
+      status: 403,
+    });
+    stop();
+
+    const invalidated = Object.entries(keys)
+      .filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
+      .map(([name]) => name);
+    // The repository's allowedActions hold the actions on its distributions.
+    expect(invalidated).toEqual([
+      "permissions",
+      "ownedPermissions",
+      "repositories",
+      "repository",
+      "distributions",
+    ]);
   });
 
   it("leaves the queries after a denied read, whose refetch would be denied again", async () => {

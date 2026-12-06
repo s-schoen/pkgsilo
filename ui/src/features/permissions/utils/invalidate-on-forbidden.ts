@@ -3,15 +3,28 @@ import { permissionsQueryKeyPrefix } from "@/features/permissions/api/permission
 
 import type { QueryClient } from "@tanstack/react-query";
 
-// A path segment that names one object: a UUID, or "me" for the signed-in identity.
-const objectSegment = /^(?:me|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+// The base of the API's paths, below which a collection and one of its objects alternate, whatever
+// names the object: /api/v1/repositories/<id>/distributions/<name>. A single resource below an
+// object, such as /api/v1/identities/<id>/password, takes a collection's place.
+const apiBase = "/api/v1";
 
-// The path of the collection that the request to path is about: path itself, or without its last
-// segment if that names one of the collection's objects. /api/v1/identities/<id> is about
-// /api/v1/identities, /api/v1/identities/<id>/api-keys about itself.
-export function collectionPath(path: string): string {
-  const segments = path.split("/");
-  return objectSegment.test(segments.at(-1) ?? "") ? segments.slice(0, -1).join("/") : path;
+// The paths of the collections that the request to path is about: the one it addresses, without
+// the object that it names, if any, and each one above it, since an object's allowedActions hold
+// the actions on what's below it, such as a repository's repository:deleteDistribution. The
+// outermost comes first: /api/v1/identities/<id> is about /api/v1/identities;
+// /api/v1/repositories/<id>/distributions/<name> about /api/v1/repositories and
+// /api/v1/repositories/<id>/distributions. A path outside the API is about itself.
+export function collectionPaths(path: string): Array<string> {
+  if (!path.startsWith(`${apiBase}/`)) {
+    return [path];
+  }
+  const segments = path.slice(apiBase.length + 1).split("/");
+  const paths: Array<string> = [];
+  // A collection's segment is followed by its object's.
+  for (let end = 1; end <= segments.length; end += 2) {
+    paths.push([apiBase, ...segments.slice(0, end)].join("/"));
+  }
+  return paths;
 }
 
 // Whether a request of this method only reads.
@@ -34,8 +47,9 @@ function isOfCollection(queryKey: ReadonlyArray<unknown>, path: string): boolean
 
 // Refreshes what a denied write (403, fields-denied too) shows to be outdated, for every request of
 // the generated client, whichever mutation or collection sent it: the signed-in identity's
-// permissions, and the collection that the request was about, whose objects' allowedActions may
-// have changed too. A collection of TanStack DB loads through its query, so it refetches too.
+// permissions, and the collections that the request was about (collectionPaths), whose objects'
+// allowedActions may have changed too. A collection of TanStack DB loads through its query, so it
+// refetches too.
 // A denied read is left alone: it's a query of the collection that it would refresh, whose refetch
 // would only be denied again, and so on without end. Returns the function that stops it.
 export function invalidateOnForbidden(queryClient: QueryClient): () => void {
@@ -46,9 +60,10 @@ export function invalidateOnForbidden(queryClient: QueryClient): () => void {
     // Every list, even one that no component shows at the moment: a route's requirePermission
     // reads it from the cache.
     void queryClient.invalidateQueries({ queryKey: permissionsQueryKeyPrefix, refetchType: "all" });
-    const collection = collectionPath(path);
+    const collections = collectionPaths(path);
     void queryClient.invalidateQueries({
-      predicate: (query) => isOfCollection(query.queryKey, collection),
+      predicate: (query) =>
+        collections.some((collection) => isOfCollection(query.queryKey, collection)),
     });
   });
 }

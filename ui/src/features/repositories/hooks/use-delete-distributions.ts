@@ -14,9 +14,11 @@ import type { DistributionResponse } from "@/api/gen/client/model/distributionRe
 // Deletes distributions of the repository repositoryId, for its page's distributions tab: it
 // deletes each one from repositoryDistributionsCollection in a transaction of its own, which removes
 // it at once and sends the delete to the API, and resolves once the API has answered for every one.
-// A failed delete, a denied one (403) too, puts that distribution back alone. A toast reports the
-// outcome: the deleted one by its name or the count of them, "Deleted n of m" when some failed, or
-// the failure when none was deleted.
+// A failed delete, a denied one (403) too, puts that distribution back alone; a denied one also
+// refreshes the distributions and the repositories with their actions (invalidateOnForbidden),
+// which hides the Delete that's no longer allowed. A toast reports the outcome: the deleted one by
+// its name or the count of them, "Deleted n of m" when some failed, or the failure when none was
+// deleted.
 export function useDeleteDistributions(repositoryId: string) {
   const collection = useDbClient().collection(repositoryDistributionsCollection(repositoryId));
 
