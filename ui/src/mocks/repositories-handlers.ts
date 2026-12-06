@@ -16,6 +16,12 @@ const resourcePath = `${collectionPath}/:id`;
 const distributionsPath = `${resourcePath}/distributions`;
 const distributionPath = `${distributionsPath}/:name`;
 
+// The listeners of a repository's and a distribution's deletion.
+export type RepositoryDeletes = {
+  repository?: (id: string) => void;
+  distribution?: (repositoryId: string, name: string) => void;
+};
+
 const forbidden = forbiddenWith("The policies do not allow this action on the repository.");
 
 // The fields that a create sets, and those that a replace or a patch sets: the name and the
@@ -31,8 +37,13 @@ const updateFields = ["description"] as const;
 // ?name= keeps only the repository with that name, as the API's filter does for an actor that may
 // read the names, as every persona may. The distributions' endpoints check the repository first,
 // then their action on it (repository:readDistributions, repository:createDistribution,
-// repository:deleteDistribution).
-export function createRepositoriesHandlers(repositories: RepositoriesStore, actor: () => Actor) {
+// repository:deleteDistribution). onDelete hears of each deleted repository and distribution, so
+// that the packages go with them.
+export function createRepositoriesHandlers(
+  repositories: RepositoriesStore,
+  actor: () => Actor,
+  onDelete: RepositoryDeletes = {},
+) {
   const allows = (action: string, id?: string) => isAllowed(actor(), action, id);
   const withActions = (repository: RepositoryResponse): RepositoryResponse => ({
     ...repository,
@@ -148,7 +159,11 @@ export function createRepositoriesHandlers(repositories: RepositoriesStore, acto
         return problemResponse(problem);
       }
       const result = repositories.remove(params.id);
-      return result.ok ? new HttpResponse(null, { status: 204 }) : problemResponse(result.problem);
+      if (!result.ok) {
+        return problemResponse(result.problem);
+      }
+      onDelete.repository?.(params.id);
+      return new HttpResponse(null, { status: 204 });
     }),
 
     http.get<{ id: string }>(distributionsPath, ({ params, request }) => {
@@ -203,7 +218,11 @@ export function createRepositoriesHandlers(repositories: RepositoriesStore, acto
         return problemResponse(problem);
       }
       const result = repositories.removeDistribution(params.id, params.name);
-      return result.ok ? new HttpResponse(null, { status: 204 }) : problemResponse(result.problem);
+      if (!result.ok) {
+        return problemResponse(result.problem);
+      }
+      onDelete.distribution?.(params.id, params.name);
+      return new HttpResponse(null, { status: 204 });
     }),
   ];
 }

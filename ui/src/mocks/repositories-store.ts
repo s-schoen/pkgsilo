@@ -51,6 +51,9 @@ export type RepositoriesStore = {
     body: RepositoryBody,
   ) => StoreResult<DistributionResponse>;
   getDistribution: (repositoryId: string, name: string) => StoreResult<DistributionResponse>;
+  // The names of the repository's distributions, in the order they were created; none for a
+  // missing repository.
+  distributionNames: (repositoryId: string) => Array<string>;
   removeDistribution: (repositoryId: string, name: string) => StoreResult<undefined>;
 };
 
@@ -339,6 +342,11 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
       const { createdBy, createdAt } = distribution;
       return { ok: true, value: { name, createdBy, createdAt } };
     },
+
+    distributionNames: (repositoryId) =>
+      distributions
+        .filter((distribution) => distribution.repositoryId === repositoryId)
+        .map(({ name }) => name),
 
     removeDistribution: (repositoryId, name) => {
       if (!repositories.has(repositoryId)) {
