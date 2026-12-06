@@ -22,9 +22,9 @@ export type CreateDistributionResult =
 // the create distribution dialog: create resolves once the API has answered, and isPending tells
 // whether a create runs. Once created, a toast says so, and the repository's distributions
 // (repositoryDistributionsCollection, whose query key is the list's) load again where they show. A
-// denied create (403) shows a toast, and refreshes the permissions (invalidateOnForbidden); a 401
-// shows none, since it leads to the sign-in page (redirectOnUnauthorized); any other failure but a
-// taken name shows a toast too.
+// denied create (403) shows a toast, and refreshes the permissions, the distributions and the
+// repositories with their actions (invalidateOnForbidden); a 401 shows none, since it leads to the
+// sign-in page (redirectOnUnauthorized); any other failure but a taken name shows a toast too.
 export function useCreateDistribution(repositoryId: string) {
   const queryClient = useQueryClient();
   const { mutateAsync, isPending } = useCreateRepositoryDistribution();
