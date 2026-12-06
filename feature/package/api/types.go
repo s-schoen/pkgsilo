@@ -31,7 +31,7 @@ var fileMediaTypes = map[string]string{
 type PackageResponse struct {
 	ID             uuid.UUID                       `json:"id"`
 	Name           envelope.Field[string]          `json:"name,omitzero" jsonschema:"The name of the package, such as hello."`
-	Version        envelope.Field[string]          `json:"version,omitzero" jsonschema:"The version in its format's canonical form, without an epoch of 0: [epoch:]upstream[-revision] for deb, [epoch:]version-release for rpm."`
+	Version        envelope.Field[string]          `json:"version,omitzero" jsonschema:"The version in its format's canonical form, without an epoch of 0 unless a deb's upstream version holds a colon: [epoch:]upstream[-revision] for deb, [epoch:]version-release for rpm."`
 	Architecture   envelope.Field[string]          `json:"architecture,omitzero" jsonschema:"The architecture that the package states, such as amd64, all, x86_64 or noarch."`
 	Filename       envelope.Field[string]          `json:"filename,omitzero" jsonschema:"The name of the file, derived from the name, version and architecture: name_version_architecture.deb without the epoch, or name-version-release.architecture.rpm."`
 	Size           envelope.Field[int64]           `json:"size,omitzero" jsonschema:"The size of the file in bytes."`

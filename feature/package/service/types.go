@@ -16,7 +16,7 @@ import (
 type Package struct {
 	ID uuid.UUID
 	// Name, Version and Architecture identify the package within its repository. Version is in its format's
-	// canonical form, without an epoch of 0.
+	// canonical form, without an epoch of 0 unless a deb's upstream version holds a colon.
 	Name         authz.Field[string] `authz:"name"`
 	Version      authz.Field[string] `authz:"version"`
 	Architecture authz.Field[string] `authz:"architecture"`

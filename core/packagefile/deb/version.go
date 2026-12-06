@@ -63,9 +63,11 @@ func parseEpoch(s string) (epoch int, rest string, err error) {
 	return int(n), after, nil
 }
 
-// String returns the version in its canonical form: the epoch left out if it's 0, and without leading zeros.
+// String returns the version in its canonical form: the epoch without leading zeros, and left out if it's 0, unless
+// the upstream version holds a colon, whose first would then read as the epoch's end, as dpkg describes a version
+// that must not be ambiguous.
 func (v Version) String() string {
-	if v.Epoch == 0 {
+	if v.Epoch == 0 && !strings.Contains(v.Upstream, ":") {
 		return v.withoutEpoch()
 	}
 

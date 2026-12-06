@@ -36,7 +36,8 @@ var (
 type Metadata struct {
 	// Name is the Package field.
 	Name string
-	// Version is the Version field in its canonical form: an epoch of 0 left out, and the epoch without leading zeros.
+	// Version is the Version field in its canonical form (see Version.String): the epoch without leading zeros, and
+	// left out if it's 0, unless the upstream version holds a colon.
 	Version string
 	// Architecture is the Architecture field, such as amd64 or all.
 	Architecture string

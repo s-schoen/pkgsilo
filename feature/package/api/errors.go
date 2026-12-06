@@ -48,6 +48,9 @@ var (
 	packageNotPublishedProblem = packageNotPublishedType.New(envelope.Occurrence{
 		Detail: "The package is not published in this distribution.",
 	})
+	bodyBrokenOffProblem = envelope.BadRequestProblem.New(envelope.Occurrence{
+		Detail: "The request body broke off: the connection closed, or the body stopped arriving for too long.",
+	})
 	unsupportedMediaTypeProblem = envelope.UnsupportedMediaTypeProblem.New(envelope.Occurrence{
 		Detail: "The Content-Type must be one of " + strings.Join(uploadMediaTypes, ", ") + ".",
 	})

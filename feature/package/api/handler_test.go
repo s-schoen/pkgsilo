@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 	"uuid"
 
@@ -206,6 +209,26 @@ func TestHandler_Upload_Errors(t *testing.T) {
 			api.Do(uploadRequest(t, "application/octet-stream")).AssertProblem(tt.want)
 		})
 	}
+}
+
+// TestHandler_Upload_BrokenOff checks that an upload whose body breaks off is answered with 400, not as the
+// unexpected error that the service fails with, and isn't logged.
+func TestHandler_Upload_BrokenOff(t *testing.T) {
+	t.Parallel()
+	logger, buf := loggertest.NewJSON()
+	api, svc := newTestClient(t, logger)
+	svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _, _ uuid.UUID, body io.Reader, _ []string) (service.Upload, error) {
+			_, err := io.ReadAll(body)
+			return service.Upload{}, fmt.Errorf("store package file: %w", err)
+		})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, packagesPath,
+		io.MultiReader(strings.NewReader("pack"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+	req.Header.Set("Content-Type", "application/octet-stream")
+
+	api.Do(req).AssertProblem(bodyBrokenOffProblem)
+
+	assert.Empty(t, loggertest.Entries(t, buf))
 }
 
 // TestHandler_Upload_InvalidRepositoryID checks that a repository ID that isn't a UUID is answered like an

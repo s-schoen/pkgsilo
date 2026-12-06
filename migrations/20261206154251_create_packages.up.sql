@@ -4,7 +4,8 @@ CREATE TABLE packages (
     id            uuid        PRIMARY KEY,
     repository_id uuid        NOT NULL,
     name          text        NOT NULL,
-    -- The canonical version, without an epoch of 0, so that 0:1.0-1 and 1.0-1 are the same version.
+    -- The canonical version, without an epoch of 0 where that's unambiguous, so that 0:1.0-1 and 1.0-1 are the same
+    -- version.
     version       text        NOT NULL,
     architecture  text        NOT NULL,
     filename      text        NOT NULL,

@@ -7601,7 +7601,7 @@
           "Packages"
         ],
         "summary": "Upload a package",
-        "description": "Uploads a package file into the pool of a repository, as the raw request body, such as with `curl -H 'Content-Type: application/octet-stream' --data-binary @hello_1.0-1_amd64.deb`. The file is parsed as the repository's format. Uploading the same bytes again answers 200 with the existing package, so that a retry succeeds; other bytes with the same name, version and architecture answer 409, since a package is never overwritten. Each distribution given is one that the package is published into, the existing one's too; if any is missing, or the caller may not publish into it, nothing is stored. The whole body is received before the policies decide on the package parsed from it.",
+        "description": "Uploads a package file into the pool of a repository, as the raw request body, such as with `curl -H 'Content-Type: application/octet-stream' --data-binary @hello_1.0-1_amd64.deb`. The file is parsed as the repository's format. Uploading the same bytes again answers 200 with the existing package, so that a retry succeeds; other bytes with the same name, version and architecture answer 409, since a package is never overwritten. Each distribution given is one that the package is published into, the existing one's too; if any is missing, or the caller may not publish into it, nothing is stored. The whole body is received before the policies decide on the package parsed from it. The body may take any time to arrive, but one that stops arriving for 15 seconds, or breaks off, is answered with 400.",
         "operationId": "uploadPackage",
         "parameters": [
           {
@@ -7695,6 +7695,30 @@
                     "data"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A problem of one of these types:\n\n- Bad Request: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 400
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
                 }
               }
             }
@@ -9494,7 +9518,7 @@
           },
           "version": {
             "type": "string",
-            "description": "The version in its format's canonical form, without an epoch of 0: [epoch:]upstream[-revision] for deb, [epoch:]version-release for rpm."
+            "description": "The version in its format's canonical form, without an epoch of 0 unless a deb's upstream version holds a colon: [epoch:]upstream[-revision] for deb, [epoch:]version-release for rpm."
           },
           "architecture": {
             "type": "string",

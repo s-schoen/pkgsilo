@@ -14,6 +14,7 @@ import (
 	"pkgsilo/core/authn"
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/request"
+	"pkgsilo/core/server"
 	"pkgsilo/feature/package/service"
 )
 
@@ -104,8 +105,15 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 	// The service reads the body only after it checked that the caller may read the repository, and caps it. A
 	// distribution name that breaks the rules of one is no distribution's, which the service reports.
 	distributions := r.URL.Query()[distributionParam]
-	upload, err := h.service.Upload(r.Context(), authn.Actor(r), repositoryID, r.Body, distributions)
+	// It takes as long to arrive as the package is large.
+	body := server.LongBody(w, r.Body)
+	upload, err := h.service.Upload(r.Context(), authn.Actor(r), repositoryID, body, distributions)
 	if err != nil {
+		// The service fails with the body's error, which is the client's.
+		if body.Err() != nil {
+			envelope.WriteProblem(w, bodyBrokenOffProblem)
+			return
+		}
 		h.writeError(w, r, err)
 		return
 	}
@@ -167,8 +175,9 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{
 		"filename": file.Filename,
 	}))
-	// Sets Content-Length, and answers ranges and conditional requests.
-	http.ServeContent(w, r, "", file.CreatedAt, file.Content)
+	// Sets Content-Length, and answers ranges and conditional requests. The file takes as long to send as it's
+	// large.
+	http.ServeContent(server.LongResponse(w), r, "", file.CreatedAt, file.Content)
 }
 
 func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
