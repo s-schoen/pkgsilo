@@ -95,8 +95,12 @@ Then start the server:
 docker run --rm --network host \
   -e DATABASE_URL="$DATABASE_URL" \
   -e API_KEY_PEPPER="$API_KEY_PEPPER" \
+  -v pkgsilo-data:/var/lib/pkgsilo \
   ghcr.io/s-schoen/pkgsilo:edge
 ```
+
+The packages are stored in `/var/lib/pkgsilo` (`STORAGE_DIR`), which belongs to user and group 65532.
+Mount a named volume or a directory owned by 65532 there: without one, the packages are lost with the container.
 
 The API and the web UI are on port 8080, and `/metrics` is on 9090.
 With a database outside the host, drop `--network host`, publish the ports with `-p 8080:8080 -p 9090:9090`, and use the database's address in `DATABASE_URL`.
@@ -179,6 +183,8 @@ These are the settings most deployments touch:
 | `HTTP_ADDR`                    | `:8080` | Address of the API and web UI.                                   |
 | `DATABASE_URL`                 | -       | PostgreSQL connection string, required.                          |
 | `API_KEY_PEPPER`               | -       | Secret for API key hashes, at least 32 characters, required.     |
+| `STORAGE_DIR`                  | -       | Directory of the stored packages, required; the images set it.   |
+| `MAX_PACKAGE_SIZE`             | 1 GiB   | Largest package an upload accepts, in bytes.                     |
 | `LOG_LEVEL`                    | `info`  | Minimum log level.                                               |
 | `METRICS_ADDR`                 | `:9090` | Address of `/metrics`; an empty value turns metrics off.         |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`  | -       | OTLP/HTTP endpoint for traces; unset turns tracing off.          |
@@ -186,7 +192,7 @@ These are the settings most deployments touch:
 | `SESSION_MAX_AGE`              | `24h`   | How long a session survives after its login.                     |
 
 `.env.example` documents every variable, including `DATABASE_MAX_CONNS` and `TRUSTED_PROXIES`.
-The [operator guide](docs/operators.md) covers first start, passwords and sessions.
+The [operator guide](docs/operators.md) covers first start, storage and backups, passwords and sessions.
 
 ## Development
 
@@ -202,7 +208,7 @@ Read [`docs/agents/`](docs/agents/) before changing layer code, authorization, M
 
 ## Documentation
 
-- [Operator guide](docs/operators.md) - first start, the bootstrap key, passwords and sessions.
+- [Operator guide](docs/operators.md) - first start, the bootstrap key, storage and backups, passwords and sessions.
 - [Security policy](SECURITY.md) - supported versions and how to report a vulnerability.
 - `GET /api/v1/openapi.json` - every endpoint of the API.
 
