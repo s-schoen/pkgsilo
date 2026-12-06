@@ -1,5 +1,5 @@
-# Codecov settings for the coverage and test results that the test (PostgreSQL) and ui-test jobs of ci.yml
-# upload.
+# Codecov settings for the coverage and test results that the test (PostgreSQL), ui-test and ui-stories jobs
+# of ci.yml upload; Codecov merges the uploads of a commit.
 # Validate changes with: curl -X POST --data-binary @.github/codecov.yml https://codecov.io/validate
 
 # Informational: the statuses report coverage but never fail a pull request, so they never hold back

@@ -159,8 +159,11 @@ tasks:
     cmds:
       - pnpm run build
 
+  # The three test tasks write the coverage to ui/build/coverage and a JUnit report to ui/build/junit.xml. CI
+  # runs ui:test:unit and ui:test:stories in jobs of their own, so that the stories' Chromium doesn't take the
+  # CPU that the tests' workers need.
   "ui:test":
-    desc: Test the web UI and its stories, with the coverage in ui/build/coverage and a JUnit report in ui/build/junit.xml
+    desc: Test the web UI and its stories
     dir: ui
     deps:
       - ui:gen:api
@@ -174,7 +177,16 @@ tasks:
     deps:
       - ui:gen:api
     cmds:
-      - pnpm run test --project unit {{.CLI_ARGS}}
+      - pnpm run test --project unit --reporter=default --reporter=junit --outputFile.junit=build/junit.xml {{.CLI_ARGS}}
+
+  "ui:test:stories":
+    desc: Test the web UI's stories alone, in Chromium
+    dir: ui
+    deps:
+      - ui:gen:api
+      - ui:browsers
+    cmds:
+      - pnpm run test --project 'storybook*' --reporter=default --reporter=junit --outputFile.junit=build/junit.xml {{.CLI_ARGS}}
 
   "ui:test:watch":
     desc: Test the web UI and its stories on every change

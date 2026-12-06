@@ -1,9 +1,9 @@
 name: CI
 
 # Every pushed commit gets the prek hooks, the short tests, the build with the web UI and the web UI's
-# tests. Pull requests and master add the tests that need a PostgreSQL container. Both test jobs upload
-# their coverage and results to Codecov (.github/codecov.yml). Go comes from the toolchain line in go.mod,
-# every other tool from mise.toml.
+# tests and stories. Pull requests and master add the tests that need a PostgreSQL container. The test
+# jobs upload their coverage and results to Codecov (.github/codecov.yml). Go comes from the toolchain
+# line in go.mod, every other tool from mise.toml.
 on:
   push:
   pull_request:
@@ -81,6 +81,8 @@ jobs:
       - run: task build:prod
 
   # Uploads on every push, so that Codecov has the web UI's coverage of each branch commit and of master.
+  # The tests and the stories run in jobs of their own: beside the stories' two Chromium instances, the
+  # tests' workers got too little of the runner's CPU and timed out. Codecov merges the two jobs' uploads.
   ui-test:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
@@ -95,9 +97,38 @@ jobs:
         with:
           install_args: node pnpm task
       - run: task ui:install
-      # Chromium for the stories' tests, cached per version of Playwright. The install then downloads
-      # nothing, but adds the system's libraries, which the runner lacks; ui:browsers, a dependency of
-      # ui:test, finds Chromium and skips.
+      - run: task ui:test:unit
+      # As in the test (PostgreSQL) job below.
+      - if: ${{ !env.ACT }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: ui/build/coverage/lcov.info
+          disable_search: true
+      - if: ${{ !cancelled() && !env.ACT }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          report_type: test_results
+          use_oidc: true
+          files: ui/build/junit.xml
+          disable_search: true
+
+  ui-stories:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        with:
+          install_args: node pnpm task
+      - run: task ui:install
+      # Chromium for the stories, cached per version of Playwright. The install then downloads nothing,
+      # but adds the system's libraries, which the runner lacks; ui:browsers, a dependency of
+      # ui:test:stories, finds Chromium and skips.
       - id: playwright
         run: echo "version=$(pnpm exec playwright --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
         working-directory: ui
@@ -107,8 +138,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: ui
-      - run: task ui:test
-      # As in the test (PostgreSQL) job below.
+      - run: task ui:test:stories
       - if: ${{ !env.ACT }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
