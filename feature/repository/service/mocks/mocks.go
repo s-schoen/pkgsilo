@@ -403,6 +403,84 @@ func (_c *MockRepositoryService_Get_Call) RunAndReturn(run func(ctx context.Cont
 	return _c
 }
 
+// GetDistribution provides a mock function for the type MockRepositoryService
+func (_mock *MockRepositoryService) GetDistribution(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, name string) (service.Distribution, error) {
+	ret := _mock.Called(ctx, actor, repositoryID, name)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetDistribution")
+	}
+
+	var r0 service.Distribution
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string) (service.Distribution, error)); ok {
+		return returnFunc(ctx, actor, repositoryID, name)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string) service.Distribution); ok {
+		r0 = returnFunc(ctx, actor, repositoryID, name)
+	} else {
+		r0 = ret.Get(0).(service.Distribution)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, string) error); ok {
+		r1 = returnFunc(ctx, actor, repositoryID, name)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepositoryService_GetDistribution_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetDistribution'
+type MockRepositoryService_GetDistribution_Call struct {
+	*mock.Call
+}
+
+// GetDistribution is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - repositoryID uuid.UUID
+//   - name string
+func (_e *MockRepositoryService_Expecter) GetDistribution(ctx any, actor any, repositoryID any, name any) *MockRepositoryService_GetDistribution_Call {
+	return &MockRepositoryService_GetDistribution_Call{Call: _e.mock.On("GetDistribution", ctx, actor, repositoryID, name)}
+}
+
+func (_c *MockRepositoryService_GetDistribution_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, name string)) *MockRepositoryService_GetDistribution_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepositoryService_GetDistribution_Call) Return(distribution service.Distribution, err error) *MockRepositoryService_GetDistribution_Call {
+	_c.Call.Return(distribution, err)
+	return _c
+}
+
+func (_c *MockRepositoryService_GetDistribution_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, name string) (service.Distribution, error)) *MockRepositoryService_GetDistribution_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // List provides a mock function for the type MockRepositoryService
 func (_mock *MockRepositoryService) List(ctx context.Context, actor uuid.UUID, filter service.ListFilter, offset int, limit int) (pagination.Page[service.Repository], error) {
 	ret := _mock.Called(ctx, actor, filter, offset, limit)

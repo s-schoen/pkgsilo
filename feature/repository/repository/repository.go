@@ -3,6 +3,8 @@ package repository
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"uuid"
 
@@ -30,6 +32,8 @@ type Repository interface {
 	// ListDistributions returns up to limit distribution records of the repository, skipping the first
 	// offset, ordered by creation time.
 	ListDistributions(ctx context.Context, repositoryID uuid.UUID, offset, limit int) ([]DistributionRecord, error)
+	// GetDistribution returns the distribution record with the name from the repository.
+	GetDistribution(ctx context.Context, repositoryID uuid.UUID, name string) (DistributionRecord, error)
 	// DeleteDistribution removes the distribution record with the name from the repository.
 	DeleteDistribution(ctx context.Context, repositoryID uuid.UUID, name string) error
 }
@@ -187,6 +191,27 @@ func (r *PostgresRepository) ListDistributions(
 	}
 
 	return recs, nil
+}
+
+// GetDistribution returns the distribution record with the name from the repository.
+func (r *PostgresRepository) GetDistribution(
+	ctx context.Context, repositoryID uuid.UUID, name string,
+) (DistributionRecord, error) {
+	var rec DistributionRecord
+	err := r.db.GetContext(ctx, &rec, `
+		SELECT `+distributionColumns+` FROM distributions
+		WHERE repository_id = $1 AND name = $2`,
+		repositoryID, name,
+	)
+	// Not through translateError, which would report a missing repository record.
+	if errors.Is(err, sql.ErrNoRows) {
+		return DistributionRecord{}, fmt.Errorf("get distribution: %w", ErrDistributionNotFound)
+	}
+	if err != nil {
+		return DistributionRecord{}, fmt.Errorf("get distribution: %w", err)
+	}
+
+	return rec, nil
 }
 
 // DeleteDistribution removes the distribution record with the name from the repository.

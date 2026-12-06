@@ -834,6 +834,20 @@ func TestRepositoryService_ListDistributions_Empty(t *testing.T) {
 	assert.False(t, got.HasMore)
 }
 
+func TestRepositoryService_GetDistribution(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	// Reading the distributions covers each of them.
+	expectAllowed(repo, decider, actionReadDistributions)
+	repo.EXPECT().GetDistribution(mock.Anything, stored.ID, "bookworm").Return(storedDistribution, nil)
+
+	got, err := svc.GetDistribution(t.Context(), actor, stored.ID, "bookworm")
+	require.NoError(t, err)
+
+	assert.Equal(t, distribution, got)
+}
+
 func TestRepositoryService_DeleteDistribution(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
@@ -872,6 +886,10 @@ func calls(t *testing.T) map[string]func(*repositoryService) error {
 			_, err := svc.ListDistributions(t.Context(), actor, stored.ID, 0, 5)
 			return err
 		},
+		"get distribution": func(svc *repositoryService) error {
+			_, err := svc.GetDistribution(t.Context(), actor, stored.ID, "bookworm")
+			return err
+		},
 		"delete distribution": func(svc *repositoryService) error {
 			return svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm")
 		},
@@ -908,6 +926,7 @@ func TestRepositoryService_ActionDenied(t *testing.T) {
 		"delete":              actions.Delete(),
 		"create distribution": actionCreateDistribution,
 		"list distributions":  actionReadDistributions,
+		"get distribution":    actionReadDistributions,
 		"delete distribution": actionDeleteDistribution,
 	}
 	for name, call := range calls(t) {
@@ -1027,6 +1046,22 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		_, err := svc.ListDistributions(ctx, actor, stored.ID, 0, 5)
 		return err
 	}
+	getDistributionGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.GetDistribution(ctx, actor, stored.ID, "bookworm")
+		return err
+	}
+	getDistribution := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().GetDistribution(mock.Anything, stored.ID, "bookworm").
+			Return(repository.DistributionRecord{}, repoErr)
+		_, err := svc.GetDistribution(ctx, actor, stored.ID, "bookworm")
+		return err
+	}
 	deleteDistributionGet := func(
 		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
 	) error {
@@ -1099,6 +1134,16 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		},
 		{name: "list distributions get unexpected", call: listDistributionsGet, repoErr: errDB, wantErr: errDB},
 		{name: "list distributions unexpected", call: listDistributions, repoErr: errDB, wantErr: errDB},
+		{
+			name: "get distribution get not found", call: getDistributionGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "get distribution get unexpected", call: getDistributionGet, repoErr: errDB, wantErr: errDB},
+		{
+			name: "get distribution not found", call: getDistribution,
+			repoErr: repository.ErrDistributionNotFound, wantErr: ErrDistributionNotFound,
+		},
+		{name: "get distribution unexpected", call: getDistribution, repoErr: errDB, wantErr: errDB},
 		{
 			name: "delete distribution get not found", call: deleteDistributionGet,
 			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
