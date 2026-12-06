@@ -92,7 +92,13 @@ function TabWithToasts(props: ComponentProps<typeof PackagesTab>) {
 
 const meta = preview.meta({
   component: PackagesTab,
-  args: { repositoryId, canDelete: fn(() => true) },
+  args: {
+    repositoryId,
+    format: "deb" as const,
+    canUpload: true,
+    canReadDistributions: false,
+    canDelete: fn(() => true),
+  },
   render: (args) => <TabWithToasts {...args} />,
   // The queue is the app's, which outlives a story.
   beforeEach: ({ msw }) => {
@@ -133,22 +139,48 @@ export const Packages = meta.story({
   },
 });
 
-// A repository without packages.
+// A repository without packages, whose empty state offers the upload.
 export const Empty = meta.story({
   beforeEach: () => {
     stored = [];
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText(m.packagesEmpty())).toBeVisible();
+
+    // The toolbar's and the empty state's, which comes last.
+    const buttons = canvas.getAllByRole("button", { name: m.packageUpload() });
+    await userEvent.click(buttons[buttons.length - 1]);
+
+    const dialog = await screen.findByRole("dialog", { name: m.packageUpload() });
+    // The dialog fades in.
+    await waitFor(async () => {
+      await expect(dialog).toBeVisible();
+    });
   },
 });
 
-// An actor that may delete no package sees the rows without selection or Delete.
+// Upload, in the toolbar, opens the dialog that uploads a package.
+export const Upload = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await shownRows(canvas);
+
+    await userEvent.click(canvas.getByRole("button", { name: m.packageUpload() }));
+
+    const dialog = await screen.findByRole("dialog", { name: m.packageUpload() });
+    await waitFor(async () => {
+      await expect(dialog).toBeVisible();
+    });
+  },
+});
+
+// An actor that may neither delete nor upload a package sees the rows without selection, Delete
+// or Upload, and the empty state without Upload.
 export const ReadOnly = meta.story({
-  args: { canDelete: fn(() => false) },
+  args: { canUpload: false, canDelete: fn(() => false) },
   play: async ({ canvas }) => {
     const rows = await shownRows(canvas);
     await expect(within(rows[0]).queryByRole("checkbox")).toBeNull();
+    await expect(canvas.queryByRole("button", { name: m.packageUpload() })).toBeNull();
   },
 });
 

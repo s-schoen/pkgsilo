@@ -1,14 +1,19 @@
 import IconPackage from "@tabler/icons-react/icons/IconPackage";
 import IconTrash from "@tabler/icons-react/icons/IconTrash";
+import IconUpload from "@tabler/icons-react/icons/IconUpload";
 import { useLiveQuery } from "@tanstack/react-db";
+import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { DataTable, DataTableEmptyState } from "@/components/ui/data-table";
 import { repositoryPackagesCollection } from "@/features/packages/api/repository-packages-collection.ts";
 import { packageColumns } from "@/features/packages/components/package-columns.tsx";
+import { UploadPackageDialog } from "@/features/packages/components/upload-package-dialog.tsx";
 import { useDeletePackages } from "@/features/packages/hooks/use-delete-packages.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
+import type { RepositoryResponseFormat } from "@/api/gen/client/model/repositoryResponseFormat.ts";
 import type { DataTableDeleteText } from "@/components/ui/data-table";
 
 import styles from "@/features/packages/components/packages-tab.module.css";
@@ -25,6 +30,14 @@ const deleteText: DataTableDeleteText = {
 type PackagesTabProps = {
   // The repository whose packages the tab shows.
   repositoryId: string;
+  // The repository's format, which the upload's file picker offers; undefined where the actor can't
+  // read it.
+  format: RepositoryResponseFormat | undefined;
+  // Whether the user may upload a package (usePackagePermissions().canCreate).
+  canUpload: boolean;
+  // Whether the user may read the repository's distributions, which the upload offers to publish
+  // into.
+  canReadDistributions: boolean;
   // Whether the user may delete the package (usePackagePermissions().of(pkg).canDelete).
   canDelete: (pkg: PackageResponse) => boolean;
 };
@@ -34,13 +47,24 @@ type PackagesTabProps = {
 // loader has loaded into repositoryPackagesCollection, with a search by name but without filters,
 // grouping or display options. The user deletes packages, one or the selected ones, after a
 // confirmation, where canDelete allows it; without a package that may be deleted, the rows aren't
-// selectable.
-export function PackagesTab({ repositoryId, canDelete }: PackagesTabProps) {
+// selectable. Upload, in the toolbar and the empty state where canUpload allows it, opens the
+// dialog that uploads one (UploadPackageDialog).
+export function PackagesTab({
+  repositoryId,
+  format,
+  canUpload,
+  canReadDistributions,
+  canDelete,
+}: PackagesTabProps) {
   const { data: packages, isLoading } = useLiveQuery((q) =>
     q.from({ pkg: repositoryPackagesCollection(repositoryId) }).orderBy(({ pkg }) => pkg.position),
   );
   const deletePackages = useDeletePackages(repositoryId);
   const canDeleteSome = packages.some(canDelete);
+  const [isUploading, setUploading] = useState(false);
+  const openUpload = () => {
+    setUploading(true);
+  };
 
   return (
     <div className={styles.list}>
@@ -60,8 +84,32 @@ export function PackagesTab({ repositoryId, canDelete }: PackagesTabProps) {
         }
         canDelete={canDelete}
         deleteText={deleteText}
-        emptyState={<DataTableEmptyState icon={IconPackage} message={m.packagesEmpty()} />}
+        toolbarActions={
+          canUpload && (
+            <Button icon={IconUpload} onPress={openUpload}>
+              {m.packageUpload()}
+            </Button>
+          )
+        }
+        emptyState={
+          <DataTableEmptyState icon={IconPackage} message={m.packagesEmpty()}>
+            {canUpload && (
+              <Button variant="secondary" onPress={openUpload}>
+                {m.packageUpload()}
+              </Button>
+            )}
+          </DataTableEmptyState>
+        }
       />
+      {canUpload && (
+        <UploadPackageDialog
+          repositoryId={repositoryId}
+          format={format}
+          canReadDistributions={canReadDistributions}
+          isOpen={isUploading}
+          onOpenChange={setUploading}
+        />
+      )}
     </div>
   );
 }
