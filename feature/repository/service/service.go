@@ -25,6 +25,11 @@ type RepositoryService interface {
 	Create(ctx context.Context, actor uuid.UUID, in RepositoryInput) (Repository, error)
 	// Get returns the repository with the given ID.
 	Get(ctx context.Context, actor, id uuid.UUID) (Repository, error)
+	// Format returns the format of the repository with the given ID, whether or not the actor may read the
+	// format field. It's for the features whose objects live in a repository and depend on its format, such as
+	// the packages, which a repository of the format parses: the format decides how they're handled, not what
+	// the actor sees, so a transport must never reveal it.
+	Format(ctx context.Context, actor, id uuid.UUID) (string, error)
 	// List returns the page of up to limit repositories that skips the first offset, out of those that the
 	// actor may read and that the filter keeps, ordered by creation time. Only the last page can be short.
 	//
@@ -133,6 +138,20 @@ func (s *repositoryService) Get(ctx context.Context, actor, id uuid.UUID) (Repos
 	}
 
 	return toRepository.Map(rec, access), nil
+}
+
+func (s *repositoryService) Format(ctx context.Context, actor, id uuid.UUID) (string, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return "", fmt.Errorf("get repository format: %w", err)
+	}
+
+	rec, err := s.getReadable(ctx, decider, id)
+	if err != nil {
+		return "", fmt.Errorf("get repository format: %w", err)
+	}
+
+	return rec.Format, nil
 }
 
 func (s *repositoryService) List(

@@ -425,6 +425,21 @@ func TestRepositoryService_Get(t *testing.T) {
 	assert.Equal(t, storedRepository, got)
 }
 
+// TestRepositoryService_Format checks that the format is returned to an actor that may read the repository,
+// even if it may not read the format field.
+func TestRepositoryService_Format(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mock decider fails the test on a decision of a field.
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectReadable(repo, decider)
+
+	got, err := svc.Format(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, FormatRPM, got)
+}
+
 // TestRepositoryService_Get_HiddenFields checks that only the fields that the actor may read are visible, and
 // the ID always, and that only the actions that it may do are allowed.
 func TestRepositoryService_Get_HiddenFields(t *testing.T) {
@@ -867,6 +882,10 @@ func calls(t *testing.T) map[string]func(*repositoryService) error {
 			_, err := svc.Get(t.Context(), actor, stored.ID)
 			return err
 		},
+		"format": func(svc *repositoryService) error {
+			_, err := svc.Format(t.Context(), actor, stored.ID)
+			return err
+		},
 		"replace": func(svc *repositoryService) error {
 			_, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
 			return err
@@ -966,6 +985,11 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 	get := func(ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error) error {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
 		_, err := svc.Get(ctx, actor, stored.ID)
+		return err
+	}
+	format := func(ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.Format(ctx, actor, stored.ID)
 		return err
 	}
 	list := func(ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error) error {
@@ -1094,6 +1118,8 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		{name: "create unexpected", call: create, repoErr: errDB, wantErr: errDB},
 		{name: "get not found", call: get, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
 		{name: "get unexpected", call: get, repoErr: errDB, wantErr: errDB},
+		{name: "format not found", call: format, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
+		{name: "format unexpected", call: format, repoErr: errDB, wantErr: errDB},
 		{name: "list unexpected", call: list, repoErr: errDB, wantErr: errDB},
 		{
 			name: "replace get not found", call: replaceGet,
@@ -1218,7 +1244,8 @@ func TestRepositoryService_AuthorizationFails(t *testing.T) {
 
 	// The decisions after the actor was allowed to read the repository.
 	for name, call := range calls(t) {
-		if name == "get" {
+		// Format decides nothing after the read, and get only the field reads, below.
+		if name == "get" || name == "format" {
 			continue
 		}
 		t.Run(name+" no action decision", func(t *testing.T) {
