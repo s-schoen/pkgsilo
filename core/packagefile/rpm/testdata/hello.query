@@ -1,0 +1,12 @@
+NAME=hello
+EPOCH=1
+VERSION=2.10
+RELEASE=3
+ARCH=x86_64
+SUMMARY=greets the world
+PACKAGER=Jane Doe <jane@example.org>
+URL=https://example.org/hello
+SOURCERPM=hello-2.10-3.src.rpm
+DESCRIPTION=The hello program prints a friendly greeting.
+
+It is a test fixture.
