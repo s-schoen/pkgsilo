@@ -101,7 +101,7 @@ export function policyActions(actor: Actor, id: string): Array<PolicyResponseAll
 }
 
 // The allowedActions of the repository with this id, as actor reads it: the admin may do
-// everything, the others nothing.
+// everything, the others only read its distributions.
 export function repositoryActions(
   actor: Actor,
   id: string,

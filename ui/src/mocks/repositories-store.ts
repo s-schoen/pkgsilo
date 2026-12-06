@@ -50,6 +50,7 @@ export type RepositoriesStore = {
     repositoryId: string,
     body: RepositoryBody,
   ) => StoreResult<DistributionResponse>;
+  getDistribution: (repositoryId: string, name: string) => StoreResult<DistributionResponse>;
   removeDistribution: (repositoryId: string, name: string) => StoreResult<undefined>;
 };
 
@@ -323,6 +324,20 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
       const distribution = { name, createdBy: actorId(), createdAt: now().toISOString() };
       distributions.push({ repositoryId, ...distribution });
       return { ok: true, value: { ...distribution } };
+    },
+
+    getDistribution: (repositoryId, name) => {
+      if (!repositories.has(repositoryId)) {
+        return { ok: false, problem: repositoryNotFound };
+      }
+      const distribution = distributions.find(
+        (candidate) => candidate.repositoryId === repositoryId && candidate.name === name,
+      );
+      if (distribution === undefined) {
+        return { ok: false, problem: distributionNotFound };
+      }
+      const { createdBy, createdAt } = distribution;
+      return { ok: true, value: { name, createdBy, createdAt } };
     },
 
     removeDistribution: (repositoryId, name) => {

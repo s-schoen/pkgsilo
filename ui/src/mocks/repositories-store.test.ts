@@ -282,6 +282,19 @@ describe("createRepositoriesStore", () => {
     expect(valueOf(store.createDistribution(el9.id, { name: "bookworm" })).name).toBe("bookworm");
   });
 
+  it("gets a distribution, and answers a missing one with distribution-not-found", () => {
+    const store = storeOf();
+
+    expect(valueOf(store.getDistribution(internal.id, "trixie"))).toEqual(responseOf(trixie));
+    expect(problemOf(store.getDistribution(el9.id, "trixie"))).toMatchObject({
+      status: 404,
+      type: "https://pkgsilo/problems/distribution-not-found",
+    });
+    expect(problemOf(store.getDistribution(unknownId, "trixie"))).toMatchObject({
+      type: "https://pkgsilo/problems/repository-not-found",
+    });
+  });
+
   it("removes a distribution, and answers a missing one with distribution-not-found", () => {
     const store = storeOf();
 
