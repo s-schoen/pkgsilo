@@ -1,0 +1,54 @@
+package service
+
+import (
+	"errors"
+
+	"pkgsilo/feature/package/repository"
+	repositoryservice "pkgsilo/feature/repository/service"
+)
+
+var (
+	// ErrRepositoryNotFound is returned when no repository has the requested ID, or the actor may not read it.
+	ErrRepositoryNotFound = errors.New("repository not found")
+	// ErrPackageNotFound is returned when the repository has no package with the requested ID, or the actor may
+	// not read it.
+	ErrPackageNotFound = errors.New("package not found")
+	// ErrPackageExists is returned when the repository already has a package with the name, version and
+	// architecture of an upload, but with other bytes.
+	ErrPackageExists = errors.New("package already exists")
+	// ErrPackageTooLarge is returned when an upload is larger than the largest package allowed.
+	ErrPackageTooLarge = errors.New("package too large")
+	// ErrInvalidPackage is wrapped by an *InvalidPackageError.
+	ErrInvalidPackage = errors.New("invalid package")
+)
+
+// InvalidPackageError is returned when an upload isn't a valid package of its repository's format. It wraps
+// ErrInvalidPackage.
+type InvalidPackageError struct {
+	// Reason says what's wrong with the file, for the client, such as `invalid deb package: not an ar archive`.
+	Reason string
+}
+
+func (e *InvalidPackageError) Error() string {
+	return e.Reason
+}
+
+func (*InvalidPackageError) Unwrap() error {
+	return ErrInvalidPackage
+}
+
+// translateError replaces repository errors, and those of the repository feature, with their domain errors.
+// repository.ErrFileNotFound stays as it is: a package's file is deleted after its record, so a record without
+// one is a lost file, answered like an unexpected error.
+func translateError(err error) error {
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+		return ErrPackageNotFound
+	case errors.Is(err, repository.ErrDuplicate):
+		return ErrPackageExists
+	case errors.Is(err, repository.ErrRepositoryNotFound), errors.Is(err, repositoryservice.ErrRepositoryNotFound):
+		return ErrRepositoryNotFound
+	default:
+		return err
+	}
+}

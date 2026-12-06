@@ -1,0 +1,71 @@
+// Package tools offers the package tools of the MCP endpoint, which let an agent inspect the packages in the
+// repositories that pkgsilo hosts. Packages are binary files, so they're uploaded and downloaded over the HTTP API
+// only.
+package tools
+
+import (
+	"time"
+	"uuid"
+
+	"pkgsilo/core/envelope"
+	"pkgsilo/feature/package/service"
+)
+
+// GetInput is the input of package_get.
+type GetInput struct {
+	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
+	ID           uuid.UUID `json:"id"           jsonschema:"The ID of the package."`
+}
+
+// Validate reports no error: any IDs can be looked up.
+func (GetInput) Validate() error {
+	return nil
+}
+
+// PackageOutput is a package in the output of a tool, as PackageResponse is in the HTTP API. A field that the
+// actor may not read is absent. The members' descriptions are part of the output schema, which describes them to
+// agents.
+type PackageOutput struct {
+	ID             uuid.UUID                       `json:"id" jsonschema:"The package's ID."`
+	Name           envelope.Field[string]          `json:"name,omitzero" jsonschema:"The name of the package, such as hello."`
+	Version        envelope.Field[string]          `json:"version,omitzero" jsonschema:"The version in its format's canonical form, without an epoch of 0: [epoch:]upstream[-revision] for deb, [epoch:]version-release for rpm."`
+	Architecture   envelope.Field[string]          `json:"architecture,omitzero" jsonschema:"The architecture that the package states, such as amd64, all, x86_64 or noarch."`
+	Filename       envelope.Field[string]          `json:"filename,omitzero" jsonschema:"The name of the file, derived from the name, version and architecture."`
+	Size           envelope.Field[int64]           `json:"size,omitzero" jsonschema:"The size of the file in bytes."`
+	SHA256         envelope.Field[string]          `json:"sha256,omitzero" jsonschema:"The SHA-256 of the file, in lowercase hex."`
+	Summary        envelope.Field[string]          `json:"summary,omitzero" jsonschema:"The one-line summary that the package states."`
+	Description    envelope.Field[string]          `json:"description,omitzero" jsonschema:"The description that the package states, which may span lines."`
+	Maintainer     envelope.Field[string]          `json:"maintainer,omitzero" jsonschema:"The maintainer that the package states. Empty if it states none."`
+	Homepage       envelope.Field[string]          `json:"homepage,omitzero" jsonschema:"The homepage that the package states. Empty if it states none."`
+	CreatedBy      envelope.Field[uuid.UUID]       `json:"createdBy,omitzero" jsonschema:"The identity that uploaded it."`
+	CreatedAt      envelope.Field[time.Time]       `json:"createdAt,omitzero" jsonschema:"When it was uploaded. Packages never change."`
+	AllowedActions envelope.Field[[]PackageAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow you to do to it, such as package:download to download its file over the HTTP API, or package:delete."`
+}
+
+// PackageAction is the name of an action that the actor may do to a package, as PackageOutput lists them: one of
+// service.Actions().Allowable().
+type PackageAction string
+
+// EnumValues returns the names of the actions that PackageOutput can list, the enum of its schema.
+func (PackageAction) EnumValues() []string {
+	return service.Actions().Allowable()
+}
+
+func toPackageOutput(p service.Package) PackageOutput {
+	return PackageOutput{
+		ID:             p.ID,
+		Name:           envelope.NewField(p.Name.Get()),
+		Version:        envelope.NewField(p.Version.Get()),
+		Architecture:   envelope.NewField(p.Architecture.Get()),
+		Filename:       envelope.NewField(p.Filename.Get()),
+		Size:           envelope.NewField(p.Size.Get()),
+		SHA256:         envelope.NewField(p.SHA256.Get()),
+		Summary:        envelope.NewField(p.Summary.Get()),
+		Description:    envelope.NewField(p.Description.Get()),
+		Maintainer:     envelope.NewField(p.Maintainer.Get()),
+		Homepage:       envelope.NewField(p.Homepage.Get()),
+		CreatedBy:      envelope.NewField(p.CreatedBy.Get()),
+		CreatedAt:      envelope.NewField(p.CreatedAt.Get()),
+		AllowedActions: envelope.NewActions[PackageAction](p.AllowedActions),
+	}
+}

@@ -1,0 +1,26 @@
+-- A package belongs to its repository: deleting the repository removes its packages. Their files go with them in
+-- the service, since the database can't delete them.
+CREATE TABLE packages (
+    id            uuid        PRIMARY KEY,
+    repository_id uuid        NOT NULL,
+    name          text        NOT NULL,
+    -- The canonical version, without an epoch of 0, so that 0:1.0-1 and 1.0-1 are the same version.
+    version       text        NOT NULL,
+    architecture  text        NOT NULL,
+    filename      text        NOT NULL,
+    size          bigint      NOT NULL,
+    -- The SHA-256 of the file, in lowercase hex.
+    sha256        text        NOT NULL,
+    summary       text        NOT NULL,
+    description   text        NOT NULL,
+    maintainer    text        NOT NULL,
+    homepage      text        NOT NULL,
+    -- Audit columns reference identities without a foreign key, so they survive deletes.
+    created_by    uuid        NOT NULL,
+    created_at    timestamptz NOT NULL,
+    CONSTRAINT packages_repository_id_fkey
+        FOREIGN KEY (repository_id) REFERENCES repositories (id) ON DELETE CASCADE,
+    -- Also the index of the repository's packages.
+    CONSTRAINT packages_repository_id_name_version_architecture_key
+        UNIQUE (repository_id, name, version, architecture)
+);

@@ -1,0 +1,817 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
+
+	"pkgsilo/core/authz"
+	authzmocks "pkgsilo/core/authz/mocks"
+	"pkgsilo/core/packagefile"
+	"pkgsilo/feature/package/repository"
+	"pkgsilo/feature/package/repository/mocks"
+	repositoryservice "pkgsilo/feature/repository/service"
+	"pkgsilo/test/loggertest"
+	"pkgsilo/test/packagetest"
+	"pkgsilo/test/servicetest"
+	"pkgsilo/test/telemetrytest"
+)
+
+const maxSize = 1 << 20
+
+var (
+	now          = time.Date(2026, time.December, 6, 12, 0, 0, 0, time.UTC)
+	actor        = uuid.MustParse("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
+	repositoryID = uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4")
+
+	// stored is a record as the repository returns it, with a distinct value in every field.
+	stored = repository.Record{
+		ID:           uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+		RepositoryID: repositoryID,
+		Name:         "hello",
+		Version:      "1:2.10-3",
+		Architecture: "amd64",
+		Filename:     "hello_2.10-3_amd64.deb",
+		Size:         1234,
+		SHA256:       strings.Repeat("ab", 32),
+		Summary:      "Says hello",
+		Description:  "Says hello\nto the world.",
+		Maintainer:   "Jane Doe <jane@example.com>",
+		Homepage:     "https://example.com/hello",
+		CreatedBy:    uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"),
+		CreatedAt:    now.Add(-time.Hour),
+	}
+	// storedPackage is stored, translated to the domain model, with every field visible.
+	storedPackage = Package{
+		ID:             stored.ID,
+		Name:           authz.Visible("hello"),
+		Version:        authz.Visible("1:2.10-3"),
+		Architecture:   authz.Visible("amd64"),
+		Filename:       authz.Visible("hello_2.10-3_amd64.deb"),
+		Size:           authz.Visible(int64(1234)),
+		SHA256:         authz.Visible(stored.SHA256),
+		Summary:        authz.Visible("Says hello"),
+		Description:    authz.Visible("Says hello\nto the world."),
+		Maintainer:     authz.Visible("Jane Doe <jane@example.com>"),
+		Homepage:       authz.Visible("https://example.com/hello"),
+		CreatedBy:      authz.Visible(stored.CreatedBy),
+		CreatedAt:      authz.Visible(stored.CreatedAt),
+		AllowedActions: authz.AllowedActions(actions.Allowable()),
+	}
+	// storedResource is stored as a resource of decisions.
+	storedResource = authz.Resource{
+		Type: "Package", ID: stored.ID, Parent: &authz.Parent{Type: "Repository", ID: repositoryID},
+		Attributes: map[string]string{"name": "hello", "version": "1:2.10-3", "architecture": "amd64"},
+	}
+
+	createAction   = authz.NewAction("package:create")
+	downloadAction = authz.NewAction("package:download", "read")
+
+	errDB = errors.New("connection refused")
+)
+
+// testService is a service under test with its mocks.
+type testService struct {
+	*packageService
+
+	t            *testing.T
+	repo         *mocks.MockPackageRepository
+	files        *mocks.MockFileRepository
+	repositories *MockRepositories
+	recorder     *telemetrytest.Recorder
+}
+
+func newTestServiceWith(t *testing.T, authorizer authz.Authorizer) *testService {
+	t.Helper()
+
+	repo := mocks.NewMockPackageRepository(t)
+	files := mocks.NewMockFileRepository(t)
+	repositories := NewMockRepositories(t)
+	recorder := telemetrytest.New(t)
+	svc, ok := NewPackageService(repo, files, repositories, authorizer,
+		packagefile.NewParser(tracenoop.NewTracerProvider()), maxSize, loggertest.Discard(),
+		recorder.MeterProvider()).(*packageService)
+	require.True(t, ok)
+	svc.now = func() time.Time { return now }
+
+	return &testService{
+		packageService: svc, t: t, repo: repo, files: files, repositories: repositories, recorder: recorder,
+	}
+}
+
+// newDeciding returns an authorizer that answers actor's requests with a mock decider.
+func newDeciding(t *testing.T) (*authzmocks.MockAuthorizer, *authzmocks.MockDecider) {
+	t.Helper()
+
+	authorizer := authzmocks.NewMockAuthorizer(t)
+	decider := authzmocks.NewMockDecider(t)
+	authorizer.EXPECT().For(mock.Anything, actor).Return(decider, nil)
+
+	return authorizer, decider
+}
+
+// expectFormat makes the repositories answer with the format of the repository.
+func (s *testService) expectFormat(format string) {
+	s.repositories.EXPECT().Format(mock.Anything, actor, repositoryID).Return(format, nil)
+}
+
+// expectReadable makes the repository a readable deb repository that returns stored, and the decider allow
+// reading stored.
+func (s *testService) expectReadable(decider *authzmocks.MockDecider) {
+	s.expectFormat(packagefile.FormatDeb)
+	s.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(stored, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+}
+
+// receivedFile is the file that the mock file repository received in Put, and whether it was discarded.
+type receivedFile struct {
+	packageID uuid.UUID
+	content   []byte
+	discarded bool
+}
+
+// expectPut lets the file repository receive a file, which it returns from Open, and record it. Its discard
+// fails with discardErr.
+func (s *testService) expectPut(discardErr error) *receivedFile {
+	received := &receivedFile{}
+	s.files.EXPECT().Put(mock.Anything, repositoryID, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _, packageID uuid.UUID, r io.Reader) (func(context.Context) error, error) {
+			content, err := io.ReadAll(r)
+			if err != nil {
+				return nil, err
+			}
+			received.packageID, received.content = packageID, content
+			return func(context.Context) error {
+				received.discarded = true
+				return discardErr
+			}, nil
+		}).Maybe()
+	s.files.EXPECT().Open(mock.Anything, repositoryID, mock.Anything).RunAndReturn(
+		func(_ context.Context, _, packageID uuid.UUID) (repository.File, error) {
+			assert.Equal(s.t, received.packageID, packageID, "the file opened is the one received")
+			return newFile(received.content), nil
+		}).Maybe()
+
+	return received
+}
+
+// file is a repository.File in memory.
+type file struct {
+	*bytes.Reader
+
+	closed bool
+}
+
+func newFile(content []byte) *file {
+	return &file{Reader: bytes.NewReader(content)}
+}
+
+func (f *file) Close() error {
+	f.closed = true
+	return nil
+}
+
+// expectFullAccess makes the decider allow reading the resource, every field of it and every action on it, once
+// each.
+func expectFullAccess(decider *authzmocks.MockDecider, resource any) {
+	decider.EXPECT().Can(actions.Read(), resource).Return(true, nil).Once()
+	servicetest.ExpectAllowedActions(decider, actions, resource, actions.Allowable()...)
+	for _, action := range actions.ReadFields().Actions() {
+		decider.EXPECT().Can(action, resource).Return(true, nil).Once()
+	}
+}
+
+// isHello matches a resource of a package named hello in the repository.
+func isHello() any {
+	return mock.MatchedBy(func(resource authz.Resource) bool {
+		return resource.Type == "Package" && resource.Parent != nil && resource.Parent.ID == repositoryID &&
+			resource.Attributes["name"] == "hello"
+	})
+}
+
+func sha256Hex(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}
+
+// assertUploads asserts the upload counts of the service's metrics, by format and outcome.
+func assertUploads(t *testing.T, s *testService, format string, o outcome) {
+	t.Helper()
+	points := s.recorder.SumPoints[int64](t, "pkgsilo.package.uploads")
+	require.Len(t, points, 1)
+	assert.Equal(t, int64(1), points[0].Value)
+	assert.Equal(t, attribute.NewSet(
+		attribute.String("pkgsilo.package.format", format), attribute.String("pkgsilo.package.outcome", string(o)),
+	), points[0].Attributes)
+}
+
+func TestPackageService_Upload(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		format string
+		file   []byte
+		want   repository.Record
+	}{
+		"deb": {
+			format: packagefile.FormatDeb,
+			file: packagetest.Deb{Name: "hello", Version: "0:2.10-3", Architecture: "amd64", Fields: []packagetest.Field{
+				{Name: "Maintainer", Value: "Jane Doe <jane@example.com>"},
+				{Name: "Homepage", Value: "https://example.com/hello"},
+				{Name: "Description", Value: "Says hello\n to the world."},
+			}}.Build(t),
+			want: repository.Record{
+				Name: "hello", Version: "2.10-3", Architecture: "amd64", Filename: "hello_2.10-3_amd64.deb",
+				Summary: "Says hello", Description: "to the world.", Maintainer: "Jane Doe <jane@example.com>",
+				Homepage: "https://example.com/hello",
+			},
+		},
+		"rpm": {
+			format: packagefile.FormatRPM,
+			file: packagetest.Rpm{
+				Name: "hello", Epoch: new(uint32(1)), Version: "2.10", Release: "3", Architecture: "x86_64",
+				Summary: "Says hello", Description: "To the world.", Packager: "Jane Doe <jane@example.com>",
+				URL: "https://example.com/hello",
+			}.Build(t),
+			want: repository.Record{
+				Name: "hello", Version: "1:2.10-3", Architecture: "x86_64", Filename: "hello-2.10-3.x86_64.rpm",
+				Summary: "Says hello", Description: "To the world.", Maintainer: "Jane Doe <jane@example.com>",
+				Homepage: "https://example.com/hello",
+			},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectFormat(tt.format)
+			received := svc.expectPut(nil)
+			decider.EXPECT().Can(createAction, isHello()).Return(true, nil).Once()
+			expectFullAccess(decider, isHello())
+			var inserted repository.Record
+			svc.repo.EXPECT().Insert(mock.Anything, servicetest.Capture(&inserted)).
+				RunAndReturn(func(_ context.Context, rec repository.Record) (repository.Record, error) {
+					return rec, nil
+				})
+
+			got, err := svc.Upload(t.Context(), actor, repositoryID, bytes.NewReader(tt.file))
+			require.NoError(t, err)
+
+			want := tt.want
+			want.ID, want.RepositoryID = received.packageID, repositoryID
+			want.Size, want.SHA256 = int64(len(tt.file)), sha256Hex(tt.file)
+			want.CreatedBy, want.CreatedAt = actor, now
+			assert.Equal(t, want, inserted)
+			assert.Equal(t, tt.file, received.content)
+			assert.False(t, received.discarded)
+			assert.True(t, got.Created)
+			assert.Equal(t, toPackage.Map(want, authzAll()), got.Package)
+			assertUploads(t, svc, tt.format, outcomeCreated)
+			sizes := svc.recorder.HistogramPoints[int64](t, "pkgsilo.package.upload.size")
+			require.Len(t, sizes, 1)
+			assert.Equal(t, int64(len(tt.file)), sizes[0].Sum)
+		})
+	}
+}
+
+// authzAll returns the access of an actor that may read every field and do every action.
+func authzAll() authz.Access {
+	decider := authz.AllowAll()
+	d, _ := decider.For(context.Background(), actor)
+	access, _ := actions.Access(d, storedResource)
+	return access
+}
+
+// TestPackageService_Upload_Existing checks that an upload of the same bytes as a package that the repository
+// has returns that package, not created, and discards the file received.
+func TestPackageService_Upload_Existing(t *testing.T) {
+	t.Parallel()
+	content := packagetest.NewDeb("hello", "1:2.10-3", "amd64").Build(t)
+	existing := stored
+	existing.SHA256 = sha256Hex(content)
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectFormat(packagefile.FormatDeb)
+	received := svc.expectPut(nil)
+	decider.EXPECT().Can(createAction, isHello()).Return(true, nil).Once()
+	newPackage := mock.MatchedBy(func(resource authz.Resource) bool { return resource.ID != stored.ID })
+	expectFullAccess(decider, newPackage)
+	svc.repo.EXPECT().Insert(mock.Anything, mock.Anything).Return(repository.Record{}, repository.ErrDuplicate)
+	svc.repo.EXPECT().GetByIdentity(mock.Anything, repositoryID, "hello", "1:2.10-3", "amd64").Return(existing, nil)
+	existingResource := storedResource
+	expectFullAccess(decider, existingResource)
+
+	got, err := svc.Upload(t.Context(), actor, repositoryID, bytes.NewReader(content))
+	require.NoError(t, err)
+
+	assert.False(t, got.Created)
+	want := storedPackage
+	want.SHA256 = authz.Visible(existing.SHA256)
+	assert.Equal(t, want, got.Package)
+	assert.True(t, received.discarded)
+	assertUploads(t, svc, packagefile.FormatDeb, outcomeExisting)
+}
+
+// TestPackageService_Upload_Conflict checks that an upload of other bytes than a package of the repository with
+// the same name, version and architecture fails and discards the file received, also when the package was
+// deleted in between.
+func TestPackageService_Upload_Conflict(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		existing repository.Record
+		err      error
+	}{
+		"other bytes":             {existing: stored},
+		"deleted in the meantime": {err: repository.ErrNotFound},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			content := packagetest.NewDeb("hello", "1:2.10-3", "amd64").Build(t)
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectFormat(packagefile.FormatDeb)
+			received := svc.expectPut(nil)
+			decider.EXPECT().Can(createAction, isHello()).Return(true, nil).Once()
+			expectFullAccess(decider, isHello())
+			svc.repo.EXPECT().Insert(mock.Anything, mock.Anything).Return(repository.Record{}, repository.ErrDuplicate)
+			svc.repo.EXPECT().GetByIdentity(mock.Anything, repositoryID, "hello", "1:2.10-3", "amd64").
+				Return(tt.existing, tt.err)
+
+			_, err := svc.Upload(t.Context(), actor, repositoryID, bytes.NewReader(content))
+
+			require.ErrorIs(t, err, ErrPackageExists)
+			assert.True(t, received.discarded)
+			assertUploads(t, svc, packagefile.FormatDeb, outcomeConflict)
+		})
+	}
+}
+
+// TestPackageService_Upload_Invalid checks that a file that isn't a valid package of the repository's format
+// fails with the reason, before any decision, and is discarded.
+func TestPackageService_Upload_Invalid(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		format     string
+		content    []byte
+		wantReason string
+	}{
+		"rpm into deb": {
+			format: packagefile.FormatDeb, content: packagetest.NewRpm("hello", "1.0", "1", "noarch").Build(t),
+			wantReason: "invalid deb package",
+		},
+		"deb into rpm": {
+			format: packagefile.FormatRPM, content: packagetest.NewDeb("hello", "1.0", "all").Build(t),
+			wantReason: "invalid rpm package",
+		},
+		"bad name": {
+			format: packagefile.FormatDeb, content: packagetest.NewDeb("Hello_World", "1.0", "all").Build(t),
+			wantReason: "Hello_World",
+		},
+		"empty": {format: packagefile.FormatDeb, content: nil, wantReason: "invalid deb package"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, _ := newDeciding(t)
+			// The mocks fail the test on a decision or a write.
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectFormat(tt.format)
+			received := svc.expectPut(nil)
+
+			_, err := svc.Upload(t.Context(), actor, repositoryID, bytes.NewReader(tt.content))
+
+			require.ErrorIs(t, err, ErrInvalidPackage)
+			invalid, ok := errors.AsType[*InvalidPackageError](err)
+			require.True(t, ok)
+			assert.Contains(t, invalid.Reason, tt.wantReason)
+			assert.True(t, received.discarded)
+			assertUploads(t, svc, tt.format, outcomeInvalid)
+		})
+	}
+}
+
+// TestPackageService_Upload_TooLarge checks that a body larger than the largest package fails before any
+// decision, and that one of exactly that size is received.
+func TestPackageService_Upload_TooLarge(t *testing.T) {
+	t.Parallel()
+	authorizer, _ := newDeciding(t)
+	// The mocks fail the test on a decision or a write.
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectFormat(packagefile.FormatDeb)
+	svc.files.EXPECT().Put(mock.Anything, repositoryID, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _, _ uuid.UUID, r io.Reader) (func(context.Context) error, error) {
+			_, err := io.ReadAll(r)
+			return nil, err
+		})
+
+	_, err := svc.Upload(t.Context(), actor, repositoryID, bytes.NewReader(make([]byte, maxSize+1)))
+
+	require.ErrorIs(t, err, ErrPackageTooLarge)
+	assertUploads(t, svc, packagefile.FormatDeb, outcomeInvalid)
+}
+
+func TestLimitedReader(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		size    int
+		wantErr error
+	}{
+		"empty":           {size: 0},
+		"below the limit": {size: 9},
+		"at the limit":    {size: 10},
+		"past the limit":  {size: 11, wantErr: errTooLarge},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := io.ReadAll(&limitedReader{r: bytes.NewReader(make([]byte, tt.size)), n: 10})
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, got, tt.size)
+		})
+	}
+}
+
+// TestPackageService_Upload_Denied checks that an upload that the actor may not create fails, without writing
+// anything, and discards the file received.
+func TestPackageService_Upload_Denied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test on another decision or a write.
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectFormat(packagefile.FormatDeb)
+	received := svc.expectPut(nil)
+	decider.EXPECT().Can(createAction, isHello()).Return(false, nil)
+
+	_, err := svc.Upload(t.Context(), actor, repositoryID,
+		bytes.NewReader(packagetest.NewDeb("hello", "1.0", "amd64").Build(t)))
+
+	require.ErrorIs(t, err, authz.ErrDenied)
+	assert.True(t, received.discarded)
+	assertUploads(t, svc, packagefile.FormatDeb, outcomeDenied)
+}
+
+// TestPackageService_Upload_Unreadable checks that a new package that the actor may create but not read is
+// returned with only its ID.
+func TestPackageService_Upload_Unreadable(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectFormat(packagefile.FormatDeb)
+	received := svc.expectPut(nil)
+	decider.EXPECT().Can(createAction, isHello()).Return(true, nil)
+	decider.EXPECT().Can(actions.Read(), isHello()).Return(false, nil)
+	svc.repo.EXPECT().Insert(mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, rec repository.Record) (repository.Record, error) { return rec, nil })
+
+	got, err := svc.Upload(t.Context(), actor, repositoryID,
+		bytes.NewReader(packagetest.NewDeb("hello", "1.0", "amd64").Build(t)))
+	require.NoError(t, err)
+
+	assert.Equal(t, Package{ID: received.packageID}, got.Package)
+	assert.True(t, got.Created)
+}
+
+// TestPackageService_Upload_RepositoryHidden checks that an upload to a repository that the actor may not read
+// fails like one to a missing repository, without reading the body.
+func TestPackageService_Upload_RepositoryHidden(t *testing.T) {
+	t.Parallel()
+	authorizer, _ := newDeciding(t)
+	// The mocks fail the test on a decision or on a received file.
+	svc := newTestServiceWith(t, authorizer)
+	svc.repositories.EXPECT().Format(mock.Anything, actor, repositoryID).
+		Return("", repositoryservice.ErrRepositoryNotFound)
+	body := &countingReader{}
+
+	_, err := svc.Upload(t.Context(), actor, repositoryID, body)
+
+	servicetest.AssertTranslated(t, err, ErrRepositoryNotFound, repositoryservice.ErrRepositoryNotFound)
+	assert.Zero(t, body.reads)
+}
+
+// countingReader counts its reads, and holds nothing.
+type countingReader struct {
+	reads int
+}
+
+func (r *countingReader) Read([]byte) (int, error) {
+	r.reads++
+	return 0, io.EOF
+}
+
+// TestPackageService_Upload_DiscardFails checks that a file that can't be discarded is logged and doesn't
+// change the answer.
+func TestPackageService_Upload_DiscardFails(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	logger, logs := loggertest.NewJSON()
+	svc.logger = logger
+	svc.expectFormat(packagefile.FormatDeb)
+	received := svc.expectPut(errDB)
+	decider.EXPECT().Can(createAction, isHello()).Return(false, nil)
+
+	_, err := svc.Upload(t.Context(), actor, repositoryID,
+		bytes.NewReader(packagetest.NewDeb("hello", "1.0", "amd64").Build(t)))
+
+	require.ErrorIs(t, err, authz.ErrDenied)
+	require.NotErrorIs(t, err, errDB)
+	entries := loggertest.Entries(t, logs)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "ERROR", entries[0]["level"])
+	assert.Equal(t, received.packageID.String(), entries[0]["package_id"])
+	assert.Equal(t, errDB.Error(), entries[0]["error"])
+}
+
+func TestPackageService_Get(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, actions.ReadFields().Fields()...)
+	servicetest.ExpectAllowedActions(decider, actions, storedResource, actions.Allowable()...)
+
+	got, err := svc.Get(t.Context(), actor, repositoryID, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, storedPackage, got)
+}
+
+// TestPackageService_Get_HiddenFields checks that only the fields that the actor may read are visible, and the
+// ID always, and that only the actions that it may do are allowed.
+func TestPackageService_Get_HiddenFields(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "name", "version")
+	servicetest.ExpectAllowedActions(decider, actions, storedResource, "package:download")
+
+	got, err := svc.Get(t.Context(), actor, repositoryID, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, Package{
+		ID:             stored.ID,
+		Name:           authz.Visible("hello"),
+		Version:        authz.Visible("1:2.10-3"),
+		AllowedActions: authz.AllowedActions{"package:download"},
+	}, got)
+}
+
+func TestPackageService_Download(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	decider.EXPECT().Can(downloadAction, storedResource).Return(true, nil)
+	content := newFile([]byte("package"))
+	svc.files.EXPECT().Open(mock.Anything, repositoryID, stored.ID).Return(content, nil)
+
+	got, err := svc.Download(t.Context(), actor, repositoryID, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, Download{
+		Filename: "hello_2.10-3_amd64.deb", Format: packagefile.FormatDeb, Size: int64(len("package")),
+		CreatedAt: stored.CreatedAt, Content: content,
+	}, got)
+}
+
+func TestPackageService_Download_Denied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test if the file is opened.
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	decider.EXPECT().Can(downloadAction, storedResource).Return(false, nil)
+
+	_, err := svc.Download(t.Context(), actor, repositoryID, stored.ID)
+
+	require.ErrorIs(t, err, authz.ErrDenied)
+	assert.NotErrorIs(t, err, ErrPackageNotFound)
+}
+
+// calls returns a call of every method on stored.
+func calls(t *testing.T) map[string]func(*packageService) error {
+	t.Helper()
+
+	return map[string]func(*packageService) error{
+		"get": func(svc *packageService) error {
+			_, err := svc.Get(t.Context(), actor, repositoryID, stored.ID)
+			return err
+		},
+		"download": func(svc *packageService) error {
+			_, err := svc.Download(t.Context(), actor, repositoryID, stored.ID)
+			return err
+		},
+	}
+}
+
+// TestPackageService_Hidden checks that every method on a package that the actor may not read, or in a
+// repository that it may not read, reports it like a missing one, before anything else is checked.
+func TestPackageService_Hidden(t *testing.T) {
+	t.Parallel()
+	for name, call := range calls(t) {
+		t.Run(name+" package", func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on any other decision.
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectFormat(packagefile.FormatDeb)
+			svc.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(stored, nil)
+			decider.EXPECT().Can(actions.Read(), storedResource).Return(false, nil)
+
+			err := call(svc.packageService)
+
+			require.ErrorIs(t, err, ErrPackageNotFound)
+			assert.NotErrorIs(t, err, authz.ErrDenied)
+		})
+		t.Run(name+" repository", func(t *testing.T) {
+			t.Parallel()
+			authorizer, _ := newDeciding(t)
+			// The mocks fail the test on any decision or read of a package.
+			svc := newTestServiceWith(t, authorizer)
+			svc.repositories.EXPECT().Format(mock.Anything, actor, repositoryID).
+				Return("", fmt.Errorf("get repository format: %w", repositoryservice.ErrRepositoryNotFound))
+
+			err := call(svc.packageService)
+
+			servicetest.AssertTranslated(t, err, ErrRepositoryNotFound, repositoryservice.ErrRepositoryNotFound)
+		})
+	}
+}
+
+func TestPackageService_TranslatesRepositoryErrors(t *testing.T) {
+	t.Parallel()
+	type call func(t *testing.T, svc *testService, decider *authzmocks.MockDecider, repoErr error) error
+
+	get := func(t *testing.T, svc *testService, _ *authzmocks.MockDecider, repoErr error) error {
+		t.Helper()
+		svc.expectFormat(packagefile.FormatDeb)
+		svc.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.Get(t.Context(), actor, repositoryID, stored.ID)
+		return err
+	}
+	download := func(t *testing.T, svc *testService, decider *authzmocks.MockDecider, repoErr error) error {
+		t.Helper()
+		svc.expectReadable(decider)
+		decider.EXPECT().Can(downloadAction, storedResource).Return(true, nil)
+		svc.files.EXPECT().Open(mock.Anything, repositoryID, stored.ID).Return(nil, repoErr)
+		_, err := svc.Download(t.Context(), actor, repositoryID, stored.ID)
+		return err
+	}
+	// upload uploads a deb that the actor may create, and inserts it with insertErr, or puts it with repoErr
+	// without one.
+	upload := func(insertErr error) call {
+		return func(t *testing.T, svc *testService, decider *authzmocks.MockDecider, repoErr error) error {
+			t.Helper()
+			svc.expectFormat(packagefile.FormatDeb)
+			if insertErr == nil {
+				svc.files.EXPECT().Put(mock.Anything, repositoryID, mock.Anything, mock.Anything).Return(nil, repoErr)
+			} else {
+				svc.expectPut(nil)
+				decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+				decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+				svc.repo.EXPECT().Insert(mock.Anything, mock.Anything).Return(repository.Record{}, insertErr)
+				if errors.Is(insertErr, repository.ErrDuplicate) {
+					svc.repo.EXPECT().GetByIdentity(mock.Anything, repositoryID, mock.Anything, mock.Anything,
+						mock.Anything).Return(repository.Record{}, repoErr)
+				}
+			}
+			_, err := svc.Upload(t.Context(), actor, repositoryID,
+				bytes.NewReader(packagetest.NewDeb("hello", "1.0", "amd64").Build(t)))
+			return err
+		}
+	}
+
+	tests := []struct {
+		name    string
+		call    call
+		repoErr error
+		wantErr error
+	}{
+		{name: "get not found", call: get, repoErr: repository.ErrNotFound, wantErr: ErrPackageNotFound},
+		{name: "get unexpected", call: get, repoErr: errDB, wantErr: errDB},
+		// A record without its file is a lost file, answered like an unexpected error.
+		{
+			name: "download file not found", call: download, repoErr: repository.ErrFileNotFound,
+			wantErr: repository.ErrFileNotFound,
+		},
+		{name: "download unexpected", call: download, repoErr: errDB, wantErr: errDB},
+		{name: "upload put unexpected", call: upload(nil), repoErr: errDB, wantErr: errDB},
+		// The repository was deleted after it was read.
+		{
+			name: "upload repository not found", call: upload(repository.ErrRepositoryNotFound),
+			wantErr: ErrRepositoryNotFound,
+		},
+		{name: "upload insert unexpected", call: upload(errDB), wantErr: errDB},
+		{name: "upload existing unexpected", call: upload(repository.ErrDuplicate), repoErr: errDB, wantErr: errDB},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+
+			err := tt.call(t, svc, decider, tt.repoErr)
+
+			cause := tt.repoErr
+			if cause == nil {
+				cause = tt.wantErr
+			}
+			servicetest.AssertTranslated(t, err, tt.wantErr, cause)
+		})
+	}
+}
+
+// TestPackageService_AuthorizationFails checks that a failed decision fails the request, rather than being
+// taken as a denial, and writes nothing.
+func TestPackageService_AuthorizationFails(t *testing.T) {
+	t.Parallel()
+	errDecision := errors.New("policy failed")
+	all := calls(t)
+	all["upload"] = func(svc *packageService) error {
+		_, err := svc.Upload(t.Context(), actor, repositoryID,
+			bytes.NewReader(packagetest.NewDeb("hello", "1.0", "amd64").Build(t)))
+		return err
+	}
+
+	for name, call := range all {
+		t.Run(name+" no decider", func(t *testing.T) {
+			t.Parallel()
+			authorizer := authzmocks.NewMockAuthorizer(t)
+			authorizer.EXPECT().For(mock.Anything, actor).Return(nil, errDecision)
+			// The mocks fail the test if anything is read or written.
+			svc := newTestServiceWith(t, authorizer)
+
+			err := call(svc.packageService)
+
+			require.ErrorIs(t, err, errDecision)
+		})
+		t.Run(name+" no decision", func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(false, errDecision)
+			// The mocks fail the test if anything is written.
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectFormat(packagefile.FormatDeb)
+			svc.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(stored, nil).Maybe()
+			received := svc.expectPut(nil)
+
+			err := call(svc.packageService)
+
+			require.ErrorIs(t, err, errDecision)
+			require.NotErrorIs(t, err, authz.ErrDenied)
+			assert.Equal(t, received.content != nil, received.discarded, "a received file is discarded")
+		})
+	}
+
+	// The decisions after the create was allowed, which come before the write.
+	t.Run("upload no access decision", func(t *testing.T) {
+		t.Parallel()
+		authorizer, decider := newDeciding(t)
+		decider.EXPECT().Can(createAction, mock.Anything).Return(true, nil)
+		decider.EXPECT().Can(mock.Anything, mock.Anything).Return(false, errDecision)
+		// The mocks fail the test if anything is written.
+		svc := newTestServiceWith(t, authorizer)
+		svc.expectFormat(packagefile.FormatDeb)
+		received := svc.expectPut(nil)
+
+		err := all["upload"](svc.packageService)
+
+		require.ErrorIs(t, err, errDecision)
+		assert.True(t, received.discarded)
+	})
+	// The download decision, after the read was allowed.
+	t.Run("download no download decision", func(t *testing.T) {
+		t.Parallel()
+		authorizer, decider := newDeciding(t)
+		svc := newTestServiceWith(t, authorizer)
+		svc.expectReadable(decider)
+		decider.EXPECT().Can(downloadAction, storedResource).Return(false, errDecision)
+
+		err := all["download"](svc.packageService)
+
+		require.ErrorIs(t, err, errDecision)
+		assert.NotErrorIs(t, err, authz.ErrDenied)
+	})
+}
