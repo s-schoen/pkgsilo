@@ -205,8 +205,7 @@ export const Mobile = meta.story({
 });
 
 // The product name preloads the start page once the keyboard focuses it, as it does once the
-// pointer rests on it (src/hooks/use-route-preload.test.tsx). The story doesn't hover: its hover is
-// synthetic, and Chromium's real pointer, which rests elsewhere, would end it.
+// pointer rests on it, which src/hooks/use-route-preload.test.tsx tests.
 export const BrandPreloaded = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.tab();

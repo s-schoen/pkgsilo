@@ -23,7 +23,12 @@ It builds the stories with `vite.config.ts`, as the app, without the app's devto
   An arg that a literal type (a union, a route) takes needs `as const` in the meta's `args`, or the stories lose their types.
 - An overlay (a popover, a menu, a tooltip, a dialog, a toast) renders outside the canvas, in `<body>`: find it with `screen` from `storybook/test`.
   It enters and leaves with a transition, so wait with `waitFor` for it to be visible, or to be gone, and for the focus to return.
+- An element that fades in, such as a group's row of the data table, is at opacity 0 when it renders, which `toBeVisible` counts as hidden: wait for it with `waitFor`, even right after the story's first render.
 - React Aria shows a tooltip on hover only while the pointer was the last input: a story that hovers after the keyboard clicks the canvas first.
+- The tests lay a story out as Storybook does, padded unless its `parameters.layout` says otherwise (`withTestLayout` in `preview.tsx`).
+  Unpadded, a component touches the frame's edges, and a popover as wide as its trigger would overflow the frame and close when the page scrolls.
+- A story's `userEvent` dispatches its events itself and never moves Chromium's own pointer, which `.storybook/vitest.setup.ts` moves off the page before the stories, so that its events can't end a story's hover.
+  Hover with `userEvent.hover` and assert at once: a story needs no retry for it.
 - The toolbar's locale (`en`, `de`) sets the messages, zod's messages and `<html lang>`; a story pins one with `globals: { locale: "de" }`.
 - The toolbar's color scheme (`light`, `dark`) sets `data-color-scheme` on `<html>`, light whatever the operating system prefers; a story pins one with `globals: { colorScheme: "dark" }`, which holds in both runs of the tests.
 - MSW mocks the API in the stories as in the tests, with the generated handlers: `beforeEach: ({ msw }) => { msw.use(getGetGroupMockHandler({ … })); }`.

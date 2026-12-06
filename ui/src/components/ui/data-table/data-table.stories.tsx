@@ -1257,7 +1257,11 @@ export const CollapseWithPointer = meta.story({
 
     await expect(active).toHaveAttribute("aria-expanded", "false");
     await expect(canvas.queryByRole("row", { name: "ci-publish" })).not.toBeInTheDocument();
-    await expect(canvas.getByRole("row", { name: "backup-mirror" })).toBeVisible();
+    // Another group's row stays. It may still fade in from the table's first render, which the click
+    // can outpace: a busy browser may not have started the fade from opacity 0 yet.
+    await waitFor(async () => {
+      await expect(canvas.getByRole("row", { name: "backup-mirror" })).toBeVisible();
+    });
 
     await userEvent.click(within(active).getByRole("button"));
 

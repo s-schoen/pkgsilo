@@ -146,9 +146,8 @@ export const OpenedInNewTab = meta.story({
 // The router's preloadRoute, as root-layout.tsx provides it.
 const preload = fn();
 
-// An item preloads its route once the keyboard focuses it, as it does once the pointer rests on it
-// (src/hooks/use-route-preload.test.tsx). The story doesn't hover: its hover is synthetic, and
-// Chromium's real pointer, which rests elsewhere, would end it.
+// An item preloads its route once the keyboard focuses it, as it does once the pointer rests on it,
+// which src/hooks/use-route-preload.test.tsx tests.
 export const Preloaded = meta.story({
   beforeEach: () => {
     preload.mockClear();

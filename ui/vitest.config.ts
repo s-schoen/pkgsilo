@@ -4,6 +4,7 @@ import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig, mergeConfig } from "vitest/config";
 
+import { movePointerOffPage } from "./.storybook/pointer.ts";
 import viteConfig from "./vite.config.ts";
 
 // The tests, with the plugins and options of the app (vite.config.ts). A file of its own, so that the
@@ -38,10 +39,13 @@ export default defineConfig((env) =>
             ],
             test: {
               name: "storybook",
+              // Moves Chromium's own pointer off the page before the stories (.storybook/pointer.ts).
+              setupFiles: ["./.storybook/vitest.setup.ts"],
               browser: {
                 enabled: true,
                 headless: true,
                 provider: playwright(),
+                commands: { movePointerOffPage },
                 // Every story runs in both color schemes, so that its accessibility check tests the
                 // contrast of each: preview.tsx starts a story in the scheme of STORY_COLOR_SCHEME,
                 // unless the story pins one.
