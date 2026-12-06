@@ -6,6 +6,7 @@ export const packageProblemTypes = {
   packageExists: "https://pkgsilo/problems/package-exists",
   packageTooLarge: "https://pkgsilo/problems/package-too-large",
   invalidPackage: "https://pkgsilo/problems/invalid-package",
+  packageNotPublished: "https://pkgsilo/problems/package-not-published",
 };
 
 // The API's 404 for a package that doesn't exist, or that the actor can't read, which it answers
@@ -13,6 +14,12 @@ export const packageProblemTypes = {
 export function isPackageNotFound(error: unknown): boolean {
   const { status, info } = apiProblem(error);
   return status === 404 && info?.type === packageProblemTypes.packageNotFound;
+}
+
+// The API's 404 for an unpublish from a distribution that the package isn't published in.
+export function isPackageNotPublished(error: unknown): boolean {
+  const { status, info } = apiProblem(error);
+  return status === 404 && info?.type === packageProblemTypes.packageNotPublished;
 }
 
 // The API's 409 for an upload whose name, version and architecture another package of the

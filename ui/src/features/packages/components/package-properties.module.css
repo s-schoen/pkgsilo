@@ -1,0 +1,14 @@
+/* The SHA-256 and its copy button on one line: the hash, in the monospace font, breaks anywhere,
+   since it has no spaces and is longer than the sidebar is wide. */
+.hash {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.hashValue {
+  min-inline-size: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
