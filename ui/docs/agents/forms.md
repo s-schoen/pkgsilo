@@ -25,6 +25,8 @@ const form = useAppForm({
 
 - `form.Form` renders React Aria's `<Form>`, which submits through `form.handleSubmit()` (Enter in a field too) and stacks the fields; its `validationBehavior` is `"aria"`, so the browser's own validation never blocks a submission.
 - The field components bind the fields of the UI library (`ui/docs/agents/components.md`): `TextField`, `TextArea`, `PasswordField` (strings), `Checkbox`, `Switch` (booleans), `Select` and `ComboBox`, whose field holds the id of the picked option, or `null` while there's none.
+  `CheckboxGroup`'s field holds the ids of the checked options, of the `items` it takes (`{ id, label }`); `FileField`'s holds the chosen `File`, or `null`, which its schema checks with `z.instanceof(File)`.
+  React Aria has no file field: `FileField` wraps `FileTrigger`, and a test or story chooses the file with `userEvent.upload` on its hidden input, found by the label (`getByLabelText(label, { selector: "input" })`).
   `DatePicker`'s field holds the picked day, a `CalendarDate` of `@internationalized/date`, or `null`; its schema checks it with `z.instanceof(CalendarDate)`.
   `Select` and `ComboBox` take `items` and render each as a `ListBoxItem` (`@/components/ui/list-box`), as the UI library's do.
 - `InlineTextField` edits a string in place, as a details page's title or a sidebar's value: the form holds the value while the user edits it, and is never submitted, since the field saves itself through its `onSave`.

@@ -588,5 +588,24 @@
         "countPlural=other": "Du darfst diese Pakete nicht löschen."
       }
     }
-  ]
+  ],
+  "fileFieldChoose": "Datei auswählen",
+  "fileFieldEmpty": "Keine Datei ausgewählt",
+  "packageUpload": "Paket hochladen",
+  "packageUploadSubmit": "Hochladen",
+  "packageUploadFile": "Paketdatei",
+  "packageUploadFileHint": "Ein {extension}-Paket. Große Dateien brauchen eine Weile: Lass diesen Dialog offen, bis das Hochladen fertig ist.",
+  "packageUploadFileHintAny": "Ein .deb- oder .rpm-Paket. Große Dateien brauchen eine Weile: Lass diesen Dialog offen, bis das Hochladen fertig ist.",
+  "packageUploadFileRequired": "Wähle eine Paketdatei aus.",
+  "packageUploadDistributions": "Veröffentlichen in",
+  "packageUploadDistributionsHint": "Das Paket kommt in jedem Fall in den Pool des Repositorys, und in jede Distribution, die du anhakst.",
+  "packageUploaded": "{name} hochgeladen.",
+  "packageUploadExisted": "{name} war schon hochgeladen.",
+  "packageUploadExistedPublished": "{name} war schon hochgeladen und ist in {distributions} veröffentlicht.",
+  "packageUploadExists": "Das Repository hat schon ein Paket mit diesem Namen, dieser Version und Architektur, aber mit anderem Inhalt. Pakete werden nie überschrieben: Lade eine neue Version hoch.",
+  "packageUploadTooLarge": "Die Datei ist größer als das größte Paket, das der Server annimmt.",
+  "packageUploadInvalid": "Die Datei ist kein Paket im Format dieses Repositorys: {reason}",
+  "packageUploadDistributionMissing": "Eine Distribution, die du angehakt hast, gibt es nicht mehr. Prüfe die Distributionen noch einmal.",
+  "packageUploadForbidden": "Du darfst dieses Paket nicht hochladen, oder nicht in die angehakten Distributionen veröffentlichen.",
+  "packageUploadFailed": "Das Paket konnte nicht hochgeladen werden. Versuche es noch einmal."
 }
