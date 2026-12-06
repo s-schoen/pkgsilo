@@ -69,6 +69,9 @@ const helloOld = pkg("1", {
 // The packages that the API has: the list handler answers them, the deletes drop from them.
 let stored: Array<PackageResponse> = [];
 
+// The names of the repository's distributions that the API has.
+let distributionNames: Array<string> = [];
+
 // Answers with a problem of this status and type.
 function problem(status: number, type = "about:blank") {
   return HttpResponse.json(
@@ -77,8 +80,8 @@ function problem(status: number, type = "about:blank") {
   );
 }
 
-// The API's lists: the repository, the identities, its distributions, of which there are none, and
-// its packages, whose requests it records.
+// The API's lists: the repository, the identities, its distributions (distributionNames), and its
+// packages, whose requests it records.
 function lists(requests: Array<string> = []) {
   return [
     getListRepositoriesMockHandler({
@@ -90,7 +93,10 @@ function lists(requests: Array<string> = []) {
       pagination: { offset: 0, limit: 100, nextOffset: null },
     }),
     http.get("/api/v1/repositories/:id/distributions", () =>
-      HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
+      HttpResponse.json({
+        data: distributionNames.map((name) => ({ name, createdAt: daysAgo(1) })),
+        pagination: { offset: 0, limit: 100, nextOffset: null },
+      }),
     ),
     http.get("/api/v1/repositories/:id/packages", ({ request }) => {
       requests.push(request.url);
@@ -156,6 +162,7 @@ describe("/repositories/$id's packages", () => {
   beforeEach(() => {
     toastQueue.clear();
     stored = [curl, helloNew, helloOld];
+    distributionNames = [];
   });
 
   it("lists the packages first, in the API's order, with their properties", async () => {
@@ -334,5 +341,213 @@ describe("/repositories/$id's packages", () => {
     expect(
       await screen.findByText(m.packageDeleted({ name: "curl 8.10.1-1" })),
     ).toBeInTheDocument();
+  });
+});
+
+// An upload that the API received.
+type Upload = { contentType: string | null; distributions: Array<string>; body: string };
+
+// Answers an upload by storing the package and answering 201 with it, or with response, and records
+// the upload.
+function uploadPackage(uploads: Array<Upload>, response?: () => Response) {
+  return http.post("/api/v1/repositories/:id/packages", async ({ request }) => {
+    uploads.push({
+      contentType: request.headers.get("Content-Type"),
+      distributions: new URL(request.url).searchParams.getAll("distribution"),
+      body: await request.text(),
+    });
+    if (response !== undefined) {
+      return response();
+    }
+    const uploaded = pkg("4", {
+      name: "zlib",
+      version: "1.3-1",
+      architecture: "amd64",
+      createdAt: new Date().toISOString(),
+    });
+    stored = [...stored, uploaded];
+    return HttpResponse.json({ data: uploaded }, { status: 201 });
+  });
+}
+
+const debFile = new File(["!<arch>\n"], "zlib_1.3-1_amd64.deb");
+
+// Opens the upload dialog from the toolbar and chooses the file.
+async function openUpload(user: ReturnType<typeof userEvent.setup>) {
+  await findPackages();
+  await user.click(screen.getByRole("button", { name: m.packageUpload() }));
+  const dialog = await screen.findByRole("dialog", { name: m.packageUpload() });
+  await user.upload(
+    within(dialog).getByLabelText(m.packageUploadFile(), { selector: "input" }),
+    debFile,
+  );
+  return dialog;
+}
+
+describe("/repositories/$id's package upload", () => {
+  beforeEach(() => {
+    toastQueue.clear();
+    stored = [curl, helloNew, helloOld];
+    distributionNames = ["stable", "testing"];
+  });
+
+  it("uploads the file into the distributions checked, says so, and lists the package", async () => {
+    const uploads: Array<Upload> = [];
+    server.use(...signedIn(), ...lists(), uploadPackage(uploads));
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    const dialog = await openUpload(user);
+    expect(
+      within(dialog).getByLabelText(m.packageUploadFile(), { selector: "input" }),
+    ).toHaveAttribute("accept", ".deb");
+    await user.click(await within(dialog).findByRole("checkbox", { name: "testing" }));
+    await user.click(within(dialog).getByRole("button", { name: m.packageUploadSubmit() }));
+
+    expect(await screen.findByText(m.packageUploaded({ name: "zlib 1.3-1" }))).toBeInTheDocument();
+    expect(uploads).toEqual([
+      { contentType: "application/octet-stream", distributions: ["testing"], body: "!<arch>\n" },
+    ]);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: m.packageUpload() })).not.toBeInTheDocument();
+    });
+    await waitFor(async () => {
+      expect(rowIds(await findPackages())).toContain(stored[3].id);
+    });
+  });
+
+  it("offers the upload in the empty state", async () => {
+    stored = [];
+    server.use(...signedIn(), ...lists());
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    expect(await screen.findByText(m.packagesEmpty())).toBeInTheDocument();
+    const buttons = screen.getAllByRole("button", { name: m.packageUpload() });
+    await user.click(buttons[buttons.length - 1]);
+
+    expect(await screen.findByRole("dialog", { name: m.packageUpload() })).toBeInTheDocument();
+  });
+
+  it("hides Upload without package:create", async () => {
+    server.use(
+      permissions(allActions.filter((action) => action !== "package:create")),
+      ...signedIn(),
+      ...lists(),
+    );
+    renderRoute(`/repositories/${internal.id}`);
+
+    await findPackages();
+    expect(screen.queryByRole("button", { name: m.packageUpload() })).not.toBeInTheDocument();
+  });
+
+  it("offers no distributions to an actor that may not read them", async () => {
+    const uploads: Array<Upload> = [];
+    server.use(...signedIn(), ...lists(), uploadPackage(uploads));
+    // The handlers of a later use come first.
+    server.use(
+      getListRepositoriesMockHandler({
+        data: [
+          {
+            ...internal,
+            allowedActions: internal.allowedActions?.filter(
+              (action) => action !== "repository:readDistributions",
+            ),
+          },
+        ],
+        pagination: { offset: 0, limit: 100, nextOffset: null },
+      }),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    const dialog = await openUpload(user);
+    expect(
+      within(dialog).queryByRole("group", { name: m.packageUploadDistributions() }),
+    ).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: m.packageUploadSubmit() }));
+
+    expect(await screen.findByText(m.packageUploaded({ name: "zlib 1.3-1" }))).toBeInTheDocument();
+    expect(uploads.map((upload) => upload.distributions)).toEqual([[]]);
+  });
+
+  it("shows why the API rejects the file, and keeps the dialog", async () => {
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      uploadPackage([], () =>
+        HttpResponse.json(
+          {
+            type: "https://pkgsilo/problems/invalid-package",
+            title: "Invalid package",
+            status: 422,
+            detail: "not an ar archive",
+          },
+          { status: 422, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    const dialog = await openUpload(user);
+    await user.click(within(dialog).getByRole("button", { name: m.packageUploadSubmit() }));
+
+    expect(
+      await within(dialog).findByText(m.packageUploadInvalid({ reason: "not an ar archive" })),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: m.packageUpload() })).toBeInTheDocument();
+  });
+
+  it("loads the distributions again when a checked one is gone", async () => {
+    let distributionLoads = 0;
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      uploadPackage([], () => problem(404, "https://pkgsilo/problems/distribution-not-found")),
+    );
+    // The handlers of a later use come first.
+    server.use(
+      http.get("/api/v1/repositories/:id/distributions", () => {
+        distributionLoads += 1;
+        return HttpResponse.json({
+          data: distributionNames.map((name) => ({ name, createdAt: daysAgo(1) })),
+          pagination: { offset: 0, limit: 100, nextOffset: null },
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    const dialog = await openUpload(user);
+    await user.click(await within(dialog).findByRole("checkbox", { name: "stable" }));
+    const loads = distributionLoads;
+    distributionNames = ["testing"];
+    await user.click(within(dialog).getByRole("button", { name: m.packageUploadSubmit() }));
+
+    expect(
+      await within(dialog).findByText(m.packageUploadDistributionMissing()),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(distributionLoads).toBeGreaterThan(loads);
+    });
+    await waitFor(() => {
+      expect(within(dialog).queryByRole("checkbox", { name: "stable" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("says so in the dialog when the actor may not upload the package", async () => {
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      uploadPackage([], () => problem(403)),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    const dialog = await openUpload(user);
+    await user.click(within(dialog).getByRole("button", { name: m.packageUploadSubmit() }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(m.packageUploadForbidden());
   });
 });
