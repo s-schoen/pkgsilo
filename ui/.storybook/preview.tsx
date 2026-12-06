@@ -42,6 +42,28 @@ const withColorScheme: Decorator = (Story, { globals }) => {
   return <Story />;
 };
 
+// The classes of Storybook's layouts, which its preview puts on <body> by the story's layout
+// parameter, and its head styles.
+const layoutClasses: Record<string, string> = {
+  padded: "sb-main-padded",
+  centered: "sb-main-centered",
+  fullscreen: "sb-main-fullscreen",
+};
+
+// Lays the story out in the tests as Storybook's preview does: padded, unless the story names another
+// layout. The tests render the stories without the preview, and so without its layout, but with its
+// head. Unpadded, a story touches the frame's edges, as no page of the app does: a popover as wide as
+// a field across the whole frame stays 12px from the edges, overflows the frame, and so lets the page
+// scroll, which closes the popover when a key moves to an option.
+const withTestLayout: Decorator = (Story, { parameters }) => {
+  if (import.meta.env.MODE === "test") {
+    const layout = layoutClasses[(parameters["layout"] as string | undefined) ?? "padded"];
+    document.body.classList.remove(...Object.values(layoutClasses));
+    document.body.classList.add("sb-show-main", ...(layout ? [layout] : []));
+  }
+  return <Story />;
+};
+
 // Gives each story its own clients, as src/test/render.tsx gives each test.
 function StoryClients({ children }: { children: ReactNode }) {
   const [clients] = useState(createTestClients);
@@ -130,5 +152,5 @@ export default definePreview({
   },
   // The last one wraps the others: the locale is outermost, so that it's set before AppProviders
   // reads it for React Aria's I18nProvider.
-  decorators: [withColorScheme, withClients, withLocale],
+  decorators: [withTestLayout, withColorScheme, withClients, withLocale],
 });
