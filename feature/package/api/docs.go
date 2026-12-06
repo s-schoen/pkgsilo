@@ -12,26 +12,31 @@ import (
 func Docs() openapi.Section {
 	repositoryID := openapi.PathID(repositoryIDParam, "The ID of the repository.")
 	packageID := openapi.PathID(packageIDParam, "The ID of the package.")
+	distribution := openapi.PathString(distributionNameParam, "The name of the distribution.")
 
 	return openapi.Section{
 		Name: "Packages",
 		Description: "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the " +
 			"same format. It's identified within its repository by its name, version and architecture, read from " +
 			"the file, and never changes: a new version is a new package. Fields that the policies don't allow the " +
-			"caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP.",
+			"caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP. A " +
+			"package is published into any number of the repository's distributions, and stays in the pool when " +
+			"it's taken out of them or they're deleted. A distribution can hold several versions of a package.",
 		Operations: []openapi.Operation{
 			{
 				Method: http.MethodGet, Pattern: "/", ID: "listPackages", Summary: "List packages",
 				Description: "Lists the packages of a repository that the caller may read, by name, then by version " +
 					"newest first, as the repository's format compares versions (so 1.10 comes before 1.9), then by " +
-					"architecture. The others are left out, as if they didn't exist. With name or architecture, it " +
-					"lists only the packages with exactly that value, among those whose name or architecture the " +
-					"caller may read.",
+					"architecture. The others are left out, as if they didn't exist. With name, architecture or " +
+					"distribution, it lists only the packages with exactly that value, or published in that " +
+					"distribution, among those whose name, architecture or distributions the caller may read.",
 				Parameters: []openapi.Parameter{
 					repositoryID,
 					openapi.QueryString(nameParam, "The exact name of the packages to list, such as hello."),
 					openapi.QueryString(architectureParam,
 						"The exact architecture of the packages to list, such as amd64 or noarch."),
+					openapi.QueryString(distributionParam,
+						"The name of the distribution whose packages to list, such as stable."),
 				},
 				Responses: []openapi.Response{openapi.Collection[PackageResponse]("A page of packages.")},
 				Problems:  []envelope.ProblemType{repositoryNotFoundType},
@@ -42,17 +47,24 @@ func Docs() openapi.Section {
 					"as with `curl -H 'Content-Type: application/octet-stream' --data-binary @hello_1.0-1_amd64.deb`. " +
 					"The file is parsed as the repository's format. Uploading the same bytes again answers 200 with " +
 					"the existing package, so that a retry succeeds; other bytes with the same name, version and " +
-					"architecture answer 409, since a package is never overwritten. The whole body is received " +
-					"before the policies decide on the package parsed from it.",
-				Parameters: []openapi.Parameter{repositoryID},
-				Body:       openapi.RawBody("The package file.", uploadMediaTypes...),
+					"architecture answer 409, since a package is never overwritten. Each distribution given is one " +
+					"that the package is published into, the existing one's too; if any is missing, or the caller " +
+					"may not publish into it, nothing is stored. The whole body is received before the policies " +
+					"decide on the package parsed from it.",
+				Parameters: []openapi.Parameter{
+					repositoryID,
+					openapi.QueryStrings(distributionParam,
+						"The name of a distribution of the repository to publish the package into, once for each, "+
+							"such as ?distribution=stable&distribution=testing."),
+				},
+				Body: openapi.RawBody("The package file.", uploadMediaTypes...),
 				Responses: []openapi.Response{
 					openapi.Created[PackageResponse]("The new package."),
 					openapi.Resource[PackageResponse]("The package, which the repository has with the same bytes."),
 				},
 				Problems: []envelope.ProblemType{
-					envelope.ForbiddenProblem, repositoryNotFoundType, packageExistsType, packageTooLargeType,
-					invalidPackageType,
+					envelope.ForbiddenProblem, repositoryNotFoundType, distributionNotFoundType, packageExistsType,
+					packageTooLargeType, invalidPackageType,
 				},
 			},
 			{
@@ -81,6 +93,32 @@ func Docs() openapi.Section {
 				Responses:   []openapi.Response{openapi.File("The package file.", debMediaType, rpmMediaType)},
 				Problems: []envelope.ProblemType{
 					envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType,
+				},
+			},
+			{
+				Method: http.MethodPut, Pattern: "/{packageID}/distributions/{name}", ID: "publishPackage",
+				Summary: "Publish a package",
+				Description: "Publishes a package into a distribution of its repository. Publishing it again " +
+					"changes nothing. Other versions of the package in the distribution stay. A distribution that " +
+					"the caller may not read is answered like a missing one. The request has no body.",
+				Parameters: []openapi.Parameter{repositoryID, packageID, distribution},
+				Responses:  []openapi.Response{openapi.NoContent("The distribution holds the package.")},
+				Problems: []envelope.ProblemType{
+					envelope.BadRequestProblem, envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType,
+					distributionNotFoundType,
+				},
+			},
+			{
+				Method: http.MethodDelete, Pattern: "/{packageID}/distributions/{name}", ID: "unpublishPackage",
+				Summary: "Unpublish a package",
+				Description: "Takes a package out of a distribution of its repository. It stays in the pool, and " +
+					"in its other distributions. A distribution that the caller may not read is answered like a " +
+					"missing one.",
+				Parameters: []openapi.Parameter{repositoryID, packageID, distribution},
+				Responses:  []openapi.Response{openapi.NoContent("The package is taken out of the distribution.")},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType, distributionNotFoundType,
+					packageNotPublishedType,
 				},
 			},
 		},

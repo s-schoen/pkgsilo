@@ -21,6 +21,7 @@ import (
 
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/mcpserver"
+	groupapi "pkgsilo/feature/group/api"
 	packageapi "pkgsilo/feature/package/api"
 	permissionapi "pkgsilo/feature/permission/api"
 	repositoryapi "pkgsilo/feature/repository/api"
@@ -43,16 +44,34 @@ var (
 	unsupportedMediaType = envelope.ProblemType{
 		Type: "about:blank", Title: "Unsupported Media Type", Status: http.StatusUnsupportedMediaType,
 	}
-	forbidden = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
+	forbidden            = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
+	distributionNotFound = envelope.DefineProblemType(
+		"distribution-not-found", "Distribution not found", http.StatusNotFound)
+	packageNotPublished = envelope.DefineProblemType(
+		"package-not-published", "Package not published", http.StatusNotFound)
 )
 
 // The tool errors of the package tools, written out independently of the code, like the problem types.
-var errPackageNotFound = mcpserver.DefineError("package_not_found",
-	"The repository has no package with this ID, or the policies do not allow you to read it.")
+var (
+	errPackageNotFound = mcpserver.DefineError("package_not_found",
+		"The repository has no package with this ID, or the policies do not allow you to read it.")
+	errPackageNotPublished = mcpserver.DefineError("package_not_published",
+		"The package is not published in this distribution.")
+	errDistributionNotFound = mcpserver.DefineError("distribution_not_found",
+		"The repository has no distribution with this name, or the policies do not allow you to read its "+
+			"distributions.")
+)
 
-// allActions are the actions that a package's allowedActions can hold, all of which the administrators group
-// allows, written out independently of the code: clients rely on their names.
-var allActions = []packageapi.PackageAction{"package:delete", "package:download"}
+// The actions that a package's allowedActions can hold, all of which the administrators group allows, written out
+// independently of the code: clients rely on their names. package:publish needs a distribution in the repository,
+// and package:unpublish one that holds the package.
+var (
+	unpublishedActions = []packageapi.PackageAction{"package:delete", "package:download"}
+	publishableActions = []packageapi.PackageAction{"package:delete", "package:download", "package:publish"}
+	allActions         = []packageapi.PackageAction{
+		"package:delete", "package:download", "package:publish", "package:unpublish",
+	}
+)
 
 type pkg = packageapi.PackageResponse
 
@@ -62,6 +81,14 @@ func createRepository(api *apitest.Client, name, format string) string {
 		DecodeResource[repositoryapi.RepositoryResponse](http.StatusCreated)
 
 	return "/api/v1/repositories/" + created.ID.String() + "/packages"
+}
+
+// createDistributions creates distributions with the given names in the repository whose packages are at path.
+func createDistributions(api *apitest.Client, path string, names ...string) {
+	for _, name := range names {
+		api.Post(strings.TrimSuffix(path, "/packages")+"/distributions", `{"name":"`+name+`"}`).
+			AssertStatus(http.StatusCreated)
+	}
 }
 
 // upload uploads the file to the packages at path with the content type.
@@ -93,7 +120,8 @@ func sha256Hex(b []byte) string {
 //
 //  1. Create the repositories internal (deb) and public (rpm).
 //  2. Upload a deb into internal, as application/octet-stream: 201, with its Location, the fields read from the
-//     file and the server's, and every action allowed.
+//     file and the server's, in no distribution, and every action allowed but publishing, since internal has no
+//     distribution.
 //  3. Get it: the same package.
 //  4. Download it: the same bytes, as application/vnd.debian.binary-package, an attachment with its filename,
 //     with its Content-Length.
@@ -129,7 +157,8 @@ func TestPackages_Upload(t *testing.T) {
 	assert.Equal(t, envelope.Visible("https://example.com/hello"), hello.Homepage)
 	assert.True(t, hello.CreatedBy.Visible)
 	assert.True(t, hello.CreatedAt.Visible)
-	assert.Equal(t, envelope.Visible(allActions), hello.AllowedActions)
+	assert.Equal(t, envelope.Visible([]string{}), hello.Distributions)
+	assert.Equal(t, envelope.Visible(unpublishedActions), hello.AllowedActions)
 
 	// 3. Get.
 	assert.Equal(t, hello, api.Get(helloPath).DecodeResource[pkg](http.StatusOK))
@@ -313,12 +342,16 @@ func addPolicy(t *testing.T, api *apitest.Client, source string) {
 	api.Post("/api/v1/policies", string(body)).AssertStatus(http.StatusCreated)
 }
 
-// TestPackages_MCP lists, gets and deletes packages through the package tools, as admin:
+// TestPackages_MCP lists, gets, publishes and deletes packages through the package tools, as admin:
 //
-//  1. Create internal (deb) and upload hello 1.9 and hello 1.10 over the API.
+//  1. Create internal (deb) with the distribution stable, and upload hello 1.9 and hello 1.10 over the API.
 //  2. List them with package_list, one per page: hello 1.10, then hello 1.9, as the API returns them.
-//  3. Get hello 1.9 with package_get: the package, as the API returns it.
-//  4. Delete it with package_delete. Get it: package_not_found. List: only hello 1.10.
+//  3. Publish hello 1.9 into stable with package_publish, twice: empty output each time. Get it with
+//     package_get: the package in stable, as the API returns it, with every action allowed.
+//  4. List with distribution=stable: only hello 1.9.
+//  5. Publish it into unstable: distribution_not_found. Take it out of stable with package_unpublish: empty
+//     output. Again: package_not_published.
+//  6. Delete it with package_delete. Get it: package_not_found. List: only hello 1.10.
 func TestPackages_MCP(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -326,6 +359,7 @@ func TestPackages_MCP(t *testing.T) {
 
 	// 1. Upload.
 	internal := createRepository(api, "internal", "deb")
+	createDistributions(api, internal, "stable")
 	repositoryID := internal[len("/api/v1/repositories/") : len(internal)-len("/packages")]
 	hello19 := upload(t, api, internal, "application/octet-stream",
 		packagetest.NewDeb("hello", "1.9", "amd64").Build(t)).DecodeResource[pkg](http.StatusCreated)
@@ -339,11 +373,27 @@ func TestPackages_MCP(t *testing.T) {
 	second := mcp.Call("package_list", `{"repositoryId":"`+repositoryID+`","offset":1,"limit":1}`).Decode[page]()
 	assert.Equal(t, page{Items: []pkg{hello19}}, second)
 
-	// 3. Get.
+	// 3. Publish.
 	helloArgs := `{"repositoryId":"` + repositoryID + `","id":"` + hello19.ID.String() + `"}`
-	assert.Equal(t, hello19, mcp.Call("package_get", helloArgs).Decode[pkg]())
+	stableArgs := `{"repositoryId":"` + repositoryID + `","id":"` + hello19.ID.String() + `","distribution":"stable"}`
+	mcp.Call("package_publish", stableArgs).AssertOutput(`{}`)
+	mcp.Call("package_publish", stableArgs).AssertOutput(`{}`)
+	published := mcp.Call("package_get", helloArgs).Decode[pkg]()
+	assert.Equal(t, api.Get(internal + "/" + hello19.ID.String()).DecodeResource[pkg](http.StatusOK), published)
+	assert.Equal(t, envelope.Visible([]string{"stable"}), published.Distributions)
+	assert.Equal(t, envelope.Visible(allActions), published.AllowedActions)
 
-	// 4. Delete.
+	// 4. List a distribution.
+	assert.Equal(t, page{Items: []pkg{published}},
+		mcp.Call("package_list", `{"repositoryId":"`+repositoryID+`","distribution":"stable"}`).Decode[page]())
+
+	// 5. Unpublish.
+	mcp.Call("package_publish", strings.Replace(stableArgs, "stable", "unstable", 1)).
+		AssertToolError(errDistributionNotFound)
+	mcp.Call("package_unpublish", stableArgs).AssertOutput(`{}`)
+	mcp.Call("package_unpublish", stableArgs).AssertToolError(errPackageNotPublished)
+
+	// 6. Delete.
 	mcp.Call("package_delete", helloArgs).AssertOutput(`{}`)
 	mcp.Call("package_get", helloArgs).AssertToolError(errPackageNotFound)
 	assert.Equal(t, page{Items: []pkg{hello110}},
@@ -394,7 +444,7 @@ func TestPackages_List(t *testing.T) {
 	want := []uuid.UUID{bye, helloEpoch, hello110, hello110ARM, helloRC, hello19}
 	all := api.Get(internal).DecodeCollection[pkg](http.StatusOK)
 	assert.Equal(t, want, ids(all.Data))
-	assert.Equal(t, envelope.Visible(allActions), all.Data[0].AllowedActions)
+	assert.Equal(t, envelope.Visible(unpublishedActions), all.Data[0].AllowedActions)
 
 	// 3. Pages.
 	for offset := 0; offset < len(want); offset += 2 {
@@ -530,4 +580,172 @@ func TestPackages_Delete(t *testing.T) {
 	assert.NoDirExists(t, filepath.Dir(file(byePath)))
 	api.Get(otherHelloPath).AssertStatus(http.StatusOK)
 	assert.FileExists(t, file(otherHelloPath))
+}
+
+// distributionsOf returns the distributions of the package at path, as the client sees them.
+func distributionsOf(api *apitest.Client, path string) envelope.Field[[]string] {
+	return api.Get(path).DecodeResource[pkg](http.StatusOK).Distributions
+}
+
+// TestPackages_Publish publishes packages into distributions and takes them out, as admin:
+//
+//  1. Create internal (deb) with the distributions stable and testing, and upload hello 1.0: in no
+//     distribution, with package:publish allowed but not package:unpublish.
+//  2. Publish it into testing, twice: 204 each. Get it: in testing, with every action allowed.
+//  3. Publish it into stable: 204. Get it: in stable and testing, in order.
+//  4. Upload hello 1.1 into testing and testing again: 201, in testing. List with distribution=testing: hello 1.1
+//     and 1.0. With distribution=stable: hello 1.0.
+//  5. Take hello 1.0 out of testing: 204. Again: package-not-published. Get it: in stable.
+//  6. Publish into unstable, take out of unstable, and upload bye into stable and unstable: distribution-not-found
+//     each. bye isn't stored.
+//  7. Upload hello 1.1 again, the same bytes, into stable: 200, in stable and testing.
+//  8. Delete testing: 204. hello 1.1 stays, in stable only. Delete hello 1.0, which is published: 204.
+func TestPackages_Publish(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Upload.
+	internal := createRepository(api, "internal", "deb")
+	createDistributions(api, internal, "stable", "testing")
+	hello := upload(t, api, internal, "application/octet-stream",
+		packagetest.NewDeb("hello", "1.0", "amd64").Build(t)).DecodeResource[pkg](http.StatusCreated)
+	helloPath := internal + "/" + hello.ID.String()
+	assert.Equal(t, envelope.Visible([]string{}), hello.Distributions)
+	assert.Equal(t, envelope.Visible(publishableActions), hello.AllowedActions)
+
+	// 2. Publish.
+	api.Put(helloPath+"/distributions/testing", "").AssertNoContent()
+	api.Put(helloPath+"/distributions/testing", "").AssertNoContent()
+	got := api.Get(helloPath).DecodeResource[pkg](http.StatusOK)
+	assert.Equal(t, envelope.Visible([]string{"testing"}), got.Distributions)
+	assert.Equal(t, envelope.Visible(allActions), got.AllowedActions)
+
+	// 3. Publish into another.
+	api.Put(helloPath+"/distributions/stable", "").AssertNoContent()
+	assert.Equal(t, envelope.Visible([]string{"stable", "testing"}), distributionsOf(api, helloPath))
+
+	// 4. Upload into a distribution.
+	deb11 := packagetest.NewDeb("hello", "1.1", "amd64").Build(t)
+	hello11 := upload(t, api, internal+"?distribution=testing&distribution=testing", "application/octet-stream",
+		deb11).DecodeResource[pkg](http.StatusCreated)
+	hello11Path := internal + "/" + hello11.ID.String()
+	assert.Equal(t, envelope.Visible([]string{"testing"}), hello11.Distributions)
+	assert.Equal(t, []uuid.UUID{hello11.ID, hello.ID},
+		ids(api.Get(internal + "?distribution=testing").DecodeCollection[pkg](http.StatusOK).Data))
+	assert.Equal(t, []uuid.UUID{hello.ID},
+		ids(api.Get(internal + "?distribution=stable").DecodeCollection[pkg](http.StatusOK).Data))
+
+	// 5. Unpublish.
+	api.Delete(helloPath + "/distributions/testing").AssertNoContent()
+	api.Delete(helloPath + "/distributions/testing").AssertProblemType(packageNotPublished)
+	assert.Equal(t, envelope.Visible([]string{"stable"}), distributionsOf(api, helloPath))
+
+	// 6. Missing distributions.
+	api.Put(helloPath+"/distributions/unstable", "").AssertProblemType(distributionNotFound)
+	api.Delete(helloPath + "/distributions/unstable").AssertProblemType(distributionNotFound)
+	upload(t, api, internal+"?distribution=stable&distribution=unstable", "application/octet-stream",
+		packagetest.NewDeb("bye", "1.0", "all").Build(t)).AssertProblemType(distributionNotFound)
+	assert.Empty(t, api.Get(internal + "?name=bye").DecodeCollection[pkg](http.StatusOK).Data)
+
+	// 7. Upload again.
+	again := upload(t, api, internal+"?distribution=stable", "application/octet-stream", deb11).
+		DecodeResource[pkg](http.StatusOK)
+	assert.Equal(t, hello11.ID, again.ID)
+	assert.Equal(t, envelope.Visible([]string{"stable", "testing"}), again.Distributions)
+	assert.Equal(t, again, api.Get(hello11Path).DecodeResource[pkg](http.StatusOK))
+
+	// 8. Delete a distribution, and a published package.
+	api.Delete(strings.TrimSuffix(internal, "/packages") + "/distributions/testing").AssertNoContent()
+	assert.Equal(t, envelope.Visible([]string{"stable"}), distributionsOf(api, hello11Path))
+	api.Delete(helloPath).AssertNoContent()
+	assert.Equal(t, []uuid.UUID{hello11.ID},
+		ids(api.Get(internal + "?distribution=stable").DecodeCollection[pkg](http.StatusOK).Data))
+}
+
+// TestPackages_PublishByPolicy publishes packages as ada, an identity outside the administrators group, in the
+// group ci, with policies that admin adds:
+//
+//  1. Create ada, the group ci with ada as its member, and internal (deb) with the distributions stable and
+//     testing. As admin, upload hello 1.0 and hello 1.1~rc1.
+//  2. Let ada read internal and its packages with their distributions, and let ci publish packages of internal
+//     into testing only. The permissions endpoint lists package:publish. Get hello 1.0: package:publish allowed.
+//     Publish it into testing: distribution-not-found, since ada may not read internal's distributions.
+//  3. Let ada read internal's distributions. Publish hello 1.0 into testing: 204. Into stable: 403.
+//  4. Let ci publish into stable too, but forbid publishing release candidates into stable. Publish hello 1.0
+//     into stable: 204. hello 1.1~rc1 into stable: 403, into testing: 204.
+//  5. Let ada unpublish from stable only. Get hello 1.0, in stable and testing: package:publish and
+//     package:unpublish allowed. Get hello 1.1~rc1, in testing: only package:publish. Take hello 1.1~rc1 out of
+//     testing: 403. Take hello 1.0 out of stable: 204.
+//  6. Let ada create packages. Upload hello 1.2~rc1 into stable: 403, and nothing is stored. Into testing: 201.
+func TestPackages_PublishByPolicy(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	adaPrincipal := `Identity::"` + ada.ID.String() + `"`
+	ci := api.Post("/api/v1/groups", `{"name":"ci"}`).DecodeResource[groupapi.GroupResponse](http.StatusCreated)
+	api.Put("/api/v1/groups/"+ci.ID.String()+"/members/"+ada.ID.String(), "").AssertNoContent()
+	ciPrincipal := `Group::"` + ci.ID.String() + `"`
+	internal := createRepository(api, "internal", "deb")
+	repository := strings.TrimSuffix(internal, "/packages")
+	inInternal := `resource in Repository::"` + strings.TrimPrefix(repository, "/api/v1/repositories/") + `"`
+	createDistributions(api, internal, "stable", "testing")
+	uploadDeb := func(version string) string {
+		id := upload(t, api, internal, "application/octet-stream",
+			packagetest.NewDeb("hello", version, "all").Build(t)).DecodeResource[pkg](http.StatusCreated).ID
+		return internal + "/" + id.String()
+	}
+	hello, helloRC := uploadDeb("1.0"), uploadDeb("1.1~rc1")
+
+	// 2. Publish into testing, without reading the distributions.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action in [Action::"repository:read", `+
+		`Action::"package:read", Action::"package:read:distributions"], resource);`)
+	addPolicy(t, api, `permit (principal in `+ciPrincipal+`, action == Action::"package:publish", `+inInternal+
+		`) when { context.distribution == "testing" };`)
+	permissions := asAda.Get("/api/v1/identities/me/permissions").
+		DecodeResource[permissionapi.PermissionsResponse](http.StatusOK)
+	assert.Contains(t, permissions.AllowedActions.Value, "package:publish")
+	assert.Equal(t, envelope.Visible([]packageapi.PackageAction{}),
+		asAda.Get(hello).DecodeResource[pkg](http.StatusOK).AllowedActions,
+		"without reading the distributions, there is none to publish into")
+	asAda.Put(hello+"/distributions/testing", "").AssertProblemType(distributionNotFound)
+
+	// 3. Read the distributions.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"repository:readDistributions", `+
+		`resource);`)
+	assert.Equal(t, envelope.Visible([]packageapi.PackageAction{"package:publish"}),
+		asAda.Get(hello).DecodeResource[pkg](http.StatusOK).AllowedActions)
+	asAda.Put(hello+"/distributions/testing", "").AssertNoContent()
+	asAda.Put(hello+"/distributions/stable", "").AssertProblemType(forbidden)
+
+	// 4. Stable without release candidates.
+	addPolicy(t, api, `permit (principal in `+ciPrincipal+`, action == Action::"package:publish", `+inInternal+
+		`) when { context.distribution == "stable" };`)
+	addPolicy(t, api, `forbid (principal, action == Action::"package:publish", resource) `+
+		`when { context.distribution == "stable" && resource.version like "*~rc*" };`)
+	asAda.Put(hello+"/distributions/stable", "").AssertNoContent()
+	asAda.Put(helloRC+"/distributions/stable", "").AssertProblemType(forbidden)
+	asAda.Put(helloRC+"/distributions/testing", "").AssertNoContent()
+
+	// 5. Unpublish from stable.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:unpublish", resource) `+
+		`when { context.distribution == "stable" };`)
+	got := asAda.Get(hello).DecodeResource[pkg](http.StatusOK)
+	assert.Equal(t, envelope.Visible([]string{"stable", "testing"}), got.Distributions)
+	assert.Equal(t, envelope.Visible([]packageapi.PackageAction{"package:publish", "package:unpublish"}),
+		got.AllowedActions)
+	assert.Equal(t, envelope.Visible([]packageapi.PackageAction{"package:publish"}),
+		asAda.Get(helloRC).DecodeResource[pkg](http.StatusOK).AllowedActions)
+	asAda.Delete(helloRC + "/distributions/testing").AssertProblemType(forbidden)
+	asAda.Delete(hello + "/distributions/stable").AssertNoContent()
+
+	// 6. Upload into a distribution.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:create", resource);`)
+	rc := packagetest.NewDeb("hello", "1.2~rc1", "all").Build(t)
+	upload(t, asAda, internal+"?distribution=stable", "application/octet-stream", rc).AssertProblemType(forbidden)
+	assert.Len(t, api.Get(internal).DecodeCollection[pkg](http.StatusOK).Data, 2, "nothing is stored")
+	created := upload(t, asAda, internal+"?distribution=testing", "application/octet-stream", rc).
+		DecodeResource[pkg](http.StatusCreated)
+	assert.Equal(t, envelope.Visible([]string{"testing"}), created.Distributions)
 }

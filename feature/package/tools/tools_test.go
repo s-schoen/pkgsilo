@@ -37,6 +37,7 @@ var (
 		Description:    authz.Visible("Says hello\nto the world."),
 		Maintainer:     authz.Visible("Jane Doe <jane@example.com>"),
 		Homepage:       authz.Visible("https://example.com/hello"),
+		Distributions:  authz.Visible([]string{"stable", "testing"}),
 		CreatedBy:      authz.Visible(apitest.Actor),
 		CreatedAt:      authz.Visible(time.Date(2026, time.December, 6, 10, 0, 0, 0, time.UTC)),
 		AllowedActions: authz.AllowedActions{"package:delete", "package:download"},
@@ -53,12 +54,15 @@ var (
 		"description": "Says hello\nto the world.",
 		"maintainer": "Jane Doe <jane@example.com>",
 		"homepage": "https://example.com/hello",
+		"distributions": ["stable", "testing"],
 		"createdBy": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
 		"createdAt": "2026-12-06T10:00:00Z",
 		"allowedActions": ["package:delete", "package:download"]
 	}`
 
-	getArgs = `{"repositoryId":"` + repositoryID.String() + `","id":"` + hello.ID.String() + `"}`
+	getArgs         = `{"repositoryId":"` + repositoryID.String() + `","id":"` + hello.ID.String() + `"}`
+	publicationArgs = `{"repositoryId":"` + repositoryID.String() + `","id":"` + hello.ID.String() +
+		`","distribution":"stable"}`
 )
 
 // newTestClient returns a client for the package tools, backed by a mock service.
@@ -86,9 +90,9 @@ func TestTools_AllowedActions(t *testing.T) {
 
 	mcp, _ := newTestClient(t)
 
-	assert.Equal(t, []any{"package:delete", "package:download"},
-		mcp.OutputSchema("package_get").Properties["allowedActions"].Items.Enum)
-	assert.Equal(t, []any{"package:delete", "package:download"},
+	enum := []any{"package:delete", "package:download", "package:publish", "package:unpublish"}
+	assert.Equal(t, enum, mcp.OutputSchema("package_get").Properties["allowedActions"].Items.Enum)
+	assert.Equal(t, enum,
 		mcp.OutputSchema("package_list").Properties["items"].Items.Properties["allowedActions"].Items.Enum)
 }
 
@@ -159,11 +163,12 @@ func TestTools_List(t *testing.T) {
 func TestTools_List_Filters(t *testing.T) {
 	t.Parallel()
 	mcp, svc := newTestClient(t)
-	filter := service.ListFilter{Name: new("hello"), Architecture: new("amd64")}
+	filter := service.ListFilter{Name: new("hello"), Architecture: new("amd64"), Distribution: new("stable")}
 	svc.EXPECT().List(mock.Anything, apitest.Actor, repositoryID, filter, 0, 50).
 		Return(pagination.Page[service.Package]{Items: []service.Package{hello}}, nil)
 
-	mcp.Call("package_list", `{"repositoryId":"`+repositoryID.String()+`","name":"hello","architecture":"amd64"}`).
+	mcp.Call("package_list", `{"repositoryId":"`+repositoryID.String()+`","name":"hello","architecture":"amd64",`+
+		`"distribution":"stable"}`).
 		AssertOutput(`{"items":[` + helloJSON + `]}`)
 }
 
@@ -173,6 +178,22 @@ func TestTools_Delete(t *testing.T) {
 	svc.EXPECT().Delete(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(nil)
 
 	mcp.Call("package_delete", getArgs).AssertOutput(`{}`)
+}
+
+func TestTools_Publish(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().Publish(mock.Anything, apitest.Actor, repositoryID, hello.ID, "stable").Return(nil)
+
+	mcp.Call("package_publish", publicationArgs).AssertOutput(`{}`)
+}
+
+func TestTools_Unpublish(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().Unpublish(mock.Anything, apitest.Actor, repositoryID, hello.ID, "stable").Return(nil)
+
+	mcp.Call("package_unpublish", publicationArgs).AssertOutput(`{}`)
 }
 
 func TestTools_InvalidArguments(t *testing.T) {
@@ -189,9 +210,11 @@ func TestTools_Hints(t *testing.T) {
 	mcp, _ := newTestClient(t)
 
 	assert.Equal(t, map[string]string{
-		"package_list":   "read-only",
-		"package_get":    "read-only",
-		"package_delete": "destructive, idempotent",
+		"package_list":      "read-only",
+		"package_get":       "read-only",
+		"package_delete":    "destructive, idempotent",
+		"package_publish":   "additive, idempotent",
+		"package_unpublish": "destructive, idempotent",
 	}, mcp.Hints())
 }
 
@@ -226,6 +249,12 @@ func TestTools_ServiceErrors(t *testing.T) {
 		"package_delete": {args: getArgs, expect: func(svc *mocks.MockPackageService, err error) {
 			svc.EXPECT().Delete(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(err)
 		}},
+		"package_publish": {args: publicationArgs, expect: func(svc *mocks.MockPackageService, err error) {
+			svc.EXPECT().Publish(mock.Anything, apitest.Actor, repositoryID, hello.ID, "stable").Return(err)
+		}},
+		"package_unpublish": {args: publicationArgs, expect: func(svc *mocks.MockPackageService, err error) {
+			svc.EXPECT().Unpublish(mock.Anything, apitest.Actor, repositoryID, hello.ID, "stable").Return(err)
+		}},
 		"package_list": {
 			args: `{"repositoryId":"` + repositoryID.String() + `"}`,
 			expect: func(svc *mocks.MockPackageService, err error) {
@@ -247,6 +276,37 @@ func TestTools_ServiceErrors(t *testing.T) {
 				tt.assert(mcp.Call(tool, call.args))
 			})
 		}
+	}
+	// The errors of a publication.
+	publicationErrors := map[string]struct {
+		err  error
+		want *mcpserver.ToolError
+	}{
+		"package_publish distribution not found": {
+			err: fmt.Errorf("publish package: %w", service.ErrDistributionNotFound), want: errDistributionNotFound,
+		},
+		"package_unpublish distribution not found": {
+			err: fmt.Errorf("unpublish package: %w", service.ErrDistributionNotFound), want: errDistributionNotFound,
+		},
+		"package_unpublish not published": {
+			err: fmt.Errorf("unpublish package: %w", service.ErrPackageNotPublished), want: errPackageNotPublished,
+		},
+		"package_publish forbidden": {
+			err: fmt.Errorf("publish package: %w", authz.ErrDenied), want: mcpserver.ErrForbidden,
+		},
+		"package_unpublish forbidden": {
+			err: fmt.Errorf("unpublish package: %w", authz.ErrDenied), want: mcpserver.ErrForbidden,
+		},
+	}
+	for name, tt := range publicationErrors {
+		tool := strings.Fields(name)[0]
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mcp, svc := newTestClient(t)
+			calls[tool].expect(svc, tt.err)
+
+			mcp.Call(tool, publicationArgs).AssertToolError(tt.want)
+		})
 	}
 	t.Run("package_delete forbidden", func(t *testing.T) {
 		t.Parallel()

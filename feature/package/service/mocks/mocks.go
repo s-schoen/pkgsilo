@@ -365,9 +365,159 @@ func (_c *MockPackageService_List_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// Publish provides a mock function for the type MockPackageService
+func (_mock *MockPackageService) Publish(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID, distribution string) error {
+	ret := _mock.Called(ctx, actor, repositoryID, id, distribution)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Publish")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string) error); ok {
+		r0 = returnFunc(ctx, actor, repositoryID, id, distribution)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockPackageService_Publish_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Publish'
+type MockPackageService_Publish_Call struct {
+	*mock.Call
+}
+
+// Publish is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - repositoryID uuid.UUID
+//   - id uuid.UUID
+//   - distribution string
+func (_e *MockPackageService_Expecter) Publish(ctx any, actor any, repositoryID any, id any, distribution any) *MockPackageService_Publish_Call {
+	return &MockPackageService_Publish_Call{Call: _e.mock.On("Publish", ctx, actor, repositoryID, id, distribution)}
+}
+
+func (_c *MockPackageService_Publish_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID, distribution string)) *MockPackageService_Publish_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 uuid.UUID
+		if args[3] != nil {
+			arg3 = args[3].(uuid.UUID)
+		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageService_Publish_Call) Return(err error) *MockPackageService_Publish_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockPackageService_Publish_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID, distribution string) error) *MockPackageService_Publish_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Unpublish provides a mock function for the type MockPackageService
+func (_mock *MockPackageService) Unpublish(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID, distribution string) error {
+	ret := _mock.Called(ctx, actor, repositoryID, id, distribution)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Unpublish")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string) error); ok {
+		r0 = returnFunc(ctx, actor, repositoryID, id, distribution)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockPackageService_Unpublish_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Unpublish'
+type MockPackageService_Unpublish_Call struct {
+	*mock.Call
+}
+
+// Unpublish is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - repositoryID uuid.UUID
+//   - id uuid.UUID
+//   - distribution string
+func (_e *MockPackageService_Expecter) Unpublish(ctx any, actor any, repositoryID any, id any, distribution any) *MockPackageService_Unpublish_Call {
+	return &MockPackageService_Unpublish_Call{Call: _e.mock.On("Unpublish", ctx, actor, repositoryID, id, distribution)}
+}
+
+func (_c *MockPackageService_Unpublish_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID, distribution string)) *MockPackageService_Unpublish_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 uuid.UUID
+		if args[3] != nil {
+			arg3 = args[3].(uuid.UUID)
+		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageService_Unpublish_Call) Return(err error) *MockPackageService_Unpublish_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockPackageService_Unpublish_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID, distribution string) error) *MockPackageService_Unpublish_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Upload provides a mock function for the type MockPackageService
-func (_mock *MockPackageService) Upload(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, body io.Reader) (service.Upload, error) {
-	ret := _mock.Called(ctx, actor, repositoryID, body)
+func (_mock *MockPackageService) Upload(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, body io.Reader, distributions []string) (service.Upload, error) {
+	ret := _mock.Called(ctx, actor, repositoryID, body, distributions)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Upload")
@@ -375,16 +525,16 @@ func (_mock *MockPackageService) Upload(ctx context.Context, actor uuid.UUID, re
 
 	var r0 service.Upload
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, io.Reader) (service.Upload, error)); ok {
-		return returnFunc(ctx, actor, repositoryID, body)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, io.Reader, []string) (service.Upload, error)); ok {
+		return returnFunc(ctx, actor, repositoryID, body, distributions)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, io.Reader) service.Upload); ok {
-		r0 = returnFunc(ctx, actor, repositoryID, body)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, io.Reader, []string) service.Upload); ok {
+		r0 = returnFunc(ctx, actor, repositoryID, body, distributions)
 	} else {
 		r0 = ret.Get(0).(service.Upload)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, io.Reader) error); ok {
-		r1 = returnFunc(ctx, actor, repositoryID, body)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, io.Reader, []string) error); ok {
+		r1 = returnFunc(ctx, actor, repositoryID, body, distributions)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -401,11 +551,12 @@ type MockPackageService_Upload_Call struct {
 //   - actor uuid.UUID
 //   - repositoryID uuid.UUID
 //   - body io.Reader
-func (_e *MockPackageService_Expecter) Upload(ctx any, actor any, repositoryID any, body any) *MockPackageService_Upload_Call {
-	return &MockPackageService_Upload_Call{Call: _e.mock.On("Upload", ctx, actor, repositoryID, body)}
+//   - distributions []string
+func (_e *MockPackageService_Expecter) Upload(ctx any, actor any, repositoryID any, body any, distributions any) *MockPackageService_Upload_Call {
+	return &MockPackageService_Upload_Call{Call: _e.mock.On("Upload", ctx, actor, repositoryID, body, distributions)}
 }
 
-func (_c *MockPackageService_Upload_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, body io.Reader)) *MockPackageService_Upload_Call {
+func (_c *MockPackageService_Upload_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, body io.Reader, distributions []string)) *MockPackageService_Upload_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -423,11 +574,16 @@ func (_c *MockPackageService_Upload_Call) Run(run func(ctx context.Context, acto
 		if args[3] != nil {
 			arg3 = args[3].(io.Reader)
 		}
+		var arg4 []string
+		if args[4] != nil {
+			arg4 = args[4].([]string)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -438,7 +594,7 @@ func (_c *MockPackageService_Upload_Call) Return(upload service.Upload, err erro
 	return _c
 }
 
-func (_c *MockPackageService_Upload_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, body io.Reader) (service.Upload, error)) *MockPackageService_Upload_Call {
+func (_c *MockPackageService_Upload_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, body io.Reader, distributions []string) (service.Upload, error)) *MockPackageService_Upload_Call {
 	_c.Call.Return(run)
 	return _c
 }

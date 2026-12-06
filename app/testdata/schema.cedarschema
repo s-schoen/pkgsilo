@@ -94,6 +94,8 @@ action "repository:update:description" in ["repository:update"] appliesTo { prin
 action "package:read" in ["read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:delete" appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:download" in ["read"] appliesTo { principal: Identity, resource: Package, context: {} };
+action "package:publish" appliesTo { principal: Identity, resource: Package, context: { distribution: String } };
+action "package:unpublish" appliesTo { principal: Identity, resource: Package, context: { distribution: String } };
 action "package:create" appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:name" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:version" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
@@ -105,5 +107,6 @@ action "package:read:summary" in ["package:readFields", "read"] appliesTo { prin
 action "package:read:description" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:maintainer" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:homepage" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
+action "package:read:distributions" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:createdBy" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:createdAt" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };

@@ -23,11 +23,16 @@ const (
 	packageIDParam    = "packageID"
 )
 
-// The query parameters that list only the packages with a name or an architecture.
+// The query parameters that list only the packages with a name, an architecture or in a distribution. An upload
+// takes distributionParam once for each distribution to publish into.
 const (
 	nameParam         = "name"
 	architectureParam = "architecture"
+	distributionParam = "distribution"
 )
+
+// distributionNameParam is the path parameter of the distribution to publish a package into or take it out of.
+const distributionNameParam = "name"
 
 // Handler serves the package endpoints.
 type Handler struct {
@@ -49,6 +54,8 @@ func (h *Handler) Routes() chi.Router {
 	r.Get("/{"+packageIDParam+"}", h.get)
 	r.Delete("/{"+packageIDParam+"}", h.delete)
 	r.Get("/{"+packageIDParam+"}/file", h.download)
+	r.Put("/{"+packageIDParam+"}/distributions/{"+distributionNameParam+"}", h.publish)
+	r.Delete("/{"+packageIDParam+"}/distributions/{"+distributionNameParam+"}", h.unpublish)
 
 	return r
 }
@@ -66,6 +73,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	filter := service.ListFilter{
 		Name:         request.StringQueryParam(r, nameParam),
 		Architecture: request.StringQueryParam(r, architectureParam),
+		Distribution: request.StringQueryParam(r, distributionParam),
 	}
 	packages, err := h.service.List(r.Context(), authn.Actor(r), repositoryID, filter, page.Offset, page.Limit)
 	if err != nil {
@@ -93,8 +101,10 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The service reads the body only after it checked that the caller may read the repository, and caps it.
-	upload, err := h.service.Upload(r.Context(), authn.Actor(r), repositoryID, r.Body)
+	// The service reads the body only after it checked that the caller may read the repository, and caps it. A
+	// distribution name that breaks the rules of one is no distribution's, which the service reports.
+	distributions := r.URL.Query()[distributionParam]
+	upload, err := h.service.Upload(r.Context(), authn.Actor(r), repositoryID, r.Body, distributions)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
@@ -159,6 +169,43 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 	}))
 	// Sets Content-Length, and answers ranges and conditional requests.
 	http.ServeContent(w, r, "", file.CreatedAt, file.Content)
+}
+
+func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
+	repositoryID, packageID, ok := packageIDs(w, r)
+	if !ok {
+		return
+	}
+
+	// A name that breaks the rules of a distribution name is no distribution's, which the service reports.
+	distribution := chi.URLParam(r, distributionNameParam)
+
+	if !request.EnsureEmptyBody(w, r) {
+		return
+	}
+
+	if err := h.service.Publish(r.Context(), authn.Actor(r), repositoryID, packageID, distribution); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) unpublish(w http.ResponseWriter, r *http.Request) {
+	repositoryID, packageID, ok := packageIDs(w, r)
+	if !ok {
+		return
+	}
+
+	// A name that breaks the rules of a distribution name is no distribution's, which the service reports.
+	distribution := chi.URLParam(r, distributionNameParam)
+	if err := h.service.Unpublish(r.Context(), authn.Actor(r), repositoryID, packageID, distribution); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // repositoryID returns the repository ID from the request path, answering one that isn't a UUID like an unknown

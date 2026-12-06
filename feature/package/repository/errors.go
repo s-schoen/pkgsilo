@@ -17,6 +17,11 @@ var (
 	ErrDuplicate = errors.New("duplicate package")
 	// ErrRepositoryNotFound is returned when a package record refers to a repository that doesn't exist.
 	ErrRepositoryNotFound = errors.New("repository of the package record not found")
+	// ErrDistributionNotFound is returned when the repository of a package has no distribution with a name to
+	// publish it into.
+	ErrDistributionNotFound = errors.New("distribution of the publication not found")
+	// ErrNotPublished is returned when a package isn't published in the distribution to take it out of.
+	ErrNotPublished = errors.New("package not published")
 	// ErrFileNotFound is returned when no file is stored for the package.
 	ErrFileNotFound = errors.New("package file not found")
 )
@@ -35,6 +40,8 @@ type constraint struct {
 var constraintErrors = map[constraint]error{
 	{uniqueViolation, "packages_repository_id_name_version_architecture_key"}: ErrDuplicate,
 	{foreignKeyViolation, "packages_repository_id_fkey"}:                      ErrRepositoryNotFound,
+	{foreignKeyViolation, "publications_package_fkey"}:                        ErrNotFound,
+	{foreignKeyViolation, "publications_distribution_fkey"}:                   ErrDistributionNotFound,
 }
 
 // translateError replaces PostgreSQL errors that have a repository meaning with their repository errors.

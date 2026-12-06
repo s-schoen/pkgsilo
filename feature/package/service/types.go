@@ -30,6 +30,9 @@ type Package struct {
 	Description authz.Field[string] `authz:"description"`
 	Maintainer  authz.Field[string] `authz:"maintainer"`
 	Homepage    authz.Field[string] `authz:"homepage"`
+	// Distributions are the names of the distributions of the repository that the package is published in, in
+	// order.
+	Distributions authz.Field[[]string] `authz:"distributions"`
 	// CreatedBy is the identity that uploaded the package, and CreatedAt is when.
 	CreatedBy authz.Field[uuid.UUID] `authz:"createdBy"`
 	CreatedAt authz.Field[time.Time] `authz:"createdAt"`
@@ -67,4 +70,7 @@ type ListFilter struct {
 	// Architecture, if set, keeps only the packages with exactly this architecture, if the actor may read their
 	// architectures.
 	Architecture *string
+	// Distribution, if set, keeps only the packages published in the distribution with exactly this name, if the
+	// actor may read their distributions.
+	Distribution *string
 }

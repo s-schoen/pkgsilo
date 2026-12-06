@@ -22,6 +22,10 @@ var (
 		"package-too-large", "Package too large", http.StatusRequestEntityTooLarge)
 	invalidPackageType = envelope.DefineProblemType(
 		"invalid-package", "Invalid package", http.StatusUnprocessableEntity)
+	distributionNotFoundType = envelope.DefineProblemType(
+		"distribution-not-found", "Distribution not found", http.StatusNotFound)
+	packageNotPublishedType = envelope.DefineProblemType(
+		"package-not-published", "Package not published", http.StatusNotFound)
 )
 
 var (
@@ -37,6 +41,12 @@ var (
 	})
 	packageTooLargeProblem = packageTooLargeType.New(envelope.Occurrence{
 		Detail: "The package is larger than the largest package allowed.",
+	})
+	distributionNotFoundProblem = distributionNotFoundType.New(envelope.Occurrence{
+		Detail: "The repository has no distribution with this name.",
+	})
+	packageNotPublishedProblem = packageNotPublishedType.New(envelope.Occurrence{
+		Detail: "The package is not published in this distribution.",
 	})
 	unsupportedMediaTypeProblem = envelope.UnsupportedMediaTypeProblem.New(envelope.Occurrence{
 		Detail: "The Content-Type must be one of " + strings.Join(uploadMediaTypes, ", ") + ".",
@@ -70,6 +80,10 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		envelope.WriteProblem(w, packageExistsProblem)
 	case errors.Is(err, service.ErrPackageTooLarge):
 		envelope.WriteProblem(w, packageTooLargeProblem)
+	case errors.Is(err, service.ErrDistributionNotFound):
+		envelope.WriteProblem(w, distributionNotFoundProblem)
+	case errors.Is(err, service.ErrPackageNotPublished):
+		envelope.WriteProblem(w, packageNotPublishedProblem)
 	default:
 		h.logger.ErrorContext(r.Context(), "package request failed", "error", err)
 		envelope.WriteProblem(w, envelope.InternalServerErrorProblem.New(envelope.Occurrence{}))

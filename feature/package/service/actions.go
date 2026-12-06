@@ -16,24 +16,37 @@ import (
 // collection action, so that no package's allowed actions list it, and the permissions endpoint decides it with
 // authz.Decider.CanSome, which ignores the attributes: deciding it on a fresh package without them would deny
 // every policy that reads them. package:download reads the file, separately from reading the metadata.
+//
+// package:publish and package:unpublish put a package into a distribution of its repository and take it out. They
+// carry the distribution in their context, so that one policy covers both the package and the distribution, such
+// as `when { context.distribution == "testing" }`. A package's allowed actions list them if they're allowed for at
+// least one distribution: package:publish for one of the repository's, package:unpublish for one the package is
+// in.
 var (
-	actionCreate   = authz.NewAction("package:create")
-	actionDownload = authz.NewAction("package:download", authz.ActionGroupRead)
+	actionCreate    = authz.NewAction("package:create")
+	actionDownload  = authz.NewAction("package:download", authz.ActionGroupRead)
+	actionPublish   = authz.NewAction("package:publish").WithContext(contextDistribution)
+	actionUnpublish = authz.NewAction("package:unpublish").WithContext(contextDistribution)
 
 	actions = authz.DeclareType(authz.TypeSpec{
 		Type:              "Package",
 		Parent:            "Repository",
 		Attributes:        []string{attributeName, attributeVersion, attributeArchitecture},
 		Model:             reflect.TypeFor[Package](),
-		Actions:           []authz.Action{actionDownload},
+		Actions:           []authz.Action{actionDownload, actionPublish, actionUnpublish},
 		CollectionActions: []authz.Action{actionCreate},
 	})
 )
 
+// contextDistribution is the member of the context of package:publish and package:unpublish that names the
+// distribution.
+const contextDistribution = "distribution"
+
 // The actions of reading the fields of a package that the filters of List compare.
 var (
-	actionReadName         = actions.ReadFields().Only("name").Actions()[0]
-	actionReadArchitecture = actions.ReadFields().Only("architecture").Actions()[0]
+	actionReadName          = actions.ReadFields().Only("name").Actions()[0]
+	actionReadArchitecture  = actions.ReadFields().Only("architecture").Actions()[0]
+	actionReadDistributions = actions.ReadFields().Only("distributions").Actions()[0]
 )
 
 // The attributes of a package that policies can read.

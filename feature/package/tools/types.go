@@ -18,13 +18,14 @@ type ListInput struct {
 	mcpserver.ListInput
 
 	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository whose packages to list."`
-	// Name and Architecture are nil if the call leaves them out.
+	// Name, Architecture and Distribution are nil if the call leaves them out.
 	Name         *string `json:"name,omitempty"         jsonschema:"The exact name of the packages to list, such as hello. Leave it out to list packages of every name."`
 	Architecture *string `json:"architecture,omitempty" jsonschema:"The exact architecture of the packages to list, such as amd64 or noarch. Leave it out to list packages of every architecture."`
+	Distribution *string `json:"distribution,omitempty" jsonschema:"The name of the distribution whose packages to list, such as stable. Leave it out to list the packages of the pool, published or not."`
 }
 
 func (in ListInput) toFilter() service.ListFilter {
-	return service.ListFilter{Name: in.Name, Architecture: in.Architecture}
+	return service.ListFilter{Name: in.Name, Architecture: in.Architecture, Distribution: in.Distribution}
 }
 
 // GetInput is the input of package_get and package_delete.
@@ -35,6 +36,18 @@ type GetInput struct {
 
 // Validate reports no error: any IDs can be looked up.
 func (GetInput) Validate() error {
+	return nil
+}
+
+// PublicationInput is the input of package_publish and package_unpublish.
+type PublicationInput struct {
+	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
+	ID           uuid.UUID `json:"id"           jsonschema:"The ID of the package."`
+	Distribution string    `json:"distribution" jsonschema:"The name of the distribution of the repository, such as stable."`
+}
+
+// Validate reports no error: any IDs and distribution name can be looked up.
+func (PublicationInput) Validate() error {
 	return nil
 }
 
@@ -53,9 +66,10 @@ type PackageOutput struct {
 	Description    envelope.Field[string]          `json:"description,omitzero" jsonschema:"The description that the package states, which may span lines."`
 	Maintainer     envelope.Field[string]          `json:"maintainer,omitzero" jsonschema:"The maintainer that the package states. Empty if it states none."`
 	Homepage       envelope.Field[string]          `json:"homepage,omitzero" jsonschema:"The homepage that the package states. Empty if it states none."`
+	Distributions  envelope.Field[[]string]        `json:"distributions,omitzero" jsonschema:"The names of the distributions of the repository that the package is published in, in order."`
 	CreatedBy      envelope.Field[uuid.UUID]       `json:"createdBy,omitzero" jsonschema:"The identity that uploaded it."`
 	CreatedAt      envelope.Field[time.Time]       `json:"createdAt,omitzero" jsonschema:"When it was uploaded. Packages never change."`
-	AllowedActions envelope.Field[[]PackageAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow you to do to it, such as package:download to download its file over the HTTP API, or package:delete."`
+	AllowedActions envelope.Field[[]PackageAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow you to do to it, such as package:download to download its file over the HTTP API, or package:delete. package:publish is listed if you may publish it into at least one of the repository's distributions, and package:unpublish if you may take it out of at least one it is in."`
 }
 
 // PackageAction is the name of an action that the actor may do to a package, as PackageOutput lists them: one of
@@ -80,6 +94,7 @@ func toPackageOutput(p service.Package) PackageOutput {
 		Description:    envelope.NewField(p.Description.Get()),
 		Maintainer:     envelope.NewField(p.Maintainer.Get()),
 		Homepage:       envelope.NewField(p.Homepage.Get()),
+		Distributions:  envelope.NewField(p.Distributions.Get()),
 		CreatedBy:      envelope.NewField(p.CreatedBy.Get()),
 		CreatedAt:      envelope.NewField(p.CreatedAt.Get()),
 		AllowedActions: envelope.NewActions[PackageAction](p.AllowedActions),
