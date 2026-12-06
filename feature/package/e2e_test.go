@@ -10,7 +10,9 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"uuid"
 
@@ -311,11 +313,12 @@ func addPolicy(t *testing.T, api *apitest.Client, source string) {
 	api.Post("/api/v1/policies", string(body)).AssertStatus(http.StatusCreated)
 }
 
-// TestPackages_MCP gets a package through the package tools, as admin:
+// TestPackages_MCP lists, gets and deletes packages through the package tools, as admin:
 //
-//  1. Create internal (deb) and upload hello over the API.
-//  2. Get it with package_get: the package, as the API returns it.
-//  3. Get a package that doesn't exist: package_not_found.
+//  1. Create internal (deb) and upload hello 1.9 and hello 1.10 over the API.
+//  2. List them with package_list, one per page: hello 1.10, then hello 1.9, as the API returns them.
+//  3. Get hello 1.9 with package_get: the package, as the API returns it.
+//  4. Delete it with package_delete. Get it: package_not_found. List: only hello 1.10.
 func TestPackages_MCP(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -324,14 +327,207 @@ func TestPackages_MCP(t *testing.T) {
 	// 1. Upload.
 	internal := createRepository(api, "internal", "deb")
 	repositoryID := internal[len("/api/v1/repositories/") : len(internal)-len("/packages")]
-	hello := upload(t, api, internal, "application/octet-stream",
-		packagetest.NewDeb("hello", "1.0-1", "amd64").Build(t)).DecodeResource[pkg](http.StatusCreated)
+	hello19 := upload(t, api, internal, "application/octet-stream",
+		packagetest.NewDeb("hello", "1.9", "amd64").Build(t)).DecodeResource[pkg](http.StatusCreated)
+	hello110 := upload(t, api, internal, "application/octet-stream",
+		packagetest.NewDeb("hello", "1.10", "amd64").Build(t)).DecodeResource[pkg](http.StatusCreated)
 
-	// 2. Get.
-	got := mcp.Call("package_get", `{"repositoryId":"`+repositoryID+`","id":"`+hello.ID.String()+`"}`).Decode[pkg]()
-	assert.Equal(t, hello, got)
+	// 2. List.
+	type page = mcpserver.ListOutput[pkg]
+	first := mcp.Call("package_list", `{"repositoryId":"`+repositoryID+`","limit":1}`).Decode[page]()
+	assert.Equal(t, page{Items: []pkg{hello110}, NextOffset: new(1)}, first)
+	second := mcp.Call("package_list", `{"repositoryId":"`+repositoryID+`","offset":1,"limit":1}`).Decode[page]()
+	assert.Equal(t, page{Items: []pkg{hello19}}, second)
 
-	// 3. Missing.
-	mcp.Call("package_get", `{"repositoryId":"`+repositoryID+`","id":"`+uuid.NewV4().String()+`"}`).
-		AssertToolError(errPackageNotFound)
+	// 3. Get.
+	helloArgs := `{"repositoryId":"` + repositoryID + `","id":"` + hello19.ID.String() + `"}`
+	assert.Equal(t, hello19, mcp.Call("package_get", helloArgs).Decode[pkg]())
+
+	// 4. Delete.
+	mcp.Call("package_delete", helloArgs).AssertOutput(`{}`)
+	mcp.Call("package_get", helloArgs).AssertToolError(errPackageNotFound)
+	assert.Equal(t, page{Items: []pkg{hello110}},
+		mcp.Call("package_list", `{"repositoryId":"`+repositoryID+`"}`).Decode[page]())
+}
+
+// ids returns the IDs of the packages, in order.
+func ids(packages []pkg) []uuid.UUID {
+	ids := make([]uuid.UUID, len(packages))
+	for i, p := range packages {
+		ids[i] = p.ID
+	}
+
+	return ids
+}
+
+// TestPackages_List lists the packages of a repository, as admin:
+//
+//  1. Create internal (deb) and public (rpm). Upload into internal hello 1.9-1, hello 1.10-1 for amd64 and
+//     arm64, hello 1:0.1, hello 1.10~rc1-1 and bye 2.0, and into public hello 1.10-1.
+//  2. List internal: bye, then hello 1:0.1, 1.10-1 amd64, 1.10-1 arm64, 1.10~rc1-1 and 1.9-1, as dpkg orders
+//     versions, without public's package.
+//  3. List it two at a time: the same order, with the next offset on every page but the last.
+//  4. List with name=hello: every hello. With architecture=arm64: hello 1.10-1 arm64. With both name=bye and
+//     architecture=arm64: nothing.
+//  5. List public: its hello. List a repository that doesn't exist: repository-not-found.
+func TestPackages_List(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Upload.
+	internal := createRepository(api, "internal", "deb")
+	public := createRepository(api, "public", "rpm")
+	uploadDeb := func(name, version, architecture string) uuid.UUID {
+		return upload(t, api, internal, "application/octet-stream",
+			packagetest.NewDeb(name, version, architecture).Build(t)).DecodeResource[pkg](http.StatusCreated).ID
+	}
+	hello19 := uploadDeb("hello", "1.9-1", "amd64")
+	hello110 := uploadDeb("hello", "1.10-1", "amd64")
+	hello110ARM := uploadDeb("hello", "1.10-1", "arm64")
+	helloEpoch := uploadDeb("hello", "1:0.1", "amd64")
+	helloRC := uploadDeb("hello", "1.10~rc1-1", "amd64")
+	bye := uploadDeb("bye", "2.0", "all")
+	publicHello := upload(t, api, public, "application/octet-stream",
+		packagetest.NewRpm("hello", "1.10", "1", "x86_64").Build(t)).DecodeResource[pkg](http.StatusCreated).ID
+
+	// 2. List.
+	want := []uuid.UUID{bye, helloEpoch, hello110, hello110ARM, helloRC, hello19}
+	all := api.Get(internal).DecodeCollection[pkg](http.StatusOK)
+	assert.Equal(t, want, ids(all.Data))
+	assert.Equal(t, envelope.Visible(allActions), all.Data[0].AllowedActions)
+
+	// 3. Pages.
+	for offset := 0; offset < len(want); offset += 2 {
+		page := api.Get(internal + "?limit=2&offset=" + strconv.Itoa(offset)).DecodeCollection[pkg](http.StatusOK)
+		assert.Equal(t, want[offset:offset+2], ids(page.Data), "offset %d", offset)
+		if offset+2 < len(want) {
+			assert.Equal(t, new(offset+2), page.Pagination.NextOffset, "offset %d", offset)
+		} else {
+			assert.Nil(t, page.Pagination.NextOffset, "the last page")
+		}
+	}
+
+	// 4. Filters.
+	assert.Equal(t, want[1:], ids(api.Get(internal + "?name=hello").DecodeCollection[pkg](http.StatusOK).Data))
+	assert.Equal(t, []uuid.UUID{hello110ARM},
+		ids(api.Get(internal + "?architecture=arm64").DecodeCollection[pkg](http.StatusOK).Data))
+	assert.Empty(t, api.Get(internal + "?name=bye&architecture=arm64").DecodeCollection[pkg](http.StatusOK).Data)
+
+	// 5. Other repositories.
+	assert.Equal(t, []uuid.UUID{publicHello}, ids(api.Get(public).DecodeCollection[pkg](http.StatusOK).Data))
+	api.Get("/api/v1/repositories/" + uuid.NewV4().String() + "/packages").AssertProblemType(repositoryNotFound)
+}
+
+// TestPackages_ListByPolicy lists and deletes packages as ada, an identity outside the administrators group, with
+// policies that admin adds:
+//
+//  1. Create ada and internal (deb). As admin, upload ada-hello, ada-tools and bob-tools, each for all and
+//     amd64.
+//  2. As ada, list internal: repository-not-found, since ada may read no repository.
+//  3. Let ada read internal and its packages except bob's, and the names of ada's packages. List: ada's
+//     packages, by name and architecture, without bob-tools. Each holds only its name and no allowed action.
+//  4. List with name=ada-tools: ada-tools for all and amd64. Let ada read bob-tools too: listing with
+//     name=bob-tools finds nothing, since ada may read its package but not its name.
+//  5. List with architecture=amd64: nothing, since ada may read no architecture.
+//  6. Delete ada-hello: 403. Let ada delete ada's packages. Delete ada-hello for all: 204. Delete bob-tools: 403.
+func TestPackages_ListByPolicy(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	adaPrincipal := `Identity::"` + ada.ID.String() + `"`
+	internal := createRepository(api, "internal", "deb")
+	repositoryID := internal[len("/api/v1/repositories/") : len(internal)-len("/packages")]
+	uploaded := map[string]uuid.UUID{}
+	for _, name := range []string{"ada-hello", "ada-tools", "bob-tools"} {
+		for _, architecture := range []string{"all", "amd64"} {
+			uploaded[name+" "+architecture] = upload(t, api, internal, "application/octet-stream",
+				packagetest.NewDeb(name, "1.0", architecture).Build(t)).DecodeResource[pkg](http.StatusCreated).ID
+		}
+	}
+
+	// 2. Hidden repository.
+	asAda.Get(internal).AssertProblemType(repositoryNotFound)
+
+	// 3. Read.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"repository:read", resource);`)
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:read", `+
+		`resource in Repository::"`+repositoryID+`") unless { resource.name like "bob-*" };`)
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:read:name", `+
+		`resource) when { resource.name like "ada-*" };`)
+	got := asAda.Get(internal).DecodeCollection[pkg](http.StatusOK).Data
+	assert.Equal(t, []uuid.UUID{
+		uploaded["ada-hello all"], uploaded["ada-hello amd64"], uploaded["ada-tools all"], uploaded["ada-tools amd64"],
+	}, ids(got))
+	assert.Equal(t, pkg{
+		ID: uploaded["ada-hello all"], Name: envelope.Visible("ada-hello"),
+		AllowedActions: envelope.Visible([]packageapi.PackageAction{}),
+	}, got[0])
+
+	// 4. Name filter.
+	assert.Equal(t, []uuid.UUID{uploaded["ada-tools all"], uploaded["ada-tools amd64"]},
+		ids(asAda.Get(internal + "?name=ada-tools").DecodeCollection[pkg](http.StatusOK).Data))
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:read", `+
+		`resource) when { resource.name == "bob-tools" };`)
+	assert.Len(t, asAda.Get(internal).DecodeCollection[pkg](http.StatusOK).Data, 6, "bob-tools is readable")
+	assert.Empty(t, asAda.Get(internal + "?name=bob-tools").DecodeCollection[pkg](http.StatusOK).Data)
+
+	// 5. Architecture filter.
+	assert.Empty(t, asAda.Get(internal + "?architecture=amd64").DecodeCollection[pkg](http.StatusOK).Data)
+
+	// 6. Delete.
+	adaHelloPath := internal + "/" + uploaded["ada-hello all"].String()
+	asAda.Delete(adaHelloPath).AssertProblemType(forbidden)
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:delete", `+
+		`resource) when { resource.name like "ada-*" };`)
+	asAda.Delete(adaHelloPath).AssertNoContent()
+	asAda.Delete(internal + "/" + uploaded["bob-tools all"].String()).AssertProblemType(forbidden)
+}
+
+// TestPackages_Delete deletes packages and a repository, as admin, and checks the storage directory:
+//
+//  1. Create internal and other (deb). Upload hello and bye into internal, and hello into other: each has its
+//     file at <repositoryID>/<packageID> in the storage directory.
+//  2. Delete internal's hello: 204. Get it and download it: package-not-found. Its file is gone, and bye's
+//     stays. Delete it again: package-not-found.
+//  3. Delete internal: 204. Its packages and their files are gone, other's hello and its file stay.
+func TestPackages_Delete(t *testing.T) {
+	t.Parallel()
+	api, storageDir := apptest.NewWithStorage(t)
+
+	// 1. Upload.
+	internal := createRepository(api, "internal", "deb")
+	other := createRepository(api, "other", "deb")
+	uploadDeb := func(path, name string) string {
+		id := upload(t, api, path, "application/octet-stream",
+			packagetest.NewDeb(name, "1.0", "all").Build(t)).DecodeResource[pkg](http.StatusCreated).ID
+
+		return path + "/" + id.String()
+	}
+	helloPath, byePath, otherHelloPath := uploadDeb(internal, "hello"), uploadDeb(internal, "bye"),
+		uploadDeb(other, "hello")
+	// file returns the path of the file of the package at path in the storage directory.
+	file := func(path string) string {
+		repositoryID, packageID, _ := strings.Cut(strings.TrimPrefix(path, "/api/v1/repositories/"), "/packages/")
+		return filepath.Join(storageDir, repositoryID, packageID)
+	}
+	for _, path := range []string{helloPath, byePath, otherHelloPath} {
+		assert.FileExists(t, file(path))
+	}
+
+	// 2. Delete a package.
+	api.Delete(helloPath).AssertNoContent()
+	api.Get(helloPath).AssertProblemType(packageNotFound)
+	api.Get(helloPath + "/file").AssertProblemType(packageNotFound)
+	assert.NoFileExists(t, file(helloPath))
+	assert.FileExists(t, file(byePath))
+	api.Delete(helloPath).AssertProblemType(packageNotFound)
+
+	// 3. Delete the repository.
+	api.Delete(strings.TrimSuffix(internal, "/packages")).AssertNoContent()
+	api.Get(byePath).AssertProblemType(repositoryNotFound)
+	assert.NoDirExists(t, filepath.Dir(file(byePath)))
+	api.Get(otherHelloPath).AssertStatus(http.StatusOK)
+	assert.FileExists(t, file(otherHelloPath))
 }

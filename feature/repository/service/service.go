@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 	"uuid"
@@ -47,7 +48,8 @@ type RepositoryService interface {
 	// anything, if the actor may not set any of the fields that the patch sets. A patch that sets no field
 	// writes nothing, so that the repository is returned as it is.
 	Patch(ctx context.Context, actor, id uuid.UUID, patch RepositoryPatch) (Repository, error)
-	// Delete removes the repository with the given ID, with everything in it.
+	// Delete removes the repository with the given ID, with everything in it, the files of its packages
+	// included. Files that can't be removed are logged and left behind, since the repository is gone.
 	Delete(ctx context.Context, actor, id uuid.UUID) error
 	// CreateDistribution stores a new distribution with the given name in the repository and returns it.
 	CreateDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) (Distribution, error)
@@ -63,22 +65,37 @@ type RepositoryService interface {
 	DeleteDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) error
 }
 
+// FileRemover removes the files that other features keep in a repository, such as its packages'. The repository
+// service owns it, so that the package feature, which needs the repository service, implements it without an
+// import cycle.
+type FileRemover interface {
+	// RemoveRepositoryFiles removes every file of the repository with the given ID. A repository without files
+	// is not an error.
+	RemoveRepositoryFiles(ctx context.Context, repositoryID uuid.UUID) error
+}
+
 type repositoryService struct {
 	repo       repository.Repository
+	files      FileRemover
 	authorizer authz.Authorizer
+	logger     *slog.Logger
 	now        func() time.Time
 }
 
-// NewRepositoryService returns a RepositoryService that stores repositories in repo and asks authorizer what
-// an actor may do.
-func NewRepositoryService(repo repository.Repository, authorizer authz.Authorizer) RepositoryService {
-	return newRepositoryService(repo, authorizer, time.Now)
+// NewRepositoryService returns a RepositoryService that stores repositories in repo, removes the files of a
+// deleted repository with files, and asks authorizer what an actor may do. Files that it fails to remove, and so
+// leaves behind, are logged to logger, since the request that left them still succeeds.
+func NewRepositoryService(
+	repo repository.Repository, files FileRemover, authorizer authz.Authorizer, logger *slog.Logger,
+) RepositoryService {
+	return newRepositoryService(repo, files, authorizer, logger, time.Now)
 }
 
 func newRepositoryService(
-	repo repository.Repository, authorizer authz.Authorizer, now func() time.Time,
+	repo repository.Repository, files FileRemover, authorizer authz.Authorizer, logger *slog.Logger,
+	now func() time.Time,
 ) *repositoryService {
-	return &repositoryService{repo: repo, authorizer: authorizer, now: now}
+	return &repositoryService{repo: repo, files: files, authorizer: authorizer, logger: logger, now: now}
 }
 
 func (s *repositoryService) Create(ctx context.Context, actor uuid.UUID, in RepositoryInput) (Repository, error) {
@@ -268,8 +285,13 @@ func (s *repositoryService) Delete(ctx context.Context, actor, id uuid.UUID) err
 		return fmt.Errorf("delete repository: %w", err)
 	}
 
+	// The rows go first, with the database's cascade, so that no package is left without its file.
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return fmt.Errorf("delete repository: %w", translateError(err))
+	}
+	if err := s.files.RemoveRepositoryFiles(ctx, id); err != nil {
+		s.logger.ErrorContext(ctx, "the files of a deleted repository are left behind",
+			"error", err, "repository_id", id)
 	}
 
 	return nil

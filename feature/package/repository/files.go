@@ -18,6 +18,11 @@ type FileRepository interface {
 		discard func(context.Context) error, err error)
 	// Open opens the file of the package with the given ID of the repository. The caller closes it.
 	Open(ctx context.Context, repositoryID, packageID uuid.UUID) (File, error)
+	// Delete deletes the file of the package with the given ID of the repository.
+	Delete(ctx context.Context, repositoryID, packageID uuid.UUID) error
+	// DeleteRepository deletes the files of every package of the repository. A repository without files is no
+	// error.
+	DeleteRepository(ctx context.Context, repositoryID uuid.UUID) error
 }
 
 // BlobFileRepository stores the files of packages in a blob store, under the key <repositoryID>/<packageID>, so
@@ -58,6 +63,24 @@ func (r *BlobFileRepository) Open(ctx context.Context, repositoryID, packageID u
 	}
 
 	return blob, nil
+}
+
+// Delete deletes the file of the package with the given ID of the repository.
+func (r *BlobFileRepository) Delete(ctx context.Context, repositoryID, packageID uuid.UUID) error {
+	if err := r.store.Delete(ctx, fileKey(repositoryID, packageID)); err != nil {
+		return fmt.Errorf("delete package file: %w", translateFileError(err))
+	}
+
+	return nil
+}
+
+// DeleteRepository deletes the files of every package of the repository: the prefix <repositoryID>.
+func (r *BlobFileRepository) DeleteRepository(ctx context.Context, repositoryID uuid.UUID) error {
+	if err := r.store.DeletePrefix(ctx, repositoryID.String()); err != nil {
+		return fmt.Errorf("delete repository files: %w", translateFileError(err))
+	}
+
+	return nil
 }
 
 // fileKey returns the key of the file of a package in the blob store.

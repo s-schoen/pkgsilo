@@ -7407,6 +7407,187 @@
       }
     },
     "/api/v1/repositories/{repositoryID}/packages": {
+      "get": {
+        "tags": [
+          "Packages"
+        ],
+        "summary": "List packages",
+        "description": "Lists the packages of a repository that the caller may read, by name, then by version newest first, as the repository's format compares versions (so 1.10 comes before 1.9), then by architecture. The others are left out, as if they didn't exist. With name or architecture, it lists only the packages with exactly that value, among those whose name or architecture the caller may read.",
+        "operationId": "listPackages",
+        "parameters": [
+          {
+            "name": "repositoryID",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "The exact name of the packages to list, such as hello.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "architecture",
+            "in": "query",
+            "description": "The exact architecture of the packages to list, such as amd64 or noarch.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "The zero-based position of the first resource of the page.",
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The maximum number of resources in the page.",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of packages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PackageResponse"
+                      }
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "pagination"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A problem of one of these types:\n\n- Invalid query parameters: `https://pkgsilo/problems/invalid-query`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 400
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/invalid-query"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "Packages"
@@ -7696,6 +7877,139 @@
       }
     },
     "/api/v1/repositories/{repositoryID}/packages/{packageID}": {
+      "delete": {
+        "tags": [
+          "Packages"
+        ],
+        "summary": "Delete a package",
+        "description": "Deletes a package from the pool of a repository, with its file. It needn't be unpublished first. This can't be undone.",
+        "operationId": "deletePackage",
+        "parameters": [
+          {
+            "name": "repositoryID",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "packageID",
+            "in": "path",
+            "description": "The ID of the package.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The package is deleted."
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A problem of one of these types:\n\n- Forbidden: `about:blank`\n- Cross-origin request: `https://pkgsilo/problems/cross-origin-request`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 403
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank",
+                        "https://pkgsilo/problems/cross-origin-request"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Package not found: `https://pkgsilo/problems/package-not-found`\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/package-not-found",
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "Packages"

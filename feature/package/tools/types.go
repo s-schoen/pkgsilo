@@ -1,4 +1,4 @@
-// Package tools offers the package tools of the MCP endpoint, which let an agent inspect the packages in the
+// Package tools offers the package tools of the MCP endpoint, which let an agent manage the packages in the
 // repositories that pkgsilo hosts. Packages are binary files, so they're uploaded and downloaded over the HTTP API
 // only.
 package tools
@@ -8,10 +8,26 @@ import (
 	"uuid"
 
 	"pkgsilo/core/envelope"
+	"pkgsilo/core/mcpserver"
 	"pkgsilo/feature/package/service"
 )
 
-// GetInput is the input of package_get.
+// ListInput is the input of package_list: the repository, the page of its packages, and optional filters. Its
+// Validate is mcpserver.ListInput's, since any repository ID and values can be looked up.
+type ListInput struct {
+	mcpserver.ListInput
+
+	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository whose packages to list."`
+	// Name and Architecture are nil if the call leaves them out.
+	Name         *string `json:"name,omitempty"         jsonschema:"The exact name of the packages to list, such as hello. Leave it out to list packages of every name."`
+	Architecture *string `json:"architecture,omitempty" jsonschema:"The exact architecture of the packages to list, such as amd64 or noarch. Leave it out to list packages of every architecture."`
+}
+
+func (in ListInput) toFilter() service.ListFilter {
+	return service.ListFilter{Name: in.Name, Architecture: in.Architecture}
+}
+
+// GetInput is the input of package_get and package_delete.
 type GetInput struct {
 	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
 	ID           uuid.UUID `json:"id"           jsonschema:"The ID of the package."`

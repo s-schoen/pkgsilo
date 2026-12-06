@@ -78,3 +78,44 @@ func TestBlobFileRepository_Open_NotFound(t *testing.T) {
 
 	assert.ErrorIs(t, err, ErrFileNotFound)
 }
+
+func TestBlobFileRepository_Delete(t *testing.T) {
+	t.Parallel()
+	files := newTestFiles(t)
+	repositoryID, packageID := uuid.NewV4(), uuid.NewV4()
+	_, err := files.Put(t.Context(), repositoryID, packageID, strings.NewReader("package"))
+	require.NoError(t, err)
+
+	require.NoError(t, files.Delete(t.Context(), repositoryID, packageID))
+
+	_, err = files.Open(t.Context(), repositoryID, packageID)
+	require.ErrorIs(t, err, ErrFileNotFound)
+	assert.ErrorIs(t, files.Delete(t.Context(), repositoryID, packageID), ErrFileNotFound, "a second delete")
+}
+
+// TestBlobFileRepository_DeleteRepository checks that the files of every package of the repository go, and
+// those of other repositories stay.
+func TestBlobFileRepository_DeleteRepository(t *testing.T) {
+	t.Parallel()
+	files := newTestFiles(t)
+	repositoryID, otherRepositoryID := uuid.NewV4(), uuid.NewV4()
+	packageIDs := []uuid.UUID{uuid.NewV4(), uuid.NewV4()}
+	for _, packageID := range packageIDs {
+		_, err := files.Put(t.Context(), repositoryID, packageID, strings.NewReader("package"))
+		require.NoError(t, err)
+	}
+	otherPackageID := uuid.NewV4()
+	_, err := files.Put(t.Context(), otherRepositoryID, otherPackageID, strings.NewReader("package"))
+	require.NoError(t, err)
+
+	require.NoError(t, files.DeleteRepository(t.Context(), repositoryID))
+
+	for _, packageID := range packageIDs {
+		_, err := files.Open(t.Context(), repositoryID, packageID)
+		require.ErrorIs(t, err, ErrFileNotFound)
+	}
+	file, err := files.Open(t.Context(), otherRepositoryID, otherPackageID)
+	require.NoError(t, err)
+	assert.NoError(t, file.Close())
+	assert.NoError(t, files.DeleteRepository(t.Context(), repositoryID), "a repository without files")
+}

@@ -9,10 +9,13 @@ import (
 	"time"
 	"uuid"
 
+	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
 	"pkgsilo/core/authz"
+	"pkgsilo/core/mcpserver"
+	"pkgsilo/core/pagination"
 	"pkgsilo/feature/package/service"
 	"pkgsilo/feature/package/service/mocks"
 	"pkgsilo/test/apitest"
@@ -85,6 +88,8 @@ func TestTools_AllowedActions(t *testing.T) {
 
 	assert.Equal(t, []any{"package:delete", "package:download"},
 		mcp.OutputSchema("package_get").Properties["allowedActions"].Items.Enum)
+	assert.Equal(t, []any{"package:delete", "package:download"},
+		mcp.OutputSchema("package_list").Properties["items"].Items.Properties["allowedActions"].Items.Enum)
 }
 
 func TestTools_Get(t *testing.T) {
@@ -107,11 +112,87 @@ func TestTools_Get_Hidden(t *testing.T) {
 		`"allowedActions":[]}`)
 }
 
+func TestTools_List(t *testing.T) {
+	t.Parallel()
+	bye := service.Package{ID: uuid.MustParse("2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f"), Name: authz.Visible("bye")}
+	byeJSON := `{"id":"2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f","name":"bye"}`
+	repositoryIDArgs := `"repositoryId":"` + repositoryID.String() + `"`
+	tests := []struct {
+		name          string
+		args          string
+		offset, limit int
+		page          pagination.Page[service.Package]
+		want          string
+	}{
+		{
+			name: "defaults", args: `{` + repositoryIDArgs + `}`, offset: 0, limit: 50,
+			page: pagination.Page[service.Package]{Items: []service.Package{bye, hello}},
+			want: `{"items":[` + byeJSON + `,` + helloJSON + `]}`,
+		},
+		{
+			name: "more follow", args: `{` + repositoryIDArgs + `,"limit":1}`, offset: 0, limit: 1,
+			page: pagination.Page[service.Package]{Items: []service.Package{bye}, HasMore: true},
+			want: `{"items":[` + byeJSON + `],"nextOffset":1}`,
+		},
+		{
+			name: "last page", args: `{` + repositoryIDArgs + `,"offset":1,"limit":1}`, offset: 1, limit: 1,
+			page: pagination.Page[service.Package]{Items: []service.Package{hello}},
+			want: `{"items":[` + helloJSON + `]}`,
+		},
+		{
+			name: "empty", args: `{` + repositoryIDArgs + `,"offset":5}`, offset: 5, limit: 50,
+			want: `{"items":[]}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mcp, svc := newTestClient(t)
+			svc.EXPECT().List(mock.Anything, apitest.Actor, repositoryID, service.ListFilter{}, tt.offset, tt.limit).
+				Return(tt.page, nil)
+
+			mcp.Call("package_list", tt.args).AssertOutput(tt.want)
+		})
+	}
+}
+
+func TestTools_List_Filters(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	filter := service.ListFilter{Name: new("hello"), Architecture: new("amd64")}
+	svc.EXPECT().List(mock.Anything, apitest.Actor, repositoryID, filter, 0, 50).
+		Return(pagination.Page[service.Package]{Items: []service.Package{hello}}, nil)
+
+	mcp.Call("package_list", `{"repositoryId":"`+repositoryID.String()+`","name":"hello","architecture":"amd64"}`).
+		AssertOutput(`{"items":[` + helloJSON + `]}`)
+}
+
+func TestTools_Delete(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().Delete(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(nil)
+
+	mcp.Call("package_delete", getArgs).AssertOutput(`{}`)
+}
+
+func TestTools_InvalidArguments(t *testing.T) {
+	t.Parallel()
+	mcp, _ := newTestClient(t)
+
+	mcp.Call("package_list", `{"repositoryId":"`+repositoryID.String()+`","limit":101}`).
+		AssertToolError(mcpserver.InvalidArgumentsError(
+			validation.Errors{"limit": errors.New("must be no greater than 100")}))
+}
+
 func TestTools_Hints(t *testing.T) {
 	t.Parallel()
 	mcp, _ := newTestClient(t)
 
-	assert.Equal(t, map[string]string{"package_get": "read-only"}, mcp.Hints())
+	assert.Equal(t, map[string]string{
+		"package_list":   "read-only",
+		"package_get":    "read-only",
+		"package_delete": "destructive, idempotent",
+	}, mcp.Hints())
 }
 
 // TestTools_ServiceErrors checks that each tool answers the errors of the service with its tool errors, and
@@ -135,13 +216,43 @@ func TestTools_ServiceErrors(t *testing.T) {
 			assert: func(r *mcptest.Result) { r.AssertInternalError() },
 		},
 	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			mcp, svc := newTestClient(t)
-			svc.EXPECT().Get(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(service.Package{}, tt.err)
-
-			tt.assert(mcp.Call("package_get", getArgs))
-		})
+	calls := map[string]struct {
+		args   string
+		expect func(svc *mocks.MockPackageService, err error)
+	}{
+		"package_get": {args: getArgs, expect: func(svc *mocks.MockPackageService, err error) {
+			svc.EXPECT().Get(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(service.Package{}, err)
+		}},
+		"package_delete": {args: getArgs, expect: func(svc *mocks.MockPackageService, err error) {
+			svc.EXPECT().Delete(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(err)
+		}},
+		"package_list": {
+			args: `{"repositoryId":"` + repositoryID.String() + `"}`,
+			expect: func(svc *mocks.MockPackageService, err error) {
+				svc.EXPECT().List(mock.Anything, apitest.Actor, repositoryID, service.ListFilter{}, 0, 50).
+					Return(pagination.Page[service.Package]{}, err)
+			},
+		},
 	}
+	for tool, call := range calls {
+		for name, tt := range tests {
+			if tool == "package_list" && name == "package not found" {
+				continue
+			}
+			t.Run(tool+" "+name, func(t *testing.T) {
+				t.Parallel()
+				mcp, svc := newTestClient(t)
+				call.expect(svc, tt.err)
+
+				tt.assert(mcp.Call(tool, call.args))
+			})
+		}
+	}
+	t.Run("package_delete forbidden", func(t *testing.T) {
+		t.Parallel()
+		mcp, svc := newTestClient(t)
+		calls["package_delete"].expect(svc, fmt.Errorf("delete package: %w", authz.ErrDenied))
+
+		mcp.Call("package_delete", getArgs).AssertToolError(mcpserver.ErrForbidden)
+	})
 }

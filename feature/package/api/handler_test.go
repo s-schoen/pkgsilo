@@ -19,6 +19,7 @@ import (
 
 	"pkgsilo/core/authz"
 	"pkgsilo/core/envelope"
+	"pkgsilo/core/pagination"
 	"pkgsilo/feature/package/service"
 	"pkgsilo/feature/package/service/mocks"
 	"pkgsilo/test/apitest"
@@ -199,6 +200,111 @@ func TestHandler_Upload_InvalidRepositoryID(t *testing.T) {
 	api.Do(req).AssertProblem(repositoryNotFoundProblem)
 }
 
+func TestHandler_List(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().List(mock.Anything, apitest.Actor, internalID, service.ListFilter{}, 0, 50).
+		Return(pagination.Page[service.Package]{Items: []service.Package{hello}}, nil)
+
+	api.Get(packagesPath).AssertCollection(`[`+helloJSON+`]`, envelope.Pagination{Offset: 0, Limit: 50})
+}
+
+func TestHandler_List_NextPage(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	page := pagination.Page[service.Package]{Items: []service.Package{hello}, HasMore: true}
+	svc.EXPECT().List(mock.Anything, apitest.Actor, internalID, service.ListFilter{}, 2, 1).Return(page, nil)
+
+	api.Get(packagesPath+"?offset=2&limit=1").
+		AssertCollection(`[`+helloJSON+`]`, envelope.Pagination{Offset: 2, Limit: 1, NextOffset: new(3)})
+}
+
+func TestHandler_List_Empty(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().List(mock.Anything, apitest.Actor, internalID, service.ListFilter{}, 0, 50).
+		Return(pagination.Page[service.Package]{}, nil)
+
+	api.Get(packagesPath).AssertCollection(`[]`, envelope.Pagination{Offset: 0, Limit: 50})
+}
+
+// TestHandler_List_Filters checks that the filters reach the service exactly as sent, even values that no
+// package can have, which then match nothing.
+func TestHandler_List_Filters(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		query  string
+		filter service.ListFilter
+	}{
+		{query: "?name=hello", filter: service.ListFilter{Name: new("hello")}},
+		{query: "?architecture=amd64", filter: service.ListFilter{Architecture: new("amd64")}},
+		{
+			query:  "?name=hello&architecture=amd64",
+			filter: service.ListFilter{Name: new("hello"), Architecture: new("amd64")},
+		},
+		{query: "?name=Not%20a%20name", filter: service.ListFilter{Name: new("Not a name")}},
+		{query: "?architecture=", filter: service.ListFilter{Architecture: new("")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().List(mock.Anything, apitest.Actor, internalID, tt.filter, 0, 50).
+				Return(pagination.Page[service.Package]{Items: []service.Package{hello}}, nil)
+
+			api.For(t).Get(packagesPath+tt.query).
+				AssertCollection(`[`+helloJSON+`]`, envelope.Pagination{Offset: 0, Limit: 50})
+		})
+	}
+}
+
+func TestHandler_List_RepositoryNotFound(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().List(mock.Anything, apitest.Actor, internalID, service.ListFilter{}, 0, 50).
+		Return(pagination.Page[service.Package]{}, service.ErrRepositoryNotFound)
+
+	api.Get(packagesPath).AssertProblem(repositoryNotFoundProblem)
+}
+
+func TestHandler_List_InvalidPagination(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	api, _ := newTestClient(t, loggertest.Discard())
+
+	api.Get(packagesPath + "?limit=0").
+		AssertInvalidQuery(envelope.ValidationError{Parameter: "limit", Detail: "must be no less than 1"})
+}
+
+func TestHandler_Delete(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().Delete(mock.Anything, apitest.Actor, internalID, hello.ID).Return(nil)
+
+	api.Delete(helloPath).AssertNoContent()
+}
+
+func TestHandler_Delete_Errors(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		err  error
+		want envelope.Problem
+	}{
+		"repository not found": {err: service.ErrRepositoryNotFound, want: repositoryNotFoundProblem},
+		"package not found":    {err: service.ErrPackageNotFound, want: packageNotFoundProblem},
+		"denied":               {err: authz.ErrDenied, want: forbiddenProblem},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().Delete(mock.Anything, apitest.Actor, internalID, hello.ID).Return(tt.err)
+
+			api.Delete(helloPath).AssertProblem(tt.want)
+		})
+	}
+}
+
 func TestHandler_Get(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
@@ -232,20 +338,29 @@ func TestHandler_InvalidIDs(t *testing.T) {
 	t.Parallel()
 	const otherPath = "/repositories/nope/packages/"
 	tests := map[string]struct {
-		path string
-		want envelope.Problem
+		method, path string
+		want         envelope.Problem
 	}{
-		"get repository":      {path: otherPath + hello.ID.String(), want: repositoryNotFoundProblem},
-		"get package":         {path: packagesPath + "/nope", want: packageNotFoundProblem},
-		"download repository": {path: otherPath + hello.ID.String() + "/file", want: repositoryNotFoundProblem},
-		"download package":    {path: packagesPath + "/nope/file", want: packageNotFoundProblem},
+		"list repository": {method: http.MethodGet, path: otherPath, want: repositoryNotFoundProblem},
+		"get repository": {
+			method: http.MethodGet, path: otherPath + hello.ID.String(), want: repositoryNotFoundProblem,
+		},
+		"get package": {method: http.MethodGet, path: packagesPath + "/nope", want: packageNotFoundProblem},
+		"delete repository": {
+			method: http.MethodDelete, path: otherPath + hello.ID.String(), want: repositoryNotFoundProblem,
+		},
+		"delete package": {method: http.MethodDelete, path: packagesPath + "/nope", want: packageNotFoundProblem},
+		"download repository": {
+			method: http.MethodGet, path: otherPath + hello.ID.String() + "/file", want: repositoryNotFoundProblem,
+		},
+		"download package": {method: http.MethodGet, path: packagesPath + "/nope/file", want: packageNotFoundProblem},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			api, _ := newTestClient(t, loggertest.Discard())
 
-			api.Get(tt.path).AssertProblem(tt.want)
+			api.Do(httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil)).AssertProblem(tt.want)
 		})
 	}
 }

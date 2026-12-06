@@ -30,6 +30,12 @@ var (
 	})
 )
 
+// The actions of reading the fields of a package that the filters of List compare.
+var (
+	actionReadName         = actions.ReadFields().Only("name").Actions()[0]
+	actionReadArchitecture = actions.ReadFields().Only("architecture").Actions()[0]
+)
+
 // The attributes of a package that policies can read.
 const (
 	attributeName         = "name"

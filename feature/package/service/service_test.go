@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"pkgsilo/core/authz"
 	authzmocks "pkgsilo/core/authz/mocks"
 	"pkgsilo/core/packagefile"
+	"pkgsilo/core/pagination"
 	"pkgsilo/feature/package/repository"
 	"pkgsilo/feature/package/repository/mocks"
 	repositoryservice "pkgsilo/feature/repository/service"
@@ -610,6 +612,337 @@ func TestPackageService_Download_Denied(t *testing.T) {
 	assert.NotErrorIs(t, err, ErrPackageNotFound)
 }
 
+// newRecords returns stored records whose IDs end in 1, 2, …, in order, each with the name, version and
+// architecture of its spec, written as "name version architecture".
+func newRecords(specs ...string) []repository.Record {
+	recs := make([]repository.Record, len(specs))
+	for i, spec := range specs {
+		fields := strings.Fields(spec)
+		recs[i] = stored
+		recs[i].ID = uuid.UUID{15: byte(i + 1)}
+		recs[i].Name, recs[i].Version, recs[i].Architecture = fields[0], fields[1], fields[2]
+	}
+
+	return recs
+}
+
+// lastBytes returns the last bytes of the IDs of the packages, in order.
+func lastBytes(packages []Package) []byte {
+	last := make([]byte, len(packages))
+	for i, p := range packages {
+		last[i] = p.ID[15]
+	}
+
+	return last
+}
+
+// TestPackageService_List_Order checks that packages are ordered by name, then by version newest first, as
+// their format compares versions, then by architecture.
+func TestPackageService_List_Order(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, format string
+		specs        []string
+		wantIDs      []byte
+	}{
+		{
+			name: "deb", format: packagefile.FormatDeb,
+			specs: []string{
+				"hello 1.9-1 amd64", "bye 1.0 all", "hello 1.10-1 arm64", "hello 1.10-1 amd64",
+				"hello 1:0.1 amd64", "hello 1.10~rc1-1 amd64",
+			},
+			wantIDs: []byte{2, 5, 4, 3, 6, 1},
+		},
+		{
+			name: "rpm", format: packagefile.FormatRPM,
+			specs: []string{
+				"hello 1.9-1 x86_64", "hello 1.10-1 x86_64", "hello 1.10-2 noarch", "bye 2.0-1 noarch",
+				"hello 1:0.1-1 x86_64",
+			},
+			wantIDs: []byte{4, 5, 3, 2, 1},
+		},
+		// Versions that compare equal are ordered by their text, the same on every request.
+		{
+			name: "equal versions", format: packagefile.FormatDeb,
+			specs:   []string{"hello 1.00 amd64", "hello 1.0 amd64"},
+			wantIDs: []byte{2, 1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc := newTestServiceWith(t, authz.AllowAll())
+			svc.expectFormat(tt.format)
+			svc.repo.EXPECT().ListAll(mock.Anything, repositoryID).Return(newRecords(tt.specs...), nil)
+
+			got, err := svc.List(t.Context(), actor, repositoryID, ListFilter{}, 0, 50)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, lastBytes(got.Items))
+			assert.False(t, got.HasMore)
+		})
+	}
+}
+
+// TestPackageService_List_Pages checks that pages are cut from the readable packages, in order, so that hidden
+// ones neither appear nor shorten a page but the last.
+func TestPackageService_List_Pages(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		offset, limit int
+		wantIDs       []byte
+		wantHasMore   bool
+	}{
+		{name: "first page", offset: 0, limit: 2, wantIDs: []byte{2, 4}, wantHasMore: true},
+		{name: "full last page, with hidden rows after it", offset: 2, limit: 2, wantIDs: []byte{6, 8}},
+		{name: "short last page", offset: 3, limit: 2, wantIDs: []byte{8}},
+		{name: "past the end", offset: 4, limit: 2, wantIDs: []byte{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectFormat(packagefile.FormatDeb)
+			specs := make([]string, 9)
+			for i := range specs {
+				specs[i] = fmt.Sprintf("pkg-%d 1.0 amd64", i+1)
+			}
+			svc.repo.EXPECT().ListAll(mock.Anything, repositoryID).Return(newRecords(specs...), nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					assert.Equal(t, "Package", resource.Type)
+					assert.Equal(t, &authz.Parent{Type: "Repository", ID: repositoryID}, resource.Parent)
+					return resource.ID[15]%2 == 0, nil
+				},
+			).Times(9)
+			fieldChecks := map[byte]int{}
+			decider.EXPECT().Can(mock.Anything, mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					fieldChecks[resource.ID[15]]++
+					return true, nil
+				},
+			).Maybe()
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+			got, err := svc.List(t.Context(), actor, repositoryID, ListFilter{}, tt.offset, tt.limit)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, lastBytes(got.Items))
+			assert.Equal(t, tt.wantHasMore, got.HasMore)
+			for id := range fieldChecks {
+				assert.Contains(t, tt.wantIDs, id, "only the fields of the page's packages are checked")
+			}
+		})
+	}
+}
+
+func TestPackageService_List_TranslatesRecords(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceWith(t, authz.AllowAll())
+	svc.expectFormat(packagefile.FormatDeb)
+	svc.repo.EXPECT().ListAll(mock.Anything, repositoryID).Return([]repository.Record{stored}, nil)
+
+	got, err := svc.List(t.Context(), actor, repositoryID, ListFilter{}, 0, 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, pagination.Page[Package]{Items: []Package{storedPackage}}, got)
+}
+
+func TestPackageService_List_Empty(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceWith(t, authz.AllowAll())
+	svc.expectFormat(packagefile.FormatDeb)
+	svc.repo.EXPECT().ListAll(mock.Anything, repositoryID).Return([]repository.Record{}, nil)
+
+	got, err := svc.List(t.Context(), actor, repositoryID, ListFilter{}, 0, 10)
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Items)
+	assert.False(t, got.HasMore)
+}
+
+// TestPackageService_List_Filters checks that each filter keeps only the packages with its value, and only those
+// whose package and filtered field the actor may read. It checks the field of every readable package, so that the
+// time it takes doesn't reveal whether the value exists.
+func TestPackageService_List_Filters(t *testing.T) {
+	t.Parallel()
+	readName := authz.NewAction("package:read:name", "read", "package:readFields")
+	readArchitecture := authz.NewAction("package:read:architecture", "read", "package:readFields")
+	specs := []string{"hello 1.0 amd64", "hello 1.0 arm64", "bye 1.0 amd64", "hello 2.0 amd64", "hello 3.0 amd64"}
+	tests := []struct {
+		name   string
+		filter ListFilter
+		// readable are the last bytes of the IDs of the packages that the actor may read, and fieldReadable
+		// those whose filtered fields it may read.
+		readable, fieldReadable []byte
+		wantIDs                 []byte
+	}{
+		{
+			name: "name", filter: ListFilter{Name: new("hello")},
+			readable: []byte{1, 2, 3, 4}, fieldReadable: []byte{1, 2, 3, 4}, wantIDs: []byte{4, 1, 2},
+		},
+		{
+			name: "architecture", filter: ListFilter{Architecture: new("amd64")},
+			readable: []byte{1, 2, 3, 4}, fieldReadable: []byte{1, 2, 3, 4}, wantIDs: []byte{3, 4, 1},
+		},
+		{
+			name: "both", filter: ListFilter{Name: new("hello"), Architecture: new("amd64")},
+			readable: []byte{1, 2, 3, 4}, fieldReadable: []byte{1, 2, 3, 4}, wantIDs: []byte{4, 1},
+		},
+		{
+			name: "no match", filter: ListFilter{Name: new("nope")},
+			readable: []byte{1, 2, 3, 4}, fieldReadable: []byte{1, 2, 3, 4}, wantIDs: []byte{},
+		},
+		{
+			name: "hidden field", filter: ListFilter{Name: new("hello")},
+			readable: []byte{1, 2, 3, 4}, fieldReadable: []byte{2, 3}, wantIDs: []byte{2},
+		},
+		{
+			name: "hidden package", filter: ListFilter{Architecture: new("amd64")},
+			readable: []byte{1, 2, 3}, fieldReadable: []byte{1, 2, 3, 4, 5}, wantIDs: []byte{3, 1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectFormat(packagefile.FormatDeb)
+			svc.repo.EXPECT().ListAll(mock.Anything, repositoryID).Return(newRecords(specs...), nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					return slices.Contains(tt.readable, resource.ID[15]), nil
+				},
+			)
+			fieldChecks := map[string][]byte{}
+			for _, action := range []authz.Action{readName, readArchitecture} {
+				decider.EXPECT().Can(action, mock.Anything).RunAndReturn(
+					func(action authz.Action, resource authz.Resource) (bool, error) {
+						fieldChecks[action.Name()] = append(fieldChecks[action.Name()], resource.ID[15])
+						return slices.Contains(tt.fieldReadable, resource.ID[15]), nil
+					},
+				).Maybe()
+			}
+			// The page's own field reads and hints.
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+			got, err := svc.List(t.Context(), actor, repositoryID, tt.filter, 0, 50)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, lastBytes(got.Items))
+			// Before the page, the first filter checks every readable package.
+			first := readName
+			if tt.filter.Name == nil {
+				first = readArchitecture
+			}
+			assert.Subset(t, fieldChecks[first.Name()], tt.readable)
+		})
+	}
+}
+
+// TestPackageService_List_InvalidVersion checks that a stored version that doesn't parse fails the list, rather
+// than ordering it anywhere.
+func TestPackageService_List_InvalidVersion(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceWith(t, authz.AllowAll())
+	svc.expectFormat(packagefile.FormatRPM)
+	svc.repo.EXPECT().ListAll(mock.Anything, repositoryID).Return(newRecords("hello 1.0 x86_64"), nil)
+
+	_, err := svc.List(t.Context(), actor, repositoryID, ListFilter{}, 0, 10)
+
+	assert.ErrorIs(t, err, packagefile.ErrInvalid)
+}
+
+// TestPackageService_List_HiddenRepository checks that a repository that the actor may not read is reported like
+// a missing one, before any package is read.
+func TestPackageService_List_HiddenRepository(t *testing.T) {
+	t.Parallel()
+	authorizer, _ := newDeciding(t)
+	// The mocks fail the test on any decision or read of a package.
+	svc := newTestServiceWith(t, authorizer)
+	svc.repositories.EXPECT().Format(mock.Anything, actor, repositoryID).
+		Return("", fmt.Errorf("get repository format: %w", repositoryservice.ErrRepositoryNotFound))
+
+	_, err := svc.List(t.Context(), actor, repositoryID, ListFilter{}, 0, 10)
+
+	servicetest.AssertTranslated(t, err, ErrRepositoryNotFound, repositoryservice.ErrRepositoryNotFound)
+}
+
+func TestPackageService_List_Fails(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceWith(t, authz.AllowAll())
+	svc.expectFormat(packagefile.FormatDeb)
+	svc.repo.EXPECT().ListAll(mock.Anything, repositoryID).Return(nil, errDB)
+
+	_, err := svc.List(t.Context(), actor, repositoryID, ListFilter{}, 0, 10)
+
+	assert.ErrorIs(t, err, errDB)
+}
+
+// TestPackageService_Delete checks that the package's record is deleted before its file.
+func TestPackageService_Delete(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	decider.EXPECT().Can(actions.Delete(), storedResource).Return(true, nil)
+	deleted := svc.repo.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(nil).Call
+	svc.files.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(nil).NotBefore(deleted)
+
+	assert.NoError(t, svc.Delete(t.Context(), actor, repositoryID, stored.ID))
+}
+
+func TestPackageService_Delete_Denied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test if anything is deleted.
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	decider.EXPECT().Can(actions.Delete(), storedResource).Return(false, nil)
+
+	err := svc.Delete(t.Context(), actor, repositoryID, stored.ID)
+
+	require.ErrorIs(t, err, authz.ErrDenied)
+	assert.NotErrorIs(t, err, ErrPackageNotFound)
+}
+
+// TestPackageService_Delete_FileFails checks that a file that can't be deleted is logged and doesn't fail the
+// delete, since the package is gone.
+func TestPackageService_Delete_FileFails(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceWith(t, authz.AllowAll())
+	logger, logs := loggertest.NewJSON()
+	svc.logger = logger
+	svc.expectFormat(packagefile.FormatDeb)
+	svc.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(stored, nil)
+	svc.repo.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(nil)
+	svc.files.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(errDB)
+
+	require.NoError(t, svc.Delete(t.Context(), actor, repositoryID, stored.ID))
+
+	entries := loggertest.Entries(t, logs)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "ERROR", entries[0]["level"])
+	assert.Equal(t, stored.ID.String(), entries[0]["package_id"])
+	assert.Equal(t, repositoryID.String(), entries[0]["repository_id"])
+	assert.Equal(t, errDB.Error(), entries[0]["error"])
+}
+
+func TestRepositoryFiles_RemoveRepositoryFiles(t *testing.T) {
+	t.Parallel()
+	files := mocks.NewMockFileRepository(t)
+	files.EXPECT().DeleteRepository(mock.Anything, repositoryID).Return(nil).Once()
+	removed := NewRepositoryFiles(files)
+
+	require.NoError(t, removed.RemoveRepositoryFiles(t.Context(), repositoryID))
+
+	files.EXPECT().DeleteRepository(mock.Anything, repositoryID).Return(errDB).Once()
+	assert.ErrorIs(t, removed.RemoveRepositoryFiles(t.Context(), repositoryID), errDB)
+}
+
 // calls returns a call of every method on stored.
 func calls(t *testing.T) map[string]func(*packageService) error {
 	t.Helper()
@@ -622,6 +955,9 @@ func calls(t *testing.T) map[string]func(*packageService) error {
 		"download": func(svc *packageService) error {
 			_, err := svc.Download(t.Context(), actor, repositoryID, stored.ID)
 			return err
+		},
+		"delete": func(svc *packageService) error {
+			return svc.Delete(t.Context(), actor, repositoryID, stored.ID)
 		},
 	}
 }
@@ -679,6 +1015,13 @@ func TestPackageService_TranslatesRepositoryErrors(t *testing.T) {
 		_, err := svc.Download(t.Context(), actor, repositoryID, stored.ID)
 		return err
 	}
+	deleteRecord := func(t *testing.T, svc *testService, decider *authzmocks.MockDecider, repoErr error) error {
+		t.Helper()
+		svc.expectReadable(decider)
+		decider.EXPECT().Can(actions.Delete(), storedResource).Return(true, nil)
+		svc.repo.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(repoErr)
+		return svc.Delete(t.Context(), actor, repositoryID, stored.ID)
+	}
 	// upload uploads a deb that the actor may create, and inserts it with insertErr, or puts it with repoErr
 	// without one.
 	upload := func(insertErr error) call {
@@ -717,6 +1060,9 @@ func TestPackageService_TranslatesRepositoryErrors(t *testing.T) {
 			wantErr: repository.ErrFileNotFound,
 		},
 		{name: "download unexpected", call: download, repoErr: errDB, wantErr: errDB},
+		// The package was deleted after it was read.
+		{name: "delete not found", call: deleteRecord, repoErr: repository.ErrNotFound, wantErr: ErrPackageNotFound},
+		{name: "delete unexpected", call: deleteRecord, repoErr: errDB, wantErr: errDB},
 		{name: "upload put unexpected", call: upload(nil), repoErr: errDB, wantErr: errDB},
 		// The repository was deleted after it was read.
 		{

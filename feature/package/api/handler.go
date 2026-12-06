@@ -23,6 +23,12 @@ const (
 	packageIDParam    = "packageID"
 )
 
+// The query parameters that list only the packages with a name or an architecture.
+const (
+	nameParam         = "name"
+	architectureParam = "architecture"
+)
+
 // Handler serves the package endpoints.
 type Handler struct {
 	service service.PackageService
@@ -38,11 +44,41 @@ func NewHandler(svc service.PackageService, logger *slog.Logger) *Handler {
 // parameter repositoryID.
 func (h *Handler) Routes() chi.Router {
 	r := chi.NewRouter()
+	r.Get("/", h.list)
 	r.Post("/", h.upload)
 	r.Get("/{"+packageIDParam+"}", h.get)
+	r.Delete("/{"+packageIDParam+"}", h.delete)
 	r.Get("/{"+packageIDParam+"}/file", h.download)
 
 	return r
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	repositoryID, ok := repositoryID(w, r)
+	if !ok {
+		return
+	}
+	page, ok := request.ParsePagination(w, r)
+	if !ok {
+		return
+	}
+
+	filter := service.ListFilter{
+		Name:         request.StringQueryParam(r, nameParam),
+		Architecture: request.StringQueryParam(r, architectureParam),
+	}
+	packages, err := h.service.List(r.Context(), authn.Actor(r), repositoryID, filter, page.Offset, page.Limit)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	data := make([]PackageResponse, len(packages.Items))
+	for i, pkg := range packages.Items {
+		data[i] = toPackageResponse(pkg)
+	}
+
+	envelope.WriteCollection(w, envelope.NewPagedCollection(data, page.Offset, page.Limit, packages.HasMore))
 }
 
 func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +120,20 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	envelope.WriteResource(w, toPackageResponse(pkg))
+}
+
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
+	repositoryID, packageID, ok := packageIDs(w, r)
+	if !ok {
+		return
+	}
+
+	if err := h.service.Delete(r.Context(), authn.Actor(r), repositoryID, packageID); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) download(w http.ResponseWriter, r *http.Request) {

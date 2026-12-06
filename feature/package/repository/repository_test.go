@@ -170,3 +170,65 @@ func TestPostgresPackageRepository_RepositoryDeleted(t *testing.T) {
 	_, err = repo.Get(t.Context(), repositoryID, rec.ID)
 	assert.ErrorIs(t, err, ErrNotFound)
 }
+
+func TestPostgresPackageRepository_ListAll(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresPackageRepository(db)
+	repositoryID := insertRepository(t, db, "internal")
+	otherRepositoryID := insertRepository(t, db, "external")
+	first, err := repo.Insert(t.Context(), newRecord(repositoryID))
+	require.NoError(t, err)
+	rec := newRecord(repositoryID)
+	rec.Version = "1.0-2"
+	second, err := repo.Insert(t.Context(), rec)
+	require.NoError(t, err)
+	_, err = repo.Insert(t.Context(), newRecord(otherRepositoryID))
+	require.NoError(t, err)
+
+	got, err := repo.ListAll(t.Context(), repositoryID)
+
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []Record{first, second}, got)
+}
+
+func TestPostgresPackageRepository_ListAll_Empty(t *testing.T) {
+	t.Parallel()
+	repo, repositoryID := newTestRepo(t)
+
+	got, err := repo.ListAll(t.Context(), repositoryID)
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestPostgresPackageRepository_Delete(t *testing.T) {
+	t.Parallel()
+	repo, repositoryID := newTestRepo(t)
+	rec, err := repo.Insert(t.Context(), newRecord(repositoryID))
+	require.NoError(t, err)
+
+	require.NoError(t, repo.Delete(t.Context(), repositoryID, rec.ID))
+
+	_, err = repo.Get(t.Context(), repositoryID, rec.ID)
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestPostgresPackageRepository_Delete_NotFound(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresPackageRepository(db)
+	repositoryID := insertRepository(t, db, "internal")
+	otherRepositoryID := insertRepository(t, db, "external")
+	rec, err := repo.Insert(t.Context(), newRecord(repositoryID))
+	require.NoError(t, err)
+
+	t.Run("missing", func(t *testing.T) {
+		t.Parallel()
+		assert.ErrorIs(t, repo.Delete(t.Context(), repositoryID, uuid.NewV4()), ErrNotFound)
+	})
+	t.Run("in another repository", func(t *testing.T) {
+		t.Parallel()
+		assert.ErrorIs(t, repo.Delete(t.Context(), otherRepositoryID, rec.ID), ErrNotFound)
+	})
+}

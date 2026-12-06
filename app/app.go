@@ -114,10 +114,11 @@ func NewHandler(
 	// changes.
 	passwords := passwordservice.NewPasswordService(passwordRepo, authorizer, owners, sessions)
 	policies := policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authorizer, schema())
-	repositories := repositoryservice.NewRepositoryService(
-		repositoryrepo.NewPostgresRepository(db), authorizer)
-	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db),
-		packagerepo.NewBlobFileRepository(storage.Files), repositories, authorizer,
+	packageFiles := packagerepo.NewBlobFileRepository(storage.Files)
+	repositories := repositoryservice.NewRepositoryService(repositoryrepo.NewPostgresRepository(db),
+		packageservice.NewRepositoryFiles(packageFiles), authorizer, logger)
+	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db), packageFiles,
+		repositories, authorizer,
 		packagefile.NewParser(tracerProvider), storage.MaxPackageSize, logger, meterProvider)
 	permissions := permissionservice.NewPermissionService(typeActions(), authorizer, owners)
 

@@ -19,6 +19,7 @@ import (
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/repository/repository"
 	"pkgsilo/feature/repository/repository/mocks"
+	"pkgsilo/test/loggertest"
 	"pkgsilo/test/servicetest"
 )
 
@@ -91,9 +92,23 @@ func newTestServiceWith(
 ) (*repositoryService, *mocks.MockRepository) {
 	t.Helper()
 
-	repo := mocks.NewMockRepository(t)
+	svc, repo, _ := newTestServiceWithFiles(t, authorizer)
 
-	return newRepositoryService(repo, authorizer, func() time.Time { return now }), repo
+	return svc, repo
+}
+
+// newTestServiceWithFiles returns a service that asks authorizer, on a mock repository and a mock file
+// remover, which fails a test that it isn't expected to be called in.
+func newTestServiceWithFiles(
+	t *testing.T, authorizer authz.Authorizer,
+) (*repositoryService, *mocks.MockRepository, *MockFileRemover) {
+	t.Helper()
+
+	repo := mocks.NewMockRepository(t)
+	files := NewMockFileRemover(t)
+
+	return newRepositoryService(repo, files, authorizer, loggertest.Discard(), func() time.Time { return now }),
+		repo, files
 }
 
 // newDeciding returns an authorizer that answers actor's requests with a mock decider.
@@ -758,14 +773,49 @@ func TestRepositoryService_Patch_FieldsDenied(t *testing.T) {
 	assert.Equal(t, []string{"description"}, denied.Fields)
 }
 
+// TestRepositoryService_Delete checks that the repository's files are removed after its record.
 func TestRepositoryService_Delete(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo, files := newTestServiceWithFiles(t, authorizer)
+	expectAllowed(repo, decider, actions.Delete())
+	deleted := repo.EXPECT().Delete(mock.Anything, stored.ID).Return(nil).Call
+	files.EXPECT().RemoveRepositoryFiles(mock.Anything, stored.ID).Return(nil).NotBefore(deleted)
+
+	assert.NoError(t, svc.Delete(t.Context(), actor, stored.ID))
+}
+
+// TestRepositoryService_Delete_RemoveFilesFails checks that files that can't be removed are logged and don't
+// fail the delete.
+func TestRepositoryService_Delete_RemoveFilesFails(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo, files := newTestServiceWithFiles(t, authorizer)
+	logger, logs := loggertest.NewJSON()
+	svc.logger = logger
+	expectAllowed(repo, decider, actions.Delete())
+	repo.EXPECT().Delete(mock.Anything, stored.ID).Return(nil)
+	errDisk := errors.New("read-only file system")
+	files.EXPECT().RemoveRepositoryFiles(mock.Anything, stored.ID).Return(errDisk)
+
+	require.NoError(t, svc.Delete(t.Context(), actor, stored.ID))
+
+	entries := loggertest.Entries(t, logs)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "ERROR", entries[0]["level"])
+	assert.Equal(t, stored.ID.String(), entries[0]["repository_id"])
+	assert.Equal(t, errDisk.Error(), entries[0]["error"])
+}
+
+// TestRepositoryService_Delete_Fails checks that the files stay when the record can't be deleted.
+func TestRepositoryService_Delete_Fails(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
 	svc, repo := newTestServiceWith(t, authorizer)
 	expectAllowed(repo, decider, actions.Delete())
-	repo.EXPECT().Delete(mock.Anything, stored.ID).Return(nil)
+	repo.EXPECT().Delete(mock.Anything, stored.ID).Return(errDB)
 
-	assert.NoError(t, svc.Delete(t.Context(), actor, stored.ID))
+	assert.ErrorIs(t, svc.Delete(t.Context(), actor, stored.ID), errDB)
 }
 
 // TestRepositoryService_Get_DistributionActions checks that allowedActions holds the actions on the

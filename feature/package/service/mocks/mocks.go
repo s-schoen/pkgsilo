@@ -7,6 +7,7 @@ package mocks
 import (
 	"context"
 	"io"
+	"pkgsilo/core/pagination"
 	"pkgsilo/feature/package/service"
 	"uuid"
 
@@ -47,6 +48,75 @@ type MockPackageService_Expecter struct {
 
 func (_m *MockPackageService) EXPECT() *MockPackageService_Expecter {
 	return &MockPackageService_Expecter{mock: &_m.Mock}
+}
+
+// Delete provides a mock function for the type MockPackageService
+func (_mock *MockPackageService) Delete(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID) error {
+	ret := _mock.Called(ctx, actor, repositoryID, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Delete")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error); ok {
+		r0 = returnFunc(ctx, actor, repositoryID, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockPackageService_Delete_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Delete'
+type MockPackageService_Delete_Call struct {
+	*mock.Call
+}
+
+// Delete is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - repositoryID uuid.UUID
+//   - id uuid.UUID
+func (_e *MockPackageService_Expecter) Delete(ctx any, actor any, repositoryID any, id any) *MockPackageService_Delete_Call {
+	return &MockPackageService_Delete_Call{Call: _e.mock.On("Delete", ctx, actor, repositoryID, id)}
+}
+
+func (_c *MockPackageService_Delete_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID)) *MockPackageService_Delete_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 uuid.UUID
+		if args[3] != nil {
+			arg3 = args[3].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageService_Delete_Call) Return(err error) *MockPackageService_Delete_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockPackageService_Delete_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID) error) *MockPackageService_Delete_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // Download provides a mock function for the type MockPackageService
@@ -201,6 +271,96 @@ func (_c *MockPackageService_Get_Call) Return(packageParam service.Package, err 
 }
 
 func (_c *MockPackageService_Get_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID) (service.Package, error)) *MockPackageService_Get_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// List provides a mock function for the type MockPackageService
+func (_mock *MockPackageService) List(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, filter service.ListFilter, offset int, limit int) (pagination.Page[service.Package], error) {
+	ret := _mock.Called(ctx, actor, repositoryID, filter, offset, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for List")
+	}
+
+	var r0 pagination.Page[service.Package]
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, service.ListFilter, int, int) (pagination.Page[service.Package], error)); ok {
+		return returnFunc(ctx, actor, repositoryID, filter, offset, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, service.ListFilter, int, int) pagination.Page[service.Package]); ok {
+		r0 = returnFunc(ctx, actor, repositoryID, filter, offset, limit)
+	} else {
+		r0 = ret.Get(0).(pagination.Page[service.Package])
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, service.ListFilter, int, int) error); ok {
+		r1 = returnFunc(ctx, actor, repositoryID, filter, offset, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPackageService_List_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'List'
+type MockPackageService_List_Call struct {
+	*mock.Call
+}
+
+// List is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - repositoryID uuid.UUID
+//   - filter service.ListFilter
+//   - offset int
+//   - limit int
+func (_e *MockPackageService_Expecter) List(ctx any, actor any, repositoryID any, filter any, offset any, limit any) *MockPackageService_List_Call {
+	return &MockPackageService_List_Call{Call: _e.mock.On("List", ctx, actor, repositoryID, filter, offset, limit)}
+}
+
+func (_c *MockPackageService_List_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, filter service.ListFilter, offset int, limit int)) *MockPackageService_List_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 service.ListFilter
+		if args[3] != nil {
+			arg3 = args[3].(service.ListFilter)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		var arg5 int
+		if args[5] != nil {
+			arg5 = args[5].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageService_List_Call) Return(page pagination.Page[service.Package], err error) *MockPackageService_List_Call {
+	_c.Call.Return(page, err)
+	return _c
+}
+
+func (_c *MockPackageService_List_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, filter service.ListFilter, offset int, limit int) (pagination.Page[service.Package], error)) *MockPackageService_List_Call {
 	_c.Call.Return(run)
 	return _c
 }
