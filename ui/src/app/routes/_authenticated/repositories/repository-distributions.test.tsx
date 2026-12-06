@@ -7,10 +7,11 @@ import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identi
 import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
 import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/repositories.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
+import { allActions } from "@/mocks/actions.ts";
 import { m } from "@/paraglide/messages.js";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
-import { signedIn, testIdentity } from "@/test/session.ts";
+import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
 import type { DistributionResponse } from "@/api/gen/client/model/distributionResponse.ts";
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
@@ -49,6 +50,16 @@ const sid: DistributionResponse = {
 
 // The distributions that the API has: the list handler answers them, the deletes drop from them.
 let stored: Array<DistributionResponse> = [];
+
+// The handlers of a browser that is signed in as an identity that may do everything but read
+// packages, so that the distributions tab is the page's only one. MSW takes the first handler of
+// one server.use, so the permissions go before signedIn()'s.
+function signedInWithoutPackages() {
+  return [
+    permissions(allActions.filter((action) => !action.startsWith("package:"))),
+    ...signedIn(),
+  ];
+}
 
 // Answers with a problem of this status and type.
 function problem(status: number, type = "about:blank") {
@@ -159,7 +170,7 @@ describe("/repositories/$id's distributions", () => {
   it("lists the distributions in the order created, with their properties", async () => {
     // In another order than created: the tab orders them itself.
     stored = [sid, bookworm, trixie];
-    server.use(...signedIn(), ...lists(internal));
+    server.use(...signedInWithoutPackages(), ...lists(internal));
     renderRoute(`/repositories/${internal.id}`);
 
     expect(await screen.findByRole("tab", { name: m.repositoryDistributions() })).toHaveAttribute(
@@ -180,7 +191,7 @@ describe("/repositories/$id's distributions", () => {
 
   it("shows the empty state, with New distribution where the actor may create one", async () => {
     stored = [];
-    server.use(...signedIn(), ...lists(internal));
+    server.use(...signedInWithoutPackages(), ...lists(internal));
     renderRoute(`/repositories/${internal.id}`);
 
     expect(await screen.findByText(m.repositoryDistributionsEmpty())).toBeInTheDocument();
@@ -189,7 +200,7 @@ describe("/repositories/$id's distributions", () => {
 
   it("shows a reader the distributions without New distribution or Delete", async () => {
     server.use(
-      ...signedIn(),
+      ...signedInWithoutPackages(),
       ...lists({ ...internal, allowedActions: ["repository:readDistributions"] }),
     );
     const user = userEvent.setup();
@@ -210,7 +221,7 @@ describe("/repositories/$id's distributions", () => {
   it("shows an actor that may only create distributions the tab, without loading the list", async () => {
     const requests: Array<string> = [];
     server.use(
-      ...signedIn(),
+      ...signedInWithoutPackages(),
       ...lists({ ...internal, allowedActions: ["repository:createDistribution"] }, requests),
     );
     renderRoute(`/repositories/${internal.id}`);
@@ -225,7 +236,10 @@ describe("/repositories/$id's distributions", () => {
 
   it("hides the tab bar without a visible tab, and doesn't load the distributions", async () => {
     const requests: Array<string> = [];
-    server.use(...signedIn(), ...lists({ ...internal, allowedActions: [] }, requests));
+    server.use(
+      ...signedInWithoutPackages(),
+      ...lists({ ...internal, allowedActions: [] }, requests),
+    );
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
@@ -234,8 +248,8 @@ describe("/repositories/$id's distributions", () => {
   });
 
   it("selects the distributions tab for a tab in the URL that isn't there", async () => {
-    server.use(...signedIn(), ...lists(internal));
-    const { router } = renderRoute(`/repositories/${internal.id}?tab=packages`);
+    server.use(...signedInWithoutPackages(), ...lists(internal));
+    const { router } = renderRoute(`/repositories/${internal.id}?tab=releases`);
 
     expect(await screen.findByRole("tab", { name: m.repositoryDistributions() })).toHaveAttribute(
       "aria-selected",
@@ -246,7 +260,7 @@ describe("/repositories/$id's distributions", () => {
 
   it("deletes a distribution after a confirmation, and says so", async () => {
     const deleted: Array<string> = [];
-    server.use(...signedIn(), ...lists(internal), deleteDistributions(deleted));
+    server.use(...signedInWithoutPackages(), ...lists(internal), deleteDistributions(deleted));
     const user = userEvent.setup();
     renderRoute(`/repositories/${internal.id}`);
 
@@ -276,7 +290,11 @@ describe("/repositories/$id's distributions", () => {
 
   it("deletes several distributions and keeps the one whose delete failed", async () => {
     const deleted: Array<string> = [];
-    server.use(...signedIn(), ...lists(internal), deleteDistributions(deleted, { sid: 500 }));
+    server.use(
+      ...signedInWithoutPackages(),
+      ...lists(internal),
+      deleteDistributions(deleted, { sid: 500 }),
+    );
     const user = userEvent.setup();
     renderRoute(`/repositories/${internal.id}`);
 
@@ -293,7 +311,11 @@ describe("/repositories/$id's distributions", () => {
   });
 
   it("says so when the actor may not delete the distribution", async () => {
-    server.use(...signedIn(), ...lists(internal), deleteDistributions([], { trixie: 403 }));
+    server.use(
+      ...signedInWithoutPackages(),
+      ...lists(internal),
+      deleteDistributions([], { trixie: 403 }),
+    );
     const user = userEvent.setup();
     renderRoute(`/repositories/${internal.id}`);
 
@@ -307,7 +329,7 @@ describe("/repositories/$id's distributions", () => {
   it("creates a distribution, says so, and lists it", async () => {
     stored = [bookworm];
     const created: Array<string> = [];
-    server.use(...signedIn(), ...lists(internal), createDistributions(created));
+    server.use(...signedInWithoutPackages(), ...lists(internal), createDistributions(created));
     const user = userEvent.setup();
     renderRoute(`/repositories/${internal.id}`);
 
@@ -332,7 +354,7 @@ describe("/repositories/$id's distributions", () => {
   it("creates the first distribution from the empty state", async () => {
     stored = [];
     const created: Array<string> = [];
-    server.use(...signedIn(), ...lists(internal), createDistributions(created));
+    server.use(...signedInWithoutPackages(), ...lists(internal), createDistributions(created));
     const user = userEvent.setup();
     renderRoute(`/repositories/${internal.id}`);
 
@@ -348,7 +370,7 @@ describe("/repositories/$id's distributions", () => {
 
   it("checks the name before sending it", async () => {
     const created: Array<string> = [];
-    server.use(...signedIn(), ...lists(internal), createDistributions(created));
+    server.use(...signedInWithoutPackages(), ...lists(internal), createDistributions(created));
     const user = userEvent.setup();
     renderRoute(`/repositories/${internal.id}`);
 
@@ -369,7 +391,7 @@ describe("/repositories/$id's distributions", () => {
 
   it("shows a taken name on the field, and keeps the dialog", async () => {
     server.use(
-      ...signedIn(),
+      ...signedInWithoutPackages(),
       ...lists(internal),
       createDistributions([], {
         status: 409,
@@ -395,7 +417,11 @@ describe("/repositories/$id's distributions", () => {
   });
 
   it("says so when the actor may not create the distribution, and keeps the dialog", async () => {
-    server.use(...signedIn(), ...lists(internal), createDistributions([], { status: 403 }));
+    server.use(
+      ...signedInWithoutPackages(),
+      ...lists(internal),
+      createDistributions([], { status: 403 }),
+    );
     const user = userEvent.setup();
     renderRoute(`/repositories/${internal.id}`);
 

@@ -538,5 +538,55 @@
         "countPlural=other": "Du darfst diese Distributionen nicht löschen."
       }
     }
+  ],
+  "packages": "Pakete",
+  "packageName": "Name",
+  "packageVersion": "Version",
+  "packageArchitecture": "Architektur",
+  "packageCreatedAt": "Hochgeladen",
+  "packagesEmpty": "Noch keine Pakete.",
+  "packageDelete": "Löschen",
+  "packagesDeleteTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Paket löschen?",
+        "countPlural=other": "{count} Pakete löschen?"
+      }
+    }
+  ],
+  "packagesDeleteDescription": "Ihre Dateien werden mit gelöscht, und sie verschwinden aus allen Distributionen, in denen sie veröffentlicht sind. Das lässt sich nicht rückgängig machen.",
+  "packageDeleted": "{name} gelöscht.",
+  "packagesDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Paket gelöscht.",
+        "countPlural=other": "{count} Pakete gelöscht."
+      }
+    }
+  ],
+  "packagesDeletedPartly": "{deleted} von {count} Paketen gelöscht. Die übrigen konnten nicht gelöscht werden.",
+  "packagesDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Das Paket konnte nicht gelöscht werden. Versuche es gleich noch einmal.",
+        "countPlural=other": "Die Pakete konnten nicht gelöscht werden. Versuche es gleich noch einmal."
+      }
+    }
+  ],
+  "packagesDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst dieses Paket nicht löschen.",
+        "countPlural=other": "Du darfst diese Pakete nicht löschen."
+      }
+    }
   ]
 }

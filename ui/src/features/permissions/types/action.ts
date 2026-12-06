@@ -6,12 +6,20 @@ import type { CreateRepositoryRequest } from "@/api/gen/client/model/createRepos
 import type { GroupResponseAllowedActionsItem } from "@/api/gen/client/model/groupResponseAllowedActionsItem.ts";
 import type { IdentityResponseAllowedActionsItem } from "@/api/gen/client/model/identityResponseAllowedActionsItem.ts";
 import type { KeyResponseAllowedActionsItem } from "@/api/gen/client/model/keyResponseAllowedActionsItem.ts";
+import type { PackageResponseAllowedActionsItem } from "@/api/gen/client/model/packageResponseAllowedActionsItem.ts";
 import type { PasswordResponseAllowedActionsItem } from "@/api/gen/client/model/passwordResponseAllowedActionsItem.ts";
 import type { PolicyResponseAllowedActionsItem } from "@/api/gen/client/model/policyResponseAllowedActionsItem.ts";
 import type { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
 
 // The resource types of the API's policies (app/testdata/schema.cedarschema).
-type ResourceType = "identity" | "group" | "apikey" | "password" | "policy" | "repository";
+type ResourceType =
+  | "identity"
+  | "group"
+  | "apikey"
+  | "password"
+  | "policy"
+  | "repository"
+  | "package";
 
 // The create action of each field of a create request, such as identity:create:username: the API
 // checks one per field that the request sets.
@@ -20,7 +28,8 @@ type CreateActions<Type extends ResourceType, Request> = `${Type}:create:${keyof
 // The actions that the UI asks the permissions list about: what the API's permissions endpoint
 // lists, by name. The API types the list as plain strings, since one endpoint lists the actions of
 // every type; this union holds the ones that the UI checks: every object action (each resource's
-// allowedActions enum), reading each type, and the create of each field.
+// allowedActions enum), reading each type, and the create of each field, or of the whole object for
+// a package, whose fields come from its file.
 export type Action =
   | IdentityResponseAllowedActionsItem
   | GroupResponseAllowedActionsItem
@@ -28,9 +37,11 @@ export type Action =
   | PasswordResponseAllowedActionsItem
   | PolicyResponseAllowedActionsItem
   | RepositoryResponseAllowedActionsItem
+  | PackageResponseAllowedActionsItem
   | `${ResourceType}:read`
   | CreateActions<"identity", CreateIdentityRequest>
   | CreateActions<"group", CreateGroupRequest>
   | CreateActions<"apikey", CreateKeyRequest>
   | CreateActions<"policy", CreatePolicyRequest>
-  | CreateActions<"repository", CreateRepositoryRequest>;
+  | CreateActions<"repository", CreateRepositoryRequest>
+  | "package:create";
