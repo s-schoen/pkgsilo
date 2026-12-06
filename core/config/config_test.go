@@ -30,7 +30,9 @@ func TestLoad_Defaults(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("TRUSTED_PROXIES", "")
 	t.Setenv("DATABASE_MAX_CONNS", "")
+	t.Setenv("MAX_PACKAGE_SIZE", "")
 	t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
+	t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
 	t.Setenv("API_KEY_PEPPER", testPepper)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
@@ -53,6 +55,8 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.Empty(t, cfg.TrustedProxies)
 	assert.Equal(t, "postgres://localhost/pkgsilo", cfg.DatabaseURL)
 	assert.Equal(t, 10, cfg.DatabaseMaxConns)
+	assert.Equal(t, "/var/lib/pkgsilo", cfg.StorageDir)
+	assert.Equal(t, ByteSize(1<<30), cfg.MaxPackageSize)
 	assert.False(t, cfg.TracingEnabled())
 }
 
@@ -63,6 +67,8 @@ func TestLoad_FromEnv(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "debug")
 	t.Setenv("TRUSTED_PROXIES", "10.0.0.1, 192.168.0.0/16")
 	t.Setenv("DATABASE_URL", "postgres://db.internal/pkgsilo")
+	t.Setenv("STORAGE_DIR", "/srv/pkgsilo")
+	t.Setenv("MAX_PACKAGE_SIZE", "52428800")
 	t.Setenv("DATABASE_MAX_CONNS", "25")
 	t.Setenv("API_KEY_PEPPER", testPepper)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318")
@@ -85,6 +91,8 @@ func TestLoad_FromEnv(t *testing.T) {
 	}, cfg.TrustedProxies)
 	assert.Equal(t, "postgres://db.internal/pkgsilo", cfg.DatabaseURL)
 	assert.Equal(t, 25, cfg.DatabaseMaxConns)
+	assert.Equal(t, "/srv/pkgsilo", cfg.StorageDir)
+	assert.Equal(t, ByteSize(50<<20), cfg.MaxPackageSize)
 	assert.Equal(t, Pepper(testPepper), cfg.APIKeyPepper)
 	assert.Equal(t, "http://collector:4318", cfg.OTELExporterOTLPEndpoint)
 	assert.Equal(t, "http://collector:4318/v1/traces", cfg.OTELExporterOTLPTracesEndpoint)
@@ -100,6 +108,7 @@ func TestLoad_TracingOff(t *testing.T) {
 	for key, value := range tests {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
+			t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
 			t.Setenv("API_KEY_PEPPER", testPepper)
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318")
 			t.Setenv("OTEL_SDK_DISABLED", "")
@@ -161,6 +170,7 @@ func TestConfig_TracingEnabled(t *testing.T) {
 
 func TestLoad_MetricsOff(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
+	t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
 	t.Setenv("API_KEY_PEPPER", testPepper)
 	t.Setenv("METRICS_ADDR", "")
 
@@ -177,6 +187,8 @@ func TestLoad_Invalid(t *testing.T) {
 		"TRUSTED_PROXIES":      "10.0.0.1,proxy.local",
 		"DATABASE_URL":         "",
 		"DATABASE_MAX_CONNS":   "many",
+		"STORAGE_DIR":          "",
+		"MAX_PACKAGE_SIZE":     "1GiB",
 		"API_KEY_PEPPER":       "",
 		"OTEL_TRACES_EXPORTER": "zipkin",
 		"SESSION_IDLE_TIMEOUT": "0s",
@@ -187,6 +199,7 @@ func TestLoad_Invalid(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			// Valid required values, so each case fails only because of its own key.
 			t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
+			t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
 			t.Setenv("API_KEY_PEPPER", testPepper)
 			t.Setenv(key, value)
 
@@ -198,6 +211,7 @@ func TestLoad_Invalid(t *testing.T) {
 
 func TestLoad_ShortPepper(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
+	t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
 	t.Setenv("API_KEY_PEPPER", "too-short-to-be-a-pepper")
 
 	_, err := Load()
@@ -227,5 +241,16 @@ func TestPrefixes_UnmarshalTextInvalid(t *testing.T) {
 			var p Prefixes
 			assert.ErrorContains(t, p.UnmarshalText([]byte(input)), input)
 		})
+	}
+}
+
+func TestByteSize_UnmarshalText(t *testing.T) {
+	t.Parallel()
+	var b ByteSize
+	require.NoError(t, b.UnmarshalText([]byte("1024")))
+	assert.Equal(t, ByteSize(1024), b)
+
+	for _, input := range []string{"0", "-1", "1k", " 1024", ""} {
+		assert.Error(t, b.UnmarshalText([]byte(input)), input)
 	}
 }

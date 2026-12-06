@@ -8,5 +8,6 @@ ui/src/api/gen/
 ui/src/app/routeTree.gen.ts
 ui/.tanstack/
 .task
+.storage/
 .rumdl_cache
 .playwright-mcp/
