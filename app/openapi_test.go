@@ -63,7 +63,7 @@ func TestDocs_Valid(t *testing.T) {
 // UI aren't in it.
 func TestDocs_Routes(t *testing.T) {
 	t.Parallel()
-	handler := NewHandler(router.Options{}, nil, nil, sessionservice.Lifetimes{},
+	handler := NewHandler(router.Options{}, nil, Storage{}, nil, sessionservice.Lifetimes{},
 		loggertest.Discard(), noop.NewMeterProvider(),
 		tracenoop.NewTracerProvider())
 	routes, ok := handler.(chi.Routes)

@@ -9,8 +9,8 @@ API-first, built for automation and AI agents, and simple enough for a small tea
 
 > [!WARNING]
 > **Early development.**
-> pkgsilo does not host packages yet.
-> What exists today is the foundation: identities, groups, policies, API keys, passwords and sessions, exposed through a REST API, an MCP endpoint and a web UI.
+> pkgsilo stores packages, but apt and dnf can't read its repositories yet.
+> What exists today is the foundation: identities, groups, policies, API keys, passwords and sessions, repositories and package uploads, exposed through a REST API, an MCP endpoint and a web UI.
 > Debian and RPM repository hosting is still being built.
 
 ## What it is
@@ -29,7 +29,8 @@ What works today:
 - **Identities, groups and policies** - users and agents, group membership, and reusable rules for actions and fields.
 - **API keys and password sessions** - hashed API keys for automation, and a `__Host-` session cookie for the web UI.
 - **REST API with an OpenAPI document** - mounted at `/api/v1`, with RFC 9457 Problem Details and a document at `/api/v1/openapi.json`.
-- **MCP tools** - identities, groups, policies, API keys and passwords are also manageable through `/mcp`.
+- **Repositories and packages** - deb and rpm repositories with their distributions, and `.deb` and `.rpm` uploads into a repository's pool, parsed, checked and never overwritten.
+- **MCP tools** - identities, groups, policies, API keys, passwords, repositories and packages are also manageable through `/mcp`; packages are uploaded and downloaded over the REST API only.
 - **Embedded web UI** - a React interface in English and German, served from the same origin as the API.
 - **PostgreSQL, metrics and traces** - tested against PostgreSQL 18, with Prometheus metrics and OTLP/HTTP spans.
 
@@ -165,6 +166,18 @@ curl -s -X POST http://localhost:8080/api/v1/identities \
 ```json
 {"data":{"id":"…","username":"deploy-bot","displayName":"Deploy Bot","createdBy":"…","updatedBy":"…","createdAt":"2026-11-22T17:38:04Z","updatedAt":"2026-11-22T17:38:04Z"}}
 ```
+
+Upload a package into a repository, as the raw request body.
+The repository's format decides how the file is parsed; uploading the same file again answers with the existing package:
+
+```sh
+curl -s -X POST "http://localhost:8080/api/v1/repositories/$REPOSITORY_ID/packages" \
+  -H "X-API-Key: $PKGSILO_KEY" \
+  -H 'Content-Type: application/octet-stream' \
+  --data-binary @hello_2.10-3_amd64.deb
+```
+
+Without the `Content-Type` header, `curl --data-binary` sends `application/x-www-form-urlencoded`, which the upload refuses with a 415.
 
 Download the OpenAPI document for a client generator:
 

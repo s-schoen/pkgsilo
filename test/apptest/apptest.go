@@ -46,6 +46,9 @@ const (
 	sessionCookie = "__Host-session"
 )
 
+// MaxPackageSize is the size of the largest package that the application accepts.
+const MaxPackageSize = 1 << 20
+
 // DefaultSessionLifetimes are the session lifetimes of the configuration's defaults, which New serves the
 // application with.
 var DefaultSessionLifetimes = sessionservice.Lifetimes{IdleTimeout: time.Hour, MaxAge: 24 * time.Hour}
@@ -94,8 +97,8 @@ func NewWithTracing(t *testing.T) (api *apitest.Client, spans *telemetrytest.Rec
 
 // NewInstance returns a client for another instance of the application on db, which NewWithDB returned
 // together with api. The client authenticates like api. The instances share nothing but the database, like
-// the instances of a deployment. Unlike in a deployment, they also share db's connection pool. The new
-// instance records no metrics and creates no spans.
+// the instances of a deployment, not even the storage directory. Unlike in a deployment, they also share db's
+// connection pool. The new instance records no metrics and creates no spans.
 func NewInstance(t *testing.T, api *apitest.Client, db *sqlx.DB) *apitest.Client {
 	t.Helper()
 
@@ -138,16 +141,21 @@ func newTelemetry(t *testing.T) *telemetry.Telemetry {
 	return tel
 }
 
-// newHandler returns the application, wired as cmd/main.go serves it, on db, recording its metrics with
-// meterProvider and creating its spans with tracerProvider, with the default session lifetimes. It logs to the
-// test's output.
+// newHandler returns the application, wired as cmd/main.go serves it, on db and a storage directory of its own,
+// recording its metrics with meterProvider and creating its spans with tracerProvider, with the default session
+// lifetimes and MaxPackageSize. It logs to the test's output.
 func newHandler(
 	t *testing.T, db *sqlx.DB, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
 ) http.Handler {
 	t.Helper()
 
-	return app.NewHandler(router.Options{}, db, []byte(apiKeyPepper), DefaultSessionLifetimes,
-		logger.New(t.Output(), logger.Options{Level: slog.LevelInfo}), meterProvider, tracerProvider)
+	storage, err := app.OpenStorage(t.Context(), t.TempDir(), tracerProvider)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, storage.Close()) })
+
+	return app.NewHandler(router.Options{}, db, app.Storage{Files: storage, MaxPackageSize: MaxPackageSize},
+		[]byte(apiKeyPepper), DefaultSessionLifetimes, logger.New(t.Output(), logger.Options{Level: slog.LevelInfo}),
+		meterProvider, tracerProvider)
 }
 
 // MCP returns a client for the MCP endpoint of the application that api sends its requests to, which

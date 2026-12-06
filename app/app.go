@@ -15,10 +15,12 @@ import (
 
 	"pkgsilo/core/authn"
 	"pkgsilo/core/authz"
+	"pkgsilo/core/blobstore"
 	"pkgsilo/core/blobstore/filesystem"
 	"pkgsilo/core/mcpserver"
 	"pkgsilo/core/middleware"
 	"pkgsilo/core/openapi"
+	"pkgsilo/core/packagefile"
 	"pkgsilo/core/router"
 	"pkgsilo/core/spa"
 	apikeyapi "pkgsilo/feature/apikey/api"
@@ -36,6 +38,10 @@ import (
 	identityrepo "pkgsilo/feature/identity/repository"
 	identityservice "pkgsilo/feature/identity/service"
 	identitytools "pkgsilo/feature/identity/tools"
+	packageapi "pkgsilo/feature/package/api"
+	packagerepo "pkgsilo/feature/package/repository"
+	packageservice "pkgsilo/feature/package/service"
+	packagetools "pkgsilo/feature/package/tools"
 	passwordapi "pkgsilo/feature/password/api"
 	passwordrepo "pkgsilo/feature/password/repository"
 	passwordservice "pkgsilo/feature/password/service"
@@ -70,6 +76,7 @@ const (
 	groupsPath       = "/groups"
 	policiesPath     = "/policies"
 	repositoriesPath = "/repositories"
+	packagesPath     = "/repositories/{repositoryID}/packages"
 	// specPath is the path of the OpenAPI document, under apiPath.
 	specPath = "/openapi.json"
 	// mcpPath is the path of the MCP endpoint, at the root, outside apiPath.
@@ -78,7 +85,7 @@ const (
 	uiPath = "/*"
 )
 
-// NewHandler returns the HTTP API: the routes of every feature, backed by db, mounted under /api/v1
+// NewHandler returns the HTTP API: the routes of every feature, backed by db and storage, mounted under /api/v1
 // on the router that opts configures, and the MCP endpoint at /mcp, which serves the tools of the
 // features to agents. Every other path serves the web UI of package ui, which needs no authentication. The
 // OpenAPI document of the API is at /api/v1/openapi.json. All routes but the health check, the document and
@@ -90,7 +97,7 @@ const (
 // measured, and so are authentications and authorization decisions. Every request but a health check gets a
 // server span from tracerProvider. It panics if the web UI can't be read, a bug of the build.
 func NewHandler(
-	opts router.Options, db *sqlx.DB, apiKeyPepper []byte, sessionLifetimes sessionservice.Lifetimes,
+	opts router.Options, db *sqlx.DB, storage Storage, apiKeyPepper []byte, sessionLifetimes sessionservice.Lifetimes,
 	logger *slog.Logger, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
 ) http.Handler {
 	authorizer := authz.New(db, meterProvider, tracerProvider)
@@ -109,6 +116,9 @@ func NewHandler(
 	policies := policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authorizer, schema())
 	repositories := repositoryservice.NewRepositoryService(
 		repositoryrepo.NewPostgresRepository(db), authorizer)
+	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db),
+		packagerepo.NewBlobFileRepository(storage.Files), repositories, authorizer,
+		packagefile.NewParser(tracerProvider), storage.MaxPackageSize, logger, meterProvider)
 	permissions := permissionservice.NewPermissionService(typeActions(), authorizer, owners)
 
 	opts.UnmeasuredPaths = slices.Concat(opts.UnmeasuredPaths, []string{apiPath + healthPath})
@@ -127,6 +137,7 @@ func NewHandler(
 		passwordtools.New(passwords),
 		permissiontools.New(permissions),
 		repositorytools.New(repositories),
+		packagetools.New(packages),
 	))
 	r.Route(apiPath, func(r chi.Router) {
 		// Only the API: MCP clients aren't browsers, and the session cookie authenticates only the API.
@@ -144,10 +155,27 @@ func NewHandler(
 			r.Mount(groupsPath, groupapi.NewHandler(groups, logger).Routes())
 			r.Mount(policiesPath, policyapi.NewHandler(policies, logger).Routes())
 			r.Mount(repositoriesPath, repositoryapi.NewHandler(repositories, logger).Routes())
+			r.Mount(packagesPath, packageapi.NewHandler(packages, logger).Routes())
 		})
 	})
 	// After the API, which keeps the 404 problem of router.New for a path under /api/v1 that it doesn't route.
-	// The UI's own 404 is the same problem, and the router answers the other methods with its 405.
+	mountUI(r)
+
+	return r
+}
+
+// Storage is where NewHandler stores files, and how large they may be.
+type Storage struct {
+	// Files holds the files, such as the uploaded packages.
+	Files blobstore.Store
+	// MaxPackageSize is the size of the largest package that an upload may hold, in bytes.
+	MaxPackageSize int64
+}
+
+// mountUI mounts the web UI on r, for every path that no other route takes. The UI's own 404 is the problem of
+// r's NotFoundHandler, and r answers the other methods with its 405. It panics if the web UI can't be read, a bug
+// of the build.
+func mountUI(r *chi.Mux) {
 	webUI, err := spa.Handler(ui.FS(), r.NotFoundHandler())
 	if err != nil {
 		// The UI is embedded in the binary, so it can't be read only if the build is broken.
@@ -155,8 +183,6 @@ func NewHandler(
 	}
 	r.Method(http.MethodGet, uiPath, webUI)
 	r.Method(http.MethodHead, uiPath, webUI)
-
-	return r
 }
 
 // OpenStorage returns the store of the files, such as the packages, in the directory dir, which it creates if
@@ -194,6 +220,7 @@ func Docs() *openapi.Document {
 	spec.Mount(apiPath+groupsPath, groupapi.Docs())
 	spec.Mount(apiPath+policiesPath, policyapi.Docs())
 	spec.Mount(apiPath+repositoriesPath, repositoryapi.Docs())
+	spec.Mount(apiPath+packagesPath, packageapi.Docs())
 
 	doc, err := spec.Build()
 	if err != nil {
@@ -225,5 +252,6 @@ func typeActions() []authz.TypeActions {
 		passwordservice.Actions(),
 		policyservice.Actions(),
 		repositoryservice.Actions(),
+		packageservice.Actions(),
 	}
 }
