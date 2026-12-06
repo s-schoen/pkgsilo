@@ -1,0 +1,130 @@
+// Package api serves the package endpoints of the HTTP API.
+package api
+
+import (
+	"log/slog"
+	"mime"
+	"net/http"
+	"path"
+	"slices"
+	"uuid"
+
+	"github.com/go-chi/chi/v5"
+
+	"pkgsilo/core/authn"
+	"pkgsilo/core/envelope"
+	"pkgsilo/core/request"
+	"pkgsilo/feature/package/service"
+)
+
+// The path parameters of the package endpoints, which are mounted under the repository's path.
+const (
+	repositoryIDParam = "repositoryID"
+	packageIDParam    = "packageID"
+)
+
+// Handler serves the package endpoints.
+type Handler struct {
+	service service.PackageService
+	logger  *slog.Logger
+}
+
+// NewHandler returns a Handler that manages packages through svc and logs to logger.
+func NewHandler(svc service.PackageService, logger *slog.Logger) *Handler {
+	return &Handler{service: svc, logger: logger}
+}
+
+// Routes returns the package routes, to be mounted by the caller under the path of a repository, with the
+// parameter repositoryID.
+func (h *Handler) Routes() chi.Router {
+	r := chi.NewRouter()
+	r.Post("/", h.upload)
+	r.Get("/{"+packageIDParam+"}", h.get)
+	r.Get("/{"+packageIDParam+"}/file", h.download)
+
+	return r
+}
+
+func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
+	repositoryID, ok := repositoryID(w, r)
+	if !ok {
+		return
+	}
+
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || !slices.Contains(uploadMediaTypes, mediaType) {
+		envelope.WriteProblem(w, unsupportedMediaTypeProblem)
+		return
+	}
+
+	// The service reads the body only after it checked that the caller may read the repository, and caps it.
+	upload, err := h.service.Upload(r.Context(), authn.Actor(r), repositoryID, r.Body)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	if !upload.Created {
+		envelope.WriteResource(w, toPackageResponse(upload.Package))
+		return
+	}
+	envelope.WriteCreated(w, path.Join(r.URL.Path, upload.Package.ID.String()), toPackageResponse(upload.Package))
+}
+
+func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
+	repositoryID, packageID, ok := packageIDs(w, r)
+	if !ok {
+		return
+	}
+
+	pkg, err := h.service.Get(r.Context(), authn.Actor(r), repositoryID, packageID)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	envelope.WriteResource(w, toPackageResponse(pkg))
+}
+
+func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
+	repositoryID, packageID, ok := packageIDs(w, r)
+	if !ok {
+		return
+	}
+
+	file, err := h.service.Download(r.Context(), authn.Actor(r), repositoryID, packageID)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	defer func() {
+		if err := file.Content.Close(); err != nil {
+			h.logger.ErrorContext(r.Context(), "close package file", "error", err)
+		}
+	}()
+
+	w.Header().Set("Content-Type", fileMediaTypes[file.Format])
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{
+		"filename": file.Filename,
+	}))
+	// Sets Content-Length, and answers ranges and conditional requests.
+	http.ServeContent(w, r, "", file.CreatedAt, file.Content)
+}
+
+// repositoryID returns the repository ID from the request path, answering one that isn't a UUID like an unknown
+// one.
+func repositoryID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	return request.UUIDParam(w, r, repositoryIDParam, repositoryNotFoundProblem)
+}
+
+// packageIDs returns the repository and package IDs from the request path, answering one that isn't a UUID like
+// an unknown one.
+func packageIDs(w http.ResponseWriter, r *http.Request) (repository, pkg uuid.UUID, ok bool) {
+	repository, ok = repositoryID(w, r)
+	if !ok {
+		return uuid.UUID{}, uuid.UUID{}, false
+	}
+	pkg, ok = request.UUIDParam(w, r, packageIDParam, packageNotFoundProblem)
+
+	return repository, pkg, ok
+}

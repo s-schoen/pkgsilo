@@ -1,0 +1,44 @@
+package service
+
+import (
+	"reflect"
+
+	"pkgsilo/core/authz"
+)
+
+// The actions on packages: package:read, package:delete, package:read:<field> for every field of Package,
+// package:create and package:download. A package is in its repository, so that policies can say
+// `resource in Repository::"…"`, and carries its name, version and architecture as attributes, so that they can
+// say `resource.name like "foo-*"`.
+//
+// Nothing of a package is set by its uploader, and packages never change, so there are no create or update
+// field actions. package:create is decided on the new package, with the attributes parsed from its file. It's a
+// collection action, so that no package's allowed actions list it, and the permissions endpoint decides it with
+// authz.Decider.CanSome, which ignores the attributes: deciding it on a fresh package without them would deny
+// every policy that reads them. package:download reads the file, separately from reading the metadata.
+var (
+	actionCreate   = authz.NewAction("package:create")
+	actionDownload = authz.NewAction("package:download", authz.ActionGroupRead)
+
+	actions = authz.DeclareType(authz.TypeSpec{
+		Type:              "Package",
+		Parent:            "Repository",
+		Attributes:        []string{attributeName, attributeVersion, attributeArchitecture},
+		Model:             reflect.TypeFor[Package](),
+		Actions:           []authz.Action{actionDownload},
+		CollectionActions: []authz.Action{actionCreate},
+	})
+)
+
+// The attributes of a package that policies can read.
+const (
+	attributeName         = "name"
+	attributeVersion      = "version"
+	attributeArchitecture = "architecture"
+)
+
+// Actions returns the actions on packages, for the schema that policies are validated against and for the
+// handler tests.
+func Actions() authz.TypeActions {
+	return actions
+}

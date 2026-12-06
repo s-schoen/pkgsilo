@@ -1,0 +1,74 @@
+package api
+
+import (
+	"time"
+	"uuid"
+
+	"pkgsilo/core/envelope"
+	"pkgsilo/core/packagefile"
+	"pkgsilo/feature/package/service"
+)
+
+// The media types of an upload: any of them for a package of either format, since the repository's format
+// decides how it's parsed.
+const (
+	octetStreamMediaType = "application/octet-stream"
+	debMediaType         = "application/vnd.debian.binary-package"
+	rpmMediaType         = "application/x-rpm"
+)
+
+// uploadMediaTypes are the media types of an upload.
+var uploadMediaTypes = []string{octetStreamMediaType, debMediaType, rpmMediaType}
+
+// fileMediaTypes are the media types of a package's file, by format.
+var fileMediaTypes = map[string]string{
+	packagefile.FormatDeb: debMediaType,
+	packagefile.FormatRPM: rpmMediaType,
+}
+
+// PackageResponse is the representation of a package in responses. A field that the caller may not read is
+// absent.
+type PackageResponse struct {
+	ID             uuid.UUID                       `json:"id"`
+	Name           envelope.Field[string]          `json:"name,omitzero" jsonschema:"The name of the package, such as hello."`
+	Version        envelope.Field[string]          `json:"version,omitzero" jsonschema:"The version in its format's canonical form, without an epoch of 0: [epoch:]upstream[-revision] for deb, [epoch:]version-release for rpm."`
+	Architecture   envelope.Field[string]          `json:"architecture,omitzero" jsonschema:"The architecture that the package states, such as amd64, all, x86_64 or noarch."`
+	Filename       envelope.Field[string]          `json:"filename,omitzero" jsonschema:"The name of the file, derived from the name, version and architecture: name_version_architecture.deb without the epoch, or name-version-release.architecture.rpm."`
+	Size           envelope.Field[int64]           `json:"size,omitzero" jsonschema:"The size of the file in bytes."`
+	SHA256         envelope.Field[string]          `json:"sha256,omitzero" jsonschema:"The SHA-256 of the file, in lowercase hex."`
+	Summary        envelope.Field[string]          `json:"summary,omitzero" jsonschema:"The one-line summary: the first line of a deb's Description, an rpm's Summary."`
+	Description    envelope.Field[string]          `json:"description,omitzero" jsonschema:"The description, which may span lines: the rest of a deb's Description, an rpm's Description."`
+	Maintainer     envelope.Field[string]          `json:"maintainer,omitzero" jsonschema:"The maintainer: a deb's Maintainer, an rpm's Packager. Empty if the package states none."`
+	Homepage       envelope.Field[string]          `json:"homepage,omitzero" jsonschema:"The homepage: a deb's Homepage, an rpm's URL. Empty if the package states none."`
+	CreatedBy      envelope.Field[uuid.UUID]       `json:"createdBy,omitzero" jsonschema:"The identity that uploaded the package."`
+	CreatedAt      envelope.Field[time.Time]       `json:"createdAt,omitzero" jsonschema:"When the package was uploaded. Packages never change."`
+	AllowedActions envelope.Field[[]PackageAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow the caller to do to it, such as package:download. Absent only from an uploaded package that the caller may not read."`
+}
+
+// PackageAction is the name of an action that the caller may do to a package, as PackageResponse lists them: one
+// of service.Actions().Allowable().
+type PackageAction string
+
+// EnumValues returns the names of the actions that PackageResponse can list, the enum of its schema.
+func (PackageAction) EnumValues() []string {
+	return service.Actions().Allowable()
+}
+
+func toPackageResponse(p service.Package) PackageResponse {
+	return PackageResponse{
+		ID:             p.ID,
+		Name:           envelope.NewField(p.Name.Get()),
+		Version:        envelope.NewField(p.Version.Get()),
+		Architecture:   envelope.NewField(p.Architecture.Get()),
+		Filename:       envelope.NewField(p.Filename.Get()),
+		Size:           envelope.NewField(p.Size.Get()),
+		SHA256:         envelope.NewField(p.SHA256.Get()),
+		Summary:        envelope.NewField(p.Summary.Get()),
+		Description:    envelope.NewField(p.Description.Get()),
+		Maintainer:     envelope.NewField(p.Maintainer.Get()),
+		Homepage:       envelope.NewField(p.Homepage.Get()),
+		CreatedBy:      envelope.NewField(p.CreatedBy.Get()),
+		CreatedAt:      envelope.NewField(p.CreatedAt.Get()),
+		AllowedActions: envelope.NewActions[PackageAction](p.AllowedActions),
+	}
+}

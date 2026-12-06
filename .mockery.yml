@@ -72,3 +72,17 @@ packages:
   pkgsilo/feature/repository/service:
     interfaces:
       RepositoryService: {}
+  pkgsilo/feature/package/repository:
+    interfaces:
+      FileRepository: {}
+      PackageRepository: {}
+  pkgsilo/feature/package/service:
+    interfaces:
+      PackageService: {}
+      # In the package, as a test file: the service's own tests use it, and the mocks package imports the
+      # service.
+      Repositories:
+        config:
+          dir: "{{.InterfaceDir}}"
+          pkgname: service
+          filename: repositories_mock_test.go
