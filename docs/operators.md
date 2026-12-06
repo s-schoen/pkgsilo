@@ -35,6 +35,21 @@ unset PASSWORD
 The `administrators` policy lets its members reset any password, their own included, without the current one.
 Afterwards, create an API key of your own and delete the bootstrap key.
 
+## Storage and backups
+
+pkgsilo keeps its objects in PostgreSQL and the files of the packages in the directory `STORAGE_DIR`, which is required.
+
+- pkgsilo creates the directory if it's missing and refuses to start unless it can write in it.
+- Both images set `STORAGE_DIR=/var/lib/pkgsilo`, owned by user and group 65532, the user the images run as, and declare no volume.
+  Mount a named volume there, such as `-v pkgsilo-data:/var/lib/pkgsilo`, which takes the directory's owner from the image, or a host directory owned by 65532 (`chown -R 65532:65532 <dir>`).
+  Without a mount, the packages live in the container and are lost with it.
+- Files are written to the subdirectory `tmp` and moved into place once complete.
+  At every start, pkgsilo removes the files in `tmp` older than a day, left behind by writes that a crash interrupted.
+- More than one instance needs the same directory, shared, for example over NFS.
+- A backup needs the database and the directory together, taken at about the same time, and a restore needs both from the same backup: the rows refer to the files and the files are useless without the rows.
+  Back up the database first, then the directory: a package uploaded in between then leaves only an unused file, not a row without its file.
+- `MAX_PACKAGE_SIZE` caps an upload, in bytes, 1 GiB by default.
+
 ## Passwords
 
 - An identity has at most one password, which an administrator sets with `PUT /api/v1/identities/{identityID}/password`.

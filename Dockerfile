@@ -37,6 +37,9 @@ ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -buildvcs=false -trimpath -tags webui \
     -ldflags "-s -w -X main.version=${VERSION}" -o /out/pkgsilo ./cmd/
+# The storage directory, empty, which the runtime stages copy with its owner: the distroless one has no shell to
+# create it.
+RUN mkdir /out/storage
 
 # The migrate CLI for the schema, with only the Postgres driver: about 6 MB instead of 59 MB.
 FROM --platform=$BUILDPLATFORM golang:1.27.4 AS migrate
@@ -71,6 +74,9 @@ LABEL org.opencontainers.image.title="pkgsilo" \
 COPY --from=build /out/pkgsilo /usr/local/bin/pkgsilo
 COPY --from=migrate /out/migrate /usr/local/bin/migrate
 COPY migrations /migrations
+# No VOLUME: an anonymous volume would lose the packages silently. Mount a named volume or a directory here.
+COPY --from=build --chown=65532:65532 /out/storage /var/lib/pkgsilo
+ENV STORAGE_DIR=/var/lib/pkgsilo
 USER 65532:65532
 EXPOSE 8080 9090
 # No HEALTHCHECK: the distroless image has no shell or curl; probe GET /api/v1/health instead.
@@ -89,6 +95,9 @@ LABEL org.opencontainers.image.title="pkgsilo" \
 COPY --from=build /out/pkgsilo /usr/local/bin/pkgsilo
 COPY --from=migrate /out/migrate /usr/local/bin/migrate
 COPY migrations /migrations
+# No VOLUME: an anonymous volume would lose the packages silently. Mount a named volume or a directory here.
+COPY --from=build --chown=65532:65532 /out/storage /var/lib/pkgsilo
+ENV STORAGE_DIR=/var/lib/pkgsilo
 USER 65532:65532
 EXPOSE 8080 9090
 ENTRYPOINT ["/usr/local/bin/pkgsilo"]

@@ -20,5 +20,6 @@ ui/src/api/gen
 ui/src/paraglide
 ui/src/app/routeTree.gen.ts
 .task
+.storage
 .rumdl_cache
 .playwright-mcp
