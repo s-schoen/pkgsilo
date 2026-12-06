@@ -104,6 +104,9 @@ func TestParseVersion(t *testing.T) {
 			canonical: "2:1.0-rc1-3ubuntu1",
 		},
 		{in: "1:2:3", want: Version{Epoch: 1, Upstream: "2:3"}, canonical: "1:2:3"},
+		// Without the epoch, the upstream version's colon would end one.
+		{in: "0:1.0:beta-1", want: Version{Upstream: "1.0:beta", Revision: "1"}, canonical: "0:1.0:beta-1"},
+		{in: "00:2:1.0-1", want: Version{Upstream: "2:1.0", Revision: "1"}, canonical: "0:2:1.0-1"},
 		{in: "1.0~rc1+dfsg", want: Version{Upstream: "1.0~rc1+dfsg"}, canonical: "1.0~rc1+dfsg"},
 	}
 	for _, tt := range tests {
@@ -113,6 +116,9 @@ func TestParseVersion(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, tt.canonical, got.String())
+			again, err := ParseVersion(got.String())
+			require.NoError(t, err, "the canonical form doesn't parse")
+			assert.Equal(t, got, again, "the canonical form is another version")
 		})
 	}
 }

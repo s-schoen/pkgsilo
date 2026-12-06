@@ -50,7 +50,8 @@ func Docs() openapi.Section {
 					"architecture answer 409, since a package is never overwritten. Each distribution given is one " +
 					"that the package is published into, the existing one's too; if any is missing, or the caller " +
 					"may not publish into it, nothing is stored. The whole body is received before the policies " +
-					"decide on the package parsed from it.",
+					"decide on the package parsed from it. The body may take any time to arrive, but one that stops " +
+					"arriving for 15 seconds, or breaks off, is answered with 400.",
 				Parameters: []openapi.Parameter{
 					repositoryID,
 					openapi.QueryStrings(distributionParam,
@@ -63,8 +64,8 @@ func Docs() openapi.Section {
 					openapi.Resource[PackageResponse]("The package, which the repository has with the same bytes."),
 				},
 				Problems: []envelope.ProblemType{
-					envelope.ForbiddenProblem, repositoryNotFoundType, distributionNotFoundType, packageExistsType,
-					packageTooLargeType, invalidPackageType,
+					envelope.BadRequestProblem, envelope.ForbiddenProblem, repositoryNotFoundType,
+					distributionNotFoundType, packageExistsType, packageTooLargeType, invalidPackageType,
 				},
 			},
 			{

@@ -1,4 +1,5 @@
-// Package server runs the HTTP server.
+// Package server runs the HTTP server, whose timeouts a handler that receives or sends a file of any size lifts
+// with LongBody and LongResponse.
 package server
 
 import (
@@ -12,6 +13,11 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
+// timeout is how long a request may take to arrive, from its header to the end of its body, and how long its
+// response may take to be written, from the end of its header. A long transfer applies it to each read or write
+// instead (see LongBody and LongResponse).
+const timeout = 15 * time.Second
+
 // Options configures the HTTP server.
 type Options struct {
 	// Addr is the TCP address to listen on, e.g. ":8080".
@@ -24,8 +30,8 @@ func Run(ctx context.Context, opts Options, logger *slog.Logger, handler http.Ha
 		Addr:              opts.Addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		ReadTimeout:       timeout,
+		WriteTimeout:      timeout,
 		IdleTimeout:       60 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
