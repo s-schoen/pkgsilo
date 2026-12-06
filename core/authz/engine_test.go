@@ -630,3 +630,127 @@ func TestEngine_CanSomeFailingForbid(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), policy.String()+"#1", "the error must name the policy and the statement")
 }
+
+// publishAction is an action with a context, like package:publish.
+var publishAction = NewAction("package:publish").WithContext("distribution")
+
+// packageResource returns a resource in the repository with a parent and attributes, like a package.
+func packageResource(repository uuid.UUID, version string) Resource {
+	return Resource{
+		Type:       "Package",
+		ID:         uuid.NewV4(),
+		Parent:     &Parent{Type: "Repository", ID: repository},
+		Attributes: map[string]string{"name": "foo", "version": version},
+	}
+}
+
+// TestEngine_ParentAttributesContext checks that policies can refer to a resource's parent and attributes,
+// and to an action's context, and that CanSome ignores attributes and context, so that it errs only toward
+// yes.
+func TestEngine_ParentAttributesContext(t *testing.T) {
+	t.Parallel()
+	const permitAll = `permit (principal, action, resource);`
+	toTesting, toStable := Context{"distribution": "testing"}, Context{"distribution": "stable"}
+
+	tests := []struct {
+		name string
+		// source holds the policies, with $repository for the repository of the resources.
+		source string
+		action Action
+		// wantInside and wantOutside are the decisions on a resource in the repository and one in another.
+		wantInside, wantOutside bool
+		// wantRC is the decision on a resource in the repository with a release candidate's version.
+		wantRC   bool
+		wantSome bool
+	}{
+		{
+			name:       "a permit in the parent",
+			source:     `permit (principal, action, resource in Repository::"$repository");`,
+			action:     testAction,
+			wantInside: true, wantRC: true, wantSome: true,
+		},
+		{
+			name:        "a forbid in the parent",
+			source:      permitAll + `forbid (principal, action, resource in Repository::"$repository");`,
+			action:      testAction,
+			wantOutside: true, wantSome: true,
+		},
+		{
+			name:       "a permit on an attribute",
+			source:     `permit (principal, action, resource is Package) when { resource.version like "1.0" };`,
+			action:     testAction,
+			wantInside: true, wantOutside: true, wantSome: true,
+		},
+		{
+			name:       "a forbid on an attribute",
+			source:     permitAll + `forbid (principal, action, resource) when { resource.version like "*~rc*" };`,
+			action:     testAction,
+			wantInside: true, wantOutside: true, wantSome: true,
+		},
+		{
+			name: "a permit on the context",
+			source: `permit (principal, action == Action::"package:publish", resource in Repository::"$repository")
+				when { context.distribution == "testing" };`,
+			action:     publishAction.With(toTesting),
+			wantInside: true, wantRC: true, wantSome: true,
+		},
+		{
+			name: "a permit on another context",
+			source: `permit (principal, action == Action::"package:publish", resource)
+				when { context.distribution == "testing" };`,
+			action:   publishAction.With(toStable),
+			wantSome: true,
+		},
+		{
+			name:       "a forbid on the context",
+			source:     permitAll + `forbid (principal, action, resource) when { context.distribution == "stable" };`,
+			action:     publishAction.With(toTesting),
+			wantInside: true, wantOutside: true, wantRC: true, wantSome: true,
+		},
+		{
+			name:     "a forbid on another context",
+			source:   permitAll + `forbid (principal, action, resource) when { context.distribution == "stable" };`,
+			action:   publishAction.With(toStable),
+			wantSome: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db := databasetest.New(t)
+			removeSeededPolicies(t, db)
+			ada := insertIdentity(t, db)
+			repository := uuid.NewV4()
+			addPolicy(t, db, strings.ReplaceAll(tt.source, "$repository", repository.String()))
+			engine := newEngine(db)
+
+			assertCan(t, tt.wantInside, engine, ada, tt.action, packageResource(repository, "1.0"))
+			assertCan(t, tt.wantOutside, engine, ada, tt.action, packageResource(uuid.NewV4(), "1.0"))
+			assertCan(t, tt.wantRC, engine, ada, tt.action, packageResource(repository, "1.0~rc1"))
+
+			decider, err := engine.For(t.Context(), ada)
+			require.NoError(t, err)
+			can, err := decider.CanSome(tt.action, "Package")
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantSome, can, "CanSome")
+		})
+	}
+}
+
+// TestEngine_MissingContext checks that a decision on an action with a context fails without it, rather
+// than failing on every policy that reads it.
+func TestEngine_MissingContext(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	removeSeededPolicies(t, db)
+	addPolicy(t, db, `permit (principal, action, resource);`)
+	ada := insertIdentity(t, db)
+
+	decider, err := newEngine(db).For(t.Context(), ada)
+	require.NoError(t, err)
+
+	can, err := decider.Can(publishAction, packageResource(uuid.NewV4(), "1.0"))
+
+	assert.False(t, can)
+	assert.ErrorContains(t, err, "declares the context [distribution]")
+}

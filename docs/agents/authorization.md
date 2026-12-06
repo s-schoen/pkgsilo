@@ -88,6 +88,23 @@ The service loads the rows, checks every one with `authz.Filter` and cuts out th
 - A type whose identity owns at most one resource, such as a password, also sets `OnePerOwner`: its resource's ID is the owner's.
   A create checks `TypeActions.NewResource(owner)`, which is the owner's resource for a one-per-owner type and a fresh ID otherwise; the service stores the new resource under that ID.
 
+## Parents, attributes and contexts
+
+Policies can read only what the schema declares, and a policy that reads something a decision lacks fails every decision: a forbid with an error, a permit by granting nothing.
+So whatever a type or action declares, every resource and decision must carry.
+
+- A resource that lives in another feature's object, such as a package in a repository, sets `Parent` in its `authz.TypeSpec` to that type, so that policies can say `resource in Repository::"…"`.
+  The parent is another declared type, never `Group`, whose members pass `Resource.Groups` instead.
+- A type whose policies may read some of its values, such as `resource.name like "foo-*"`, lists them in `TypeSpec.Attributes`: string attributes, named in lower camel case, never secrets and never `owner`.
+- A type with a parent or attributes builds every resource, a new one for a create too, with `TypeActions.Resource(id, parent, attributes)`, which panics on a missing parent or attribute (a type without a parent passes `uuid.Nil()`).
+  Like `Owner`, they must be there on every decision, lists included.
+- An action whose decision depends on the request rather than the resource, such as the distribution of `package:publish`, declares a context with `authz.NewAction(…).WithContext("distribution")`.
+  Every decision on it passes the values with `action.With(authz.Context{"distribution": name})`; a decision without exactly the declared members fails with an error.
+  Other actions keep the empty context.
+
+`app/testdata/schema.cedarschema` shows the parents, attributes and contexts, so that a change to them is deliberate.
+`Decider.CanSome` ignores attributes and context, so the permissions endpoint can decide such actions without an object.
+
 ## No filters on hidden data
 
 Never add a filter or search parameter on a field the caller can't read: it turns a timing side channel into "does this exact value exist?".

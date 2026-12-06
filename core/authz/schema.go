@@ -17,6 +17,12 @@ type Declaration struct {
 	// such as an API key. Every resource of the type must then carry its Resource.Owner. Group and
 	// Identity can't be owned.
 	Owned bool
+	// Parent is the Cedar entity type of the resource that each resource is in, if any, such as Repository.
+	// Every resource of the type must then carry its Resource.Parent.
+	Parent string
+	// Attributes are the names of the string attributes of the resources. Every resource of the type must
+	// then carry a value for each in Resource.Attributes.
+	Attributes []string
 	// Actions are the actions on the resources that aren't field actions.
 	Actions []Action
 	// Fields are the field actions of the writes of the resources.
@@ -29,9 +35,12 @@ type Declaration struct {
 // as the resource. The action groups that the actions are members of are declared as actions that apply to
 // nothing, since they're never requested themselves.
 //
-// The only attribute is the owner of the types declared as Owned, which every resource of them carries: an
+// A declared type is in its parent type, if it has one, and its attributes are the owner of the types
+// declared as Owned and the declared string attributes, all of which every resource of them carries: an
 // attribute that the schema declared and a resource lacked would pass validation and then fail every
-// decision. Secrets never become attributes, since a policy could reveal them through its decisions.
+// decision. Secrets never become attributes, since a policy could reveal them through its decisions. An
+// action's context holds the string members that it declares, which every decision on it passes, and is
+// empty otherwise.
 func Schema(declarations ...Declaration) string {
 	var b strings.Builder
 	writeEntityTypes(&b, declarations)
@@ -50,13 +59,16 @@ func Schema(declarations ...Declaration) string {
 }
 
 // writeEntityTypes writes the entity types of the schema to b: Group, Identity and each declared type once,
-// with an owner if any of its declarations is Owned.
+// in the parents and with the attributes of all its declarations: an owner if any of them is Owned, then
+// their declared attributes.
 func writeEntityTypes(b *strings.Builder, declarations []Declaration) {
 	b.WriteString("entity " + GroupType + ";\n")
 	b.WriteString("entity " + IdentityType + " in [" + GroupType + "];\n")
 
 	var declared []string
 	owned := map[string]bool{}
+	parents := map[string][]string{}
+	attributes := map[string][]string{}
 	for _, declaration := range declarations {
 		if declaration.Type == GroupType || declaration.Type == IdentityType {
 			continue
@@ -65,15 +77,45 @@ func writeEntityTypes(b *strings.Builder, declarations []Declaration) {
 			declared = append(declared, declaration.Type)
 		}
 		owned[declaration.Type] = owned[declaration.Type] || declaration.Owned
+		parents[declaration.Type] = appendNew(parents[declaration.Type], declaration.Parent)
+		attributes[declaration.Type] = appendNew(attributes[declaration.Type], declaration.Attributes...)
 	}
 
 	for _, entityType := range declared {
 		b.WriteString("entity " + entityType)
-		if owned[entityType] {
-			b.WriteString(" { " + OwnerAttribute + ": " + IdentityType + " }")
+		if len(parents[entityType]) > 0 {
+			b.WriteString(" in [" + strings.Join(parents[entityType], ", ") + "]")
 		}
-		b.WriteString(";\n")
+		b.WriteString(entityShape(owned[entityType], attributes[entityType]) + ";\n")
 	}
+}
+
+// entityShape returns the shape of an entity type with an owner, if it's owned, and string attributes, with
+// a leading space, or nothing for one without attributes.
+func entityShape(owned bool, attributes []string) string {
+	var members []string
+	if owned {
+		members = append(members, OwnerAttribute+": "+IdentityType)
+	}
+	for _, attribute := range attributes {
+		members = append(members, attribute+": String")
+	}
+	if len(members) == 0 {
+		return ""
+	}
+
+	return " { " + strings.Join(members, ", ") + " }"
+}
+
+// appendNew appends the values to list that are neither empty nor in it already.
+func appendNew(list []string, values ...string) []string {
+	for _, value := range values {
+		if value != "" && !slices.Contains(list, value) {
+			list = append(list, value)
+		}
+	}
+
+	return list
 }
 
 // actionGroups returns the action groups that the declared actions are members of, without those that are
@@ -106,7 +148,16 @@ func writeAction(b *strings.Builder, action Action, resourceType string) {
 		}
 		b.WriteString(" in [" + strings.Join(names, ", ") + "]")
 	}
-	b.WriteString(" appliesTo { principal: " + IdentityType + ", resource: " + resourceType + ", context: {} };\n")
+	context := "{}"
+	if len(action.contextMembers) > 0 {
+		members := make([]string, len(action.contextMembers))
+		for i, member := range action.contextMembers {
+			members[i] = member + ": String"
+		}
+		context = "{ " + strings.Join(members, ", ") + " }"
+	}
+	b.WriteString(" appliesTo { principal: " + IdentityType + ", resource: " + resourceType + ", context: " +
+		context + " };\n")
 }
 
 // actions returns all actions of the declaration, the field actions included.

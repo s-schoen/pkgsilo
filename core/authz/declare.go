@@ -30,6 +30,16 @@ type TypeSpec struct {
 	// OnePerOwner declares an Owned type whose identity owns at most one resource, whose ID is the
 	// identity's, such as Password. Without it, each resource has an ID of its own. NewResource follows it.
 	OnePerOwner bool
+	// Parent is the Cedar entity type of the resource that each resource is in, such as Repository for
+	// Package, so that policies can say `resource in Repository::"…"`. It's another declared type, but not
+	// Group, whose members carry their groups in Resource.Groups. Every resource then carries its parent,
+	// which Resource builds.
+	Parent string
+	// Attributes are the names of the string attributes that every resource carries, in lower camel case,
+	// such as name for `resource.name like "foo-*"`. Every resource then carries a value for each, which
+	// Resource builds. Secrets never become attributes, since a policy could reveal them through its
+	// decisions, and owner is taken by Owned.
+	Attributes []string
 	// Model is the domain model as an actor sees it: every member but ID and AllowedActions is a Field,
 	// tagged with the name of the field, such as `authz:"username"`. Each one gets an action
 	// <type>:read:<field>. Its member AllowedActions, of the type AllowedActions, is required.
@@ -74,6 +84,11 @@ func DeclareType(spec TypeSpec) TypeActions {
 	if spec.OnePerOwner && !spec.Owned {
 		panic(fmt.Sprintf("authz: type %s is OnePerOwner but not Owned", spec.Type))
 	}
+	if spec.Parent == GroupType || spec.Parent == spec.Type {
+		panic(fmt.Sprintf("authz: type %s has the parent %s, which is no other declared type than Group",
+			spec.Type, spec.Parent))
+	}
+	checkAttributes(spec.Type, spec.Attributes)
 
 	prefix := strings.ToLower(spec.Type)
 	actions := TypeActions{
@@ -96,10 +111,12 @@ func DeclareType(spec TypeSpec) TypeActions {
 	actions.allowable = append(append([]Action{actions.delete}, actions.updateFields.actions...), spec.Actions...)
 
 	actions.declaration = Declaration{
-		Type:    spec.Type,
-		Owned:   spec.Owned,
-		Actions: slices.Concat([]Action{actions.read, actions.delete}, spec.Actions, spec.CollectionActions),
-		Fields:  []FieldActions{actions.readFields, actions.createFields, actions.updateFields},
+		Type:       spec.Type,
+		Owned:      spec.Owned,
+		Parent:     spec.Parent,
+		Attributes: slices.Clone(spec.Attributes),
+		Actions:    slices.Concat([]Action{actions.read, actions.delete}, spec.Actions, spec.CollectionActions),
+		Fields:     []FieldActions{actions.readFields, actions.createFields, actions.updateFields},
 	}
 
 	return actions
@@ -150,6 +167,41 @@ func (a TypeActions) NewResource(owner *Owner) Resource {
 	}
 
 	return Resource{Type: a.declaration.Type, ID: id, Owner: owner}
+}
+
+// Resource returns the resource of the type with the given ID, in the parent with the given ID, with the
+// given values of its attributes, for a type that declares a Parent or Attributes. A type without a Parent
+// takes uuid.Nil() as the parent.
+//
+// It panics if the parent is missing or the values aren't those of the declared attributes, no more and no
+// less, and for a type that is Owned, whose resources carry their owner: each is a bug in the caller, since a
+// policy that reads a missing attribute would fail every decision, and `resource in` a missing parent would
+// silently not match, so that a forbid written that way would allow what it should deny.
+func (a TypeActions) Resource(id, parent uuid.UUID, attributes map[string]string) Resource {
+	declaration := a.declaration
+	if declaration.Owned {
+		panic(fmt.Sprintf("authz: type %s is Owned, so its resources need their owner", declaration.Type))
+	}
+	if (declaration.Parent != "") != (parent != uuid.Nil()) {
+		panic(fmt.Sprintf("authz: a resource of type %s has the parent %s, but the type declares the parent %q",
+			declaration.Type, parent, declaration.Parent))
+	}
+	if len(attributes) != len(declaration.Attributes) {
+		panic(fmt.Sprintf("authz: a resource of type %s has %d attributes, but the type declares %v",
+			declaration.Type, len(attributes), declaration.Attributes))
+	}
+	for _, name := range declaration.Attributes {
+		if _, ok := attributes[name]; !ok {
+			panic(fmt.Sprintf("authz: a resource of type %s lacks the declared attribute %s", declaration.Type, name))
+		}
+	}
+
+	resource := Resource{Type: declaration.Type, ID: id, Attributes: attributes}
+	if declaration.Parent != "" {
+		resource.Parent = &Parent{Type: declaration.Parent, ID: parent}
+	}
+
+	return resource
 }
 
 // Actions returns every action declared on the resource type, in the order of the schema: <type>:read,
@@ -285,6 +337,17 @@ func checkUnique(t reflect.Type, names []string) []string {
 	}
 
 	return names
+}
+
+// checkAttributes checks that the attribute names of the type are unique, in lower camel case and not
+// owner, which Owned declares.
+func checkAttributes(resourceType string, names []string) {
+	for i, name := range names {
+		if !fieldName.MatchString(name) || name == OwnerAttribute || slices.Contains(names[:i], name) {
+			panic(fmt.Sprintf("authz: the attribute %q of type %s isn't unique, in lower camel case and other "+
+				"than %s", name, resourceType, OwnerAttribute))
+		}
+	}
 }
 
 // checkStruct checks that t is a struct type.

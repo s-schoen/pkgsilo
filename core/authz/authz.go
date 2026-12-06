@@ -13,6 +13,13 @@
 // actions like any other, but core names the types, since every decision and the schema use them. Every
 // other resource type is a feature's own and never appears here.
 //
+// A type can declare what policies may read of its resources: an owner, a parent of another declared type,
+// such as a package's repository for `resource in Repository::"…"`, and string attributes, such as
+// `resource.name`. An action can declare a context of strings, such as the distribution of package:publish
+// for `context.distribution`. The schema that policies are validated against shows them all, and every
+// resource and decision must carry them, since a policy that reads a missing one would fail every decision.
+// CanSome ignores attributes and context, so that it errs only toward yes.
+//
 // # Accepted risks
 //
 //   - Timing: a list checks all rows of its type, so its response time reveals a rough total row count of
@@ -23,6 +30,10 @@
 //     (https://doi.org/10.1145/3588943).
 //   - Uniqueness conflicts: a taken unique value, such as a username, reveals that it exists even if the
 //     caller can't see the object.
+//   - Received before decided: a decision that depends on what a request uploads, such as package:create
+//     on the attributes parsed from a package, is made only after the whole body is received. An actor that
+//     may read the parent but not create in it thus makes the server receive up to the size limit before
+//     its 403. The caller is signed in, the parent's read is checked first, and the size limit bounds it.
 //   - Lockout: a bad policy, or removing the last administrator, can lock everyone out. There's no bypass,
 //     last-member guard or dry run. Recovery means fixing the data directly in the database.
 package authz
@@ -30,6 +41,7 @@ package authz
 import (
 	"context"
 	"fmt"
+	"slices"
 	"uuid"
 
 	"github.com/cedar-policy/cedar-go/types"
@@ -59,8 +71,19 @@ const (
 // It carries its Cedar entity, since action groups only work if Cedar can find the action's parents. That
 // way, no decision can miss them, which would make a forbid written with `action in` allow what it should
 // deny.
+//
+// An action can declare a context, the record of strings that every decision on it passes and policies refer
+// to as context, such as the distribution of package:publish. Its decisions then take the action with the
+// values, from With.
 type Action struct {
 	entity types.Entity
+	// contextMembers are the names of the members of the declared context, in the order of their
+	// declaration, none for an action that declares none.
+	contextMembers []string
+	// context holds the values of the context members, which With sets.
+	context types.Record
+	// bound reports whether With set the context.
+	bound bool
 }
 
 // NewAction returns the action with the given name, such as identity:read, as a member of the given
@@ -82,6 +105,66 @@ func (a Action) Name() string {
 	return string(a.entity.UID.ID)
 }
 
+// WithContext returns the action declaring a context with the given members, each a string, such as
+// distribution for package:publish. Every decision on it must pass a value for each of them, with With; a
+// decision without them fails, since a policy that reads a missing member would fail every decision. It
+// panics on a member name that isn't in lower camel case or comes twice, which is a bug in the declaration.
+func (a Action) WithContext(members ...string) Action {
+	for i, member := range members {
+		if !fieldName.MatchString(member) || slices.Contains(members[:i], member) {
+			panic(fmt.Sprintf("authz: the context member %q of %s isn't unique and in lower camel case", member,
+				a.Name()))
+		}
+	}
+	a.contextMembers = slices.Clone(members)
+
+	return a
+}
+
+// ContextMembers returns the names of the members of the action's context, in the order of their
+// declaration, none for an action that declares none.
+func (a Action) ContextMembers() []string {
+	return slices.Clone(a.contextMembers)
+}
+
+// Context holds the values of the members of an action's context, by name.
+type Context map[string]string
+
+// With returns the action with the values of its context, for a decision. The values must be those of the
+// declared members, no more and no less, or the decision fails.
+func (a Action) With(values Context) Action {
+	record := make(types.RecordMap, len(values))
+	for name, value := range values {
+		record[types.String(name)] = types.String(value)
+	}
+	a.context = types.NewRecord(record)
+	a.bound = true
+
+	return a
+}
+
+// checkContext checks that the action carries exactly the values of its declared context: an action that
+// declares none needs none, and one that declares some needs a value for each with With. A decision without
+// them is a bug, which fails it rather than every decision of a policy that reads them.
+func (a Action) checkContext() error {
+	if !a.bound && len(a.contextMembers) == 0 {
+		return nil
+	}
+
+	var passed []string
+	for name := range a.context.All() {
+		passed = append(passed, string(name))
+	}
+	slices.Sort(passed)
+	declared := slices.Sorted(slices.Values(a.contextMembers))
+	if !a.bound || !slices.Equal(passed, declared) {
+		return fmt.Errorf("the action %s declares the context %v, but the decision passes %v", a.Name(),
+			declared, passed)
+	}
+
+	return nil
+}
+
 // Resource is what an action is done to.
 type Resource struct {
 	// Type is the resource's Cedar entity type.
@@ -95,6 +178,21 @@ type Resource struct {
 	// always carry, and others never: a policy that refers to an owner that a resource lacks fails every
 	// decision on it.
 	Owner *Owner
+	// Parent is the resource that the resource is in, of the type that its TypeSpec declares as Parent, such
+	// as a package's repository, so that `resource in Repository::"…"` matches. A resource of a type that
+	// declares a parent must always carry it, and others never; TypeActions.Resource builds one.
+	Parent *Parent
+	// Attributes holds the values of the attributes that its TypeSpec declares, by name, such as a package's
+	// name. A resource of a type that declares attributes must carry every one of them, and others none: a
+	// policy that reads a missing attribute fails every decision on it. TypeActions.Resource builds one.
+	Attributes map[string]string
+}
+
+// Parent is the resource that another resource is in.
+type Parent struct {
+	// Type is the parent's Cedar entity type, such as Repository.
+	Type string
+	ID   uuid.UUID
 }
 
 // Owner is the identity that a resource belongs to. It must always carry the identity's groups, for the

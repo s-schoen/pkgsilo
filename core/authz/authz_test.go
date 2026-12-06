@@ -55,6 +55,58 @@ func TestAction_Name(t *testing.T) {
 }
 
 // toRowResource returns the resource of a row of the tests of Filter: its ID ends in the row's value.
+// TestAction_WithContext checks that an action declares its context members, and that declaring an
+// invalid one panics.
+func TestAction_WithContext(t *testing.T) {
+	t.Parallel()
+
+	publish := NewAction("package:publish").WithContext("distribution", "component")
+
+	assert.Equal(t, "package:publish", publish.Name())
+	assert.Equal(t, []string{"distribution", "component"}, publish.ContextMembers())
+	assert.Empty(t, testAction.ContextMembers())
+
+	for _, members := range [][]string{{"Distribution"}, {"dist:ribution"}, {"distribution", "distribution"}} {
+		assert.Panics(t, func() { NewAction("package:publish").WithContext(members...) }, members)
+	}
+}
+
+// TestAction_CheckContext checks that a decision passes exactly the declared context members.
+func TestAction_CheckContext(t *testing.T) {
+	t.Parallel()
+	publish := NewAction("package:publish").WithContext("distribution")
+
+	tests := []struct {
+		name    string
+		action  Action
+		wantErr bool
+	}{
+		{name: "no context declared or passed", action: testAction},
+		{name: "empty context passed", action: testAction.With(Context{})},
+		{name: "undeclared member passed", action: testAction.With(Context{"distribution": "a"}), wantErr: true},
+		{name: "declared context passed", action: publish.With(Context{"distribution": "a"})},
+		{name: "declared context not passed", action: publish, wantErr: true},
+		{name: "member missing", action: publish.With(Context{}), wantErr: true},
+		{name: "other member", action: publish.With(Context{"component": "a"}), wantErr: true},
+		{
+			name: "extra member", action: publish.With(Context{"distribution": "a", "component": "b"}),
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.action.checkContext()
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
 func toRowResource(row int) Resource {
 	return Resource{Type: IdentityType, ID: uuid.UUID{15: byte(row)}}
 }

@@ -12,6 +12,8 @@ import (
 	"github.com/cedar-policy/cedar-go/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"pkgsilo/core/authz"
 )
 
 // TestExperimentalCedarOnlyInChecks checks that checks.go and the Engine's CanSome are the only users of
@@ -85,4 +87,74 @@ func TestAppendReferencesOfValue(t *testing.T) {
 	))
 
 	assert.ElementsMatch(t, []types.EntityUID{group("a"), group("b"), identity("a"), group("d"), identity("e")}, got)
+}
+
+// TestChecker_ParentAttributesContext checks that policies are validated against a type's parent and
+// attributes and an action's context, so that saving one that reads an undeclared attribute or context
+// member fails.
+func TestChecker_ParentAttributesContext(t *testing.T) {
+	t.Parallel()
+	checker, err := newChecker(authz.Schema(
+		authz.Declaration{Type: "Repository", Actions: []authz.Action{authz.NewAction("repository:read")}},
+		authz.Declaration{
+			Type:       "Package",
+			Parent:     "Repository",
+			Attributes: []string{"name", "version"},
+			Actions: []authz.Action{
+				authz.NewAction("package:read"),
+				authz.NewAction("package:publish").WithContext("distribution"),
+			},
+		},
+	))
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		source  string
+		wantErr bool
+	}{
+		{
+			name:   "in a parent",
+			source: `permit (principal, action, resource in Repository::"r");`,
+		},
+		{
+			name:   "a declared attribute",
+			source: `forbid (principal, action, resource is Package) when { resource.version like "*~rc*" };`,
+		},
+		{
+			name: "a declared context member",
+			source: `permit (principal, action == Action::"package:publish", resource)
+				when { context.distribution == "testing" };`,
+		},
+		{
+			name:    "an undeclared attribute",
+			source:  `permit (principal, action, resource is Package) when { resource.release == "1" };`,
+			wantErr: true,
+		},
+		{
+			name: "an undeclared context member",
+			source: `permit (principal, action == Action::"package:publish", resource)
+				when { context.component == "main" };`,
+			wantErr: true,
+		},
+		{
+			name: "the context of an action without one",
+			source: `permit (principal, action == Action::"package:read", resource)
+				when { context.distribution == "testing" };`,
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := checker.check(tt.source)
+			if tt.wantErr {
+				var invalid *InvalidPolicyError
+				assert.ErrorAs(t, err, &invalid)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
 }
