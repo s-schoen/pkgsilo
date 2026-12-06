@@ -11,7 +11,7 @@ import { toastQueue } from "@/components/ui/toast";
 import { identityGroupsQueryKey } from "@/features/groups/api/groups-collection.ts";
 import { m } from "@/paraglide/messages.js";
 import { createTestClients } from "@/test/clients.ts";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { signedIn, testIdentity } from "@/test/session.ts";
 
@@ -176,44 +176,38 @@ describe("/groups/$id's members", () => {
     stored = [adaMember, graceMember, unreadableMember];
   });
 
-  // The first render of the group's page in a worker takes some seconds while task ui:test runs the
-  // stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second for a
-  // findBy query.
-  it(
-    "lists the members in the order added, with their properties",
-    { timeout: 15_000 },
-    async () => {
-      // In another order than added: the tab orders them itself.
-      stored = [graceMember, unreadableMember, adaMember];
-      server.use(...signedIn(), ...lists(builders));
-      renderRoute(`/groups/${builders.id}`);
+  it("lists the members in the order added, with their properties", async () => {
+    // In another order than added: the tab orders them itself.
+    stored = [graceMember, unreadableMember, adaMember];
+    server.use(...signedIn(), ...lists(builders));
+    renderRoute(`/groups/${builders.id}`);
 
-      expect(
-        await screen.findByRole("tab", { name: m.groupMembers() }, { timeout: 10_000 }),
-      ).toHaveAttribute("aria-selected", "true");
-      const rows = await findMembers();
-      expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
-        ada.displayName,
-        grace.displayName,
-        unreadableId,
-      ]);
-      // No Display popover in the tab.
-      expect(screen.queryByRole("button", { name: m.dataTableDisplay() })).not.toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: m.groupMembers() })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const rows = await findMembers();
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+      ada.displayName,
+      grace.displayName,
+      unreadableId,
+    ]);
+    // No Display popover in the tab.
+    expect(screen.queryByRole("button", { name: m.dataTableDisplay() })).not.toBeInTheDocument();
 
-      const adaRow = within(rowOf(ada.displayName));
-      expect(adaRow.getByText(m.identityYou())).toBeInTheDocument();
-      const graceRow = within(rowOf(grace.displayName));
-      expect(graceRow.queryByText(m.identityYou())).not.toBeInTheDocument();
-      expect(graceRow.getByText("grace")).toBeInTheDocument();
-      expect(graceRow.getByText(ada.displayName)).toBeInTheDocument();
-      expect(graceRow.getByText("2 days ago")).toBeInTheDocument();
-      expect(graceRow.getByRole("link", { name: grace.displayName })).toHaveAttribute(
-        "href",
-        `/identities/${grace.id}`,
-      );
-      expect(screen.getByRole("button", { name: m.groupMemberAdd() })).toBeInTheDocument();
-    },
-  );
+    const adaRow = within(rowOf(ada.displayName));
+    expect(adaRow.getByText(m.identityYou())).toBeInTheDocument();
+    const graceRow = within(rowOf(grace.displayName));
+    expect(graceRow.queryByText(m.identityYou())).not.toBeInTheDocument();
+    expect(graceRow.getByText("grace")).toBeInTheDocument();
+    expect(graceRow.getByText(ada.displayName)).toBeInTheDocument();
+    expect(graceRow.getByText("2 days ago")).toBeInTheDocument();
+    expect(graceRow.getByRole("link", { name: grace.displayName })).toHaveAttribute(
+      "href",
+      `/identities/${grace.id}`,
+    );
+    expect(screen.getByRole("button", { name: m.groupMemberAdd() })).toBeInTheDocument();
+  });
 
   it("shows the empty state, with Add member where the actor may add one", async () => {
     stored = [];

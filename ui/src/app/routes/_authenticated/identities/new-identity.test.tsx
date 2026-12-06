@@ -7,7 +7,7 @@ import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identi
 import { toastQueue } from "@/components/ui/toast";
 import { displayNameSchema, usernameSchema } from "@/features/identities/utils/identity-schema.ts";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
@@ -91,10 +91,7 @@ describe("/identities/new", () => {
     expect(screen.getByRole("navigation", { name: m.mainNavigation() })).toBeInTheDocument();
   });
 
-  // The first render of the identity's page in a worker takes some seconds while task ui:test runs
-  // the stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second for a
-  // findBy query.
-  it("creates the identity and replaces the page with its own", { timeout: 15_000 }, async () => {
+  it("creates the identity and replaces the page with its own", async () => {
     const bodies: Array<CreateIdentityRequest> = [];
     server.use(...signedIn(), listIdentities(), createIdentity(bodies));
     const user = userEvent.setup();
@@ -107,15 +104,10 @@ describe("/identities/new", () => {
 
     expect(create).toHaveAttribute("data-pending");
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Alan Turing" }, { timeout: 10_000 }),
+      await screen.findByRole("heading", { level: 1, name: "Alan Turing" }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/identities/${created}`);
-    // The toast follows the navigation, so it's awaited: the page's first render takes seconds.
-    expect(
-      await screen.findByText(m.identityCreated({ name: "Alan Turing" }), undefined, {
-        timeout: 10_000,
-      }),
-    ).toBeInTheDocument();
+    expect(screen.getByText(m.identityCreated({ name: "Alan Turing" }))).toBeInTheDocument();
     expect(bodies).toEqual([{ displayName: "Alan Turing", username: "alan" }]);
 
     // The create page is gone from the history: Back leads to the page before it.
@@ -135,7 +127,7 @@ describe("/identities/new", () => {
     await user.type(username(), "alan{Enter}");
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Alan Turing" }, { timeout: 10_000 }),
+      await screen.findByRole("heading", { level: 1, name: "Alan Turing" }),
     ).toBeInTheDocument();
     expect(bodies).toEqual([{ displayName: "Alan Turing", username: "alan" }]);
   });

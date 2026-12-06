@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { getCreateSessionMutationKey } from "@/api/gen/client/sessions/sessions.ts";
 import { isUnauthorized } from "@/features/session/utils/unauthorized.ts";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { signedIn, signedOut } from "@/test/session.ts";
 

@@ -14,7 +14,7 @@ import { identitiesCollection } from "@/features/identities/api/identities-colle
 import { PKGSILO_ID } from "@/features/identities/utils/identity-name.ts";
 import { m } from "@/paraglide/messages.js";
 import { createTestClients } from "@/test/clients.ts";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, signedOut, testIdentity } from "@/test/session.ts";
 

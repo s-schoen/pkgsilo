@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
@@ -173,38 +173,32 @@ describe("/identities/$id's API keys", () => {
     toastQueue.clear();
   });
 
-  // The first render of the identity's page in a worker, which this file's first test makes, takes some seconds while task ui:test runs
-  // the stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second for a
-  // findBy query.
-  it(
-    "lists the identity's keys, newest first, with their properties",
-    { timeout: 15_000 },
-    async () => {
-      setUp([legacy, ci, laptop]);
-      renderRoute(`/identities/${grace.id}`);
+  it("lists the identity's keys, newest first, with their properties", async () => {
+    setUp([legacy, ci, laptop]);
+    renderRoute(`/identities/${grace.id}`);
 
-      expect(
-        await screen.findByRole("tab", { name: m.apiKeys() }, { timeout: 10_000 }),
-      ).toHaveAttribute("aria-selected", "true");
-      const rows = await findKeys();
-      expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["ci", "laptop", "legacy"]);
-      // No Display popover in the tab.
-      expect(screen.queryByRole("button", { name: m.dataTableDisplay() })).not.toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: m.apiKeys() })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const rows = await findKeys();
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["ci", "laptop", "legacy"]);
+    // No Display popover in the tab.
+    expect(screen.queryByRole("button", { name: m.dataTableDisplay() })).not.toBeInTheDocument();
 
-      const ciRow = within(rowOf("ci"));
-      expect(ciRow.getByText(m.apiKeySuffixValue({ suffix: "ab12" }))).toBeInTheDocument();
-      expect(ciRow.getByText("in 4 weeks")).toBeInTheDocument();
-      expect(ciRow.getByText("yesterday")).toBeInTheDocument();
-      expect(ciRow.getByText(testIdentity.displayName)).toBeInTheDocument();
-      expect(ciRow.getByText("2 days ago")).toBeInTheDocument();
+    const ciRow = within(rowOf("ci"));
+    expect(ciRow.getByText(m.apiKeySuffixValue({ suffix: "ab12" }))).toBeInTheDocument();
+    expect(ciRow.getByText("in 4 weeks")).toBeInTheDocument();
+    expect(ciRow.getByText("yesterday")).toBeInTheDocument();
+    expect(ciRow.getByText(testIdentity.displayName)).toBeInTheDocument();
+    expect(ciRow.getByText("2 days ago")).toBeInTheDocument();
 
-      const laptopRow = within(rowOf("laptop"));
-      expect(laptopRow.getByText(m.apiKeyExpiresNever())).toBeInTheDocument();
-      expect(laptopRow.getByText(m.apiKeyNeverUsed())).toBeInTheDocument();
+    const laptopRow = within(rowOf("laptop"));
+    expect(laptopRow.getByText(m.apiKeyExpiresNever())).toBeInTheDocument();
+    expect(laptopRow.getByText(m.apiKeyNeverUsed())).toBeInTheDocument();
 
-      expect(within(rowOf("legacy")).getByText(m.apiKeyExpired())).toBeInTheDocument();
-    },
-  );
+    expect(within(rowOf("legacy")).getByText(m.apiKeyExpired())).toBeInTheDocument();
+  });
 
   it("shows the empty state, with Create API key where the actor may create one", async () => {
     setUp([]);

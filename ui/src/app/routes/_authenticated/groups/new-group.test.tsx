@@ -8,7 +8,7 @@ import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identi
 import { toastQueue } from "@/components/ui/toast";
 import { groupNameSchema } from "@/features/groups/utils/group-schema.ts";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
@@ -103,10 +103,7 @@ describe("/groups/new", () => {
     expect(screen.getByRole("navigation", { name: m.mainNavigation() })).toBeInTheDocument();
   });
 
-  // The first render of the group's page in a worker takes some seconds while task ui:test runs the
-  // stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second for a
-  // findBy query.
-  it("creates the group and replaces the page with its own", { timeout: 15_000 }, async () => {
+  it("creates the group and replaces the page with its own", async () => {
     const bodies: Array<CreateGroupRequest> = [];
     server.use(...signedIn(), ...lists(), createGroup(bodies));
     const user = userEvent.setup();
@@ -118,11 +115,7 @@ describe("/groups/new", () => {
 
     expect(create).toHaveAttribute("data-pending");
     expect(
-      await screen.findByRole(
-        "heading",
-        { level: 1, name: "release builders" },
-        { timeout: 10_000 },
-      ),
+      await screen.findByRole("heading", { level: 1, name: "release builders" }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/groups/${created}`);
     expect(screen.getByText(m.groupCreated({ name: "release builders" }))).toBeInTheDocument();
@@ -135,7 +128,7 @@ describe("/groups/new", () => {
     });
   });
 
-  it("submits with Enter in the field", { timeout: 15_000 }, async () => {
+  it("submits with Enter in the field", async () => {
     const bodies: Array<CreateGroupRequest> = [];
     server.use(...signedIn(), ...lists(), createGroup(bodies));
     const user = userEvent.setup();
@@ -143,12 +136,9 @@ describe("/groups/new", () => {
 
     await user.type(await findName(), "release builders{Enter}");
 
-    await waitFor(
-      () => {
-        expect(router.state.location.pathname).toBe(`/groups/${created}`);
-      },
-      { timeout: 10_000 },
-    );
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/groups/${created}`);
+    });
     expect(bodies).toEqual([{ name: "release builders" }]);
   });
 

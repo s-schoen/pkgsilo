@@ -7,7 +7,7 @@ import { patchIdentity } from "@/api/gen/client/identities/identities.ts";
 import { getListPermissionsMockHandler } from "@/api/gen/client/permissions/permissions.msw.ts";
 import { createClients } from "@/app/clients.ts";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { signedIn, testIdentity } from "@/test/session.ts";
 

@@ -8,7 +8,7 @@ import { IdentityResponseAllowedActionsItem } from "@/api/gen/client/model/ident
 import { toastQueue } from "@/components/ui/toast";
 import { PKGSILO_ID } from "@/features/identities/utils/identity-name.ts";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
@@ -155,10 +155,7 @@ describe("/identities", () => {
     expect(within(hiddenRow).getByText(m.identityUnknown())).toBeInTheDocument();
   });
 
-  // The first render of the identity's page in a worker takes some seconds while task ui:test runs
-  // the stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second for a
-  // findBy query.
-  it("links a row's title to its identity's page", { timeout: 15_000 }, async () => {
+  it("links a row's title to its identity's page", async () => {
     server.use(
       ...signedIn(),
       listIdentities(),
@@ -179,9 +176,7 @@ describe("/identities", () => {
     const [, , graceRow] = (await findRows()) as [HTMLElement, HTMLElement, HTMLElement];
     await user.click(within(graceRow).getByRole("link", { name: "grace" }));
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "grace" }, { timeout: 10_000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "grace" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/identities/${grace.id}`);
   });
 
