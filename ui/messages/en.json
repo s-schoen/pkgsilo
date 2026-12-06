@@ -538,5 +538,55 @@
         "countPlural=other": "You may not delete these distributions."
       }
     }
+  ],
+  "packages": "Packages",
+  "packageName": "Name",
+  "packageVersion": "Version",
+  "packageArchitecture": "Architecture",
+  "packageCreatedAt": "Uploaded",
+  "packagesEmpty": "No packages yet.",
+  "packageDelete": "Delete",
+  "packagesDeleteTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Delete {count} package?",
+        "countPlural=other": "Delete {count} packages?"
+      }
+    }
+  ],
+  "packagesDeleteDescription": "Their files go with them, and they leave every distribution they're published in. This can't be undone.",
+  "packageDeleted": "Deleted {name}.",
+  "packagesDeleted": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleted {count} package.",
+        "countPlural=other": "Deleted {count} packages."
+      }
+    }
+  ],
+  "packagesDeletedPartly": "Deleted {deleted} of {count} packages. The others couldn't be deleted.",
+  "packagesDeleteFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Deleting the package failed. Try again in a moment.",
+        "countPlural=other": "Deleting the packages failed. Try again in a moment."
+      }
+    }
+  ],
+  "packagesDeleteForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not delete this package.",
+        "countPlural=other": "You may not delete these packages."
+      }
+    }
   ]
 }

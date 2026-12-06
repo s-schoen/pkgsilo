@@ -3,20 +3,26 @@ import { z } from "zod/v4";
 
 import { NotFound } from "@/components/errors/not-found.tsx";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
+import { preloadRepositoryPackages } from "@/features/packages/api/repository-packages-collection.ts";
+import { RepositoryPageWithPackages } from "@/features/packages/components/repository-page-with-packages.tsx";
+import { repositoryPackagesTabId } from "@/features/packages/hooks/use-repository-packages-tab.tsx";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import { preloadRepositoryDistributions } from "@/features/repositories/api/repository-distributions-collection.ts";
-import { RepositoryPage } from "@/features/repositories/components/repository-page.tsx";
 import { repositoryTabs } from "@/features/repositories/utils/repository-tabs.ts";
 
-// The selected tab; a malformed one is dropped, which selects the first.
+// The selected tab, by the ids of the page's own tabs and of the tabs that the features add; a
+// malformed one is dropped, which selects the first visible tab.
 const searchSchema = z.object({
-  tab: z.enum(repositoryTabs).optional().catch(undefined),
+  tab: z
+    .enum([repositoryPackagesTabId, ...repositoryTabs])
+    .optional()
+    .catch(undefined),
 });
 
 // A repository's page, with the identities that resolve who created and changed it and its
-// distributions, and its distributions where the actor may read them. A repository that isn't in
-// the collection, since it doesn't exist or the actor can't read it, is a page that doesn't exist,
-// which RepositoryPage renders.
+// distributions, its packages where the actor may read packages, and its distributions where the
+// actor may read them. A repository that isn't in the collection, since it doesn't exist or the
+// actor can't read it, is a page that doesn't exist, which RepositoryPage renders.
 export const Route = createFileRoute("/_authenticated/repositories/$id")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
@@ -27,8 +33,9 @@ export const Route = createFileRoute("/_authenticated/repositories/$id")({
         // The repository's allowedActions tell whether the actor may read its distributions.
         .then(async () => preloadRepositoryDistributions(context.dbClient, params.id)),
       context.dbClient.collection(identitiesCollection).preload(),
+      preloadRepositoryPackages(context.queryClient, context.dbClient, params.id),
     ]);
   },
-  component: RepositoryPage,
+  component: RepositoryPageWithPackages,
   notFoundComponent: NotFound,
 });
