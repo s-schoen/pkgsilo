@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,11 @@ type Config struct {
 	DatabaseURL string `env:"DATABASE_URL,notEmpty"`
 	// DatabaseMaxConns caps the open connections in the pool.
 	DatabaseMaxConns int `env:"DATABASE_MAX_CONNS" envDefault:"10"`
+	// StorageDir is the directory of the stored files, such as the packages. A backup needs it and the database
+	// together.
+	StorageDir string `env:"STORAGE_DIR,notEmpty"`
+	// MaxPackageSize caps the size of an uploaded package, in bytes.
+	MaxPackageSize ByteSize `env:"MAX_PACKAGE_SIZE" envDefault:"1073741824"`
 	// APIKeyPepper is the secret key of the stored API key hashes. Changing it invalidates every API key.
 	APIKeyPepper Pepper `env:"API_KEY_PEPPER,notEmpty"`
 	// SessionIdleTimeout is how long a session lasts without a request, and SessionMaxAge how long it lasts at
@@ -126,6 +132,24 @@ func (p *Pepper) UnmarshalText(text []byte) error {
 	}
 
 	*p = slices.Clone(text)
+
+	return nil
+}
+
+// ByteSize is a positive number of bytes.
+type ByteSize int64
+
+// UnmarshalText parses a positive whole number of bytes, such as 1073741824 for 1 GiB.
+func (b *ByteSize) UnmarshalText(text []byte) error {
+	n, err := strconv.ParseInt(string(text), 10, 64)
+	if err != nil {
+		return fmt.Errorf("parse bytes: %w", err)
+	}
+	if n <= 0 {
+		return fmt.Errorf("must be positive, not %d", n)
+	}
+
+	*b = ByteSize(n)
 
 	return nil
 }
