@@ -31,8 +31,9 @@ Run the tasks from the repo root: each one generates the files it needs first, w
   Fix a response in `src/mocks/handlers.ts` once a view needs stable data.
   Sign out and in again with the username `reader` (may only read) or `self` (may also edit its own identity, change its own password and manage its own API keys), any password, to see the UI with fewer permissions (`src/mocks/personas.ts`).
   Identities, passwords, API keys, groups with their members, policies and repositories with their distributions keep their changes until a reload (a policy source needs a `permit` or `forbid`); changing a password needs the current one, `password` (`src/mocks/credentials-data.ts`), and setting the signed-in identity's password signs it out.
-- `task ui:test`: every test and story, with coverage, as CI runs them.
-  `task ui:test:unit` runs the tests alone, without a browser; `task ui:test:watch` reruns them all on every change.
+- `task ui:test`: every test and story, with coverage.
+  `task ui:test:unit` runs the tests alone, without a browser, and `task ui:test:stories` the stories alone: CI runs these two in separate jobs.
+  `task ui:test:watch` reruns them all on every change.
 - `task ui:lint`: oxlint with the type check, then stylelint on the CSS; every warning fails.
   `task ui:lint:fix` applies the fixes of both, such as stylelint's property order.
 - `task ui:fmt`: oxfmt, which also sorts the imports and `package.json`.
