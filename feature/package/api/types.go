@@ -40,9 +40,10 @@ type PackageResponse struct {
 	Description    envelope.Field[string]          `json:"description,omitzero" jsonschema:"The description, which may span lines: the rest of a deb's Description, an rpm's Description."`
 	Maintainer     envelope.Field[string]          `json:"maintainer,omitzero" jsonschema:"The maintainer: a deb's Maintainer, an rpm's Packager. Empty if the package states none."`
 	Homepage       envelope.Field[string]          `json:"homepage,omitzero" jsonschema:"The homepage: a deb's Homepage, an rpm's URL. Empty if the package states none."`
+	Distributions  envelope.Field[[]string]        `json:"distributions,omitzero" jsonschema:"The names of the distributions of the repository that the package is published in, in order."`
 	CreatedBy      envelope.Field[uuid.UUID]       `json:"createdBy,omitzero" jsonschema:"The identity that uploaded the package."`
 	CreatedAt      envelope.Field[time.Time]       `json:"createdAt,omitzero" jsonschema:"When the package was uploaded. Packages never change."`
-	AllowedActions envelope.Field[[]PackageAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow the caller to do to it, such as package:download. Absent only from an uploaded package that the caller may not read."`
+	AllowedActions envelope.Field[[]PackageAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow the caller to do to it, such as package:download. package:publish is listed if it's allowed into at least one of the repository's distributions, and package:unpublish if it's allowed from at least one the package is in. Absent only from an uploaded package that the caller may not read."`
 }
 
 // PackageAction is the name of an action that the caller may do to a package, as PackageResponse lists them: one
@@ -67,6 +68,7 @@ func toPackageResponse(p service.Package) PackageResponse {
 		Description:    envelope.NewField(p.Description.Get()),
 		Maintainer:     envelope.NewField(p.Maintainer.Get()),
 		Homepage:       envelope.NewField(p.Homepage.Get()),
+		Distributions:  envelope.NewField(p.Distributions.Get()),
 		CreatedBy:      envelope.NewField(p.CreatedBy.Get()),
 		CreatedAt:      envelope.NewField(p.CreatedAt.Get()),
 		AllowedActions: envelope.NewActions[PackageAction](p.AllowedActions),

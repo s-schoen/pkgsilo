@@ -43,6 +43,7 @@ var (
 		Description:    authz.Visible("Says hello\nto the world."),
 		Maintainer:     authz.Visible("Jane Doe <jane@example.com>"),
 		Homepage:       authz.Visible("https://example.com/hello"),
+		Distributions:  authz.Visible([]string{"stable", "testing"}),
 		CreatedBy:      authz.Visible(uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e")),
 		CreatedAt:      authz.Visible(time.Date(2026, time.December, 6, 10, 0, 0, 0, time.UTC)),
 		AllowedActions: authz.AllowedActions{"package:delete", "package:download"},
@@ -59,6 +60,7 @@ var (
 		"description": "Says hello\nto the world.",
 		"maintainer": "Jane Doe <jane@example.com>",
 		"homepage": "https://example.com/hello",
+		"distributions": ["stable", "testing"],
 		"createdBy": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
 		"createdAt": "2026-12-06T10:00:00Z",
 		"allowedActions": ["package:delete", "package:download"]
@@ -69,6 +71,7 @@ const (
 	packagesPath = "/repositories/0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4/packages"
 	helloPath    = packagesPath + "/1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 	helloFile    = helloPath + "/file"
+	stablePath   = helloPath + "/distributions/stable"
 )
 
 // newTestClient returns a client for a handler that is backed by a mock service and mounted on the application
@@ -110,7 +113,7 @@ func TestHandler_Upload(t *testing.T) {
 		t.Run(contentType, func(t *testing.T) {
 			t.Parallel()
 			api, svc := newTestClient(t, loggertest.Discard())
-			svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, isBody("package")).
+			svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, isBody("package"), []string(nil)).
 				Return(service.Upload{Package: hello, Created: true}, nil)
 
 			api.Do(uploadRequest(t, contentType)).AssertCreated(helloPath, helloJSON)
@@ -118,12 +121,28 @@ func TestHandler_Upload(t *testing.T) {
 	}
 }
 
+// TestHandler_Upload_Distributions checks that the distributions to publish into reach the service as sent, in
+// their order, even names that no distribution can have.
+func TestHandler_Upload_Distributions(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, mock.Anything,
+		[]string{"testing", "stable", "Not a name", ""}).
+		Return(service.Upload{Package: hello, Created: true}, nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+		packagesPath+"?distribution=testing&distribution=stable&distribution=Not%20a%20name&distribution=",
+		strings.NewReader("package"))
+	req.Header.Set("Content-Type", "application/octet-stream")
+
+	api.Do(req).AssertCreated(helloPath, helloJSON)
+}
+
 // TestHandler_Upload_Existing checks that an upload of a package that the repository has with the same bytes
 // answers 200 with it.
 func TestHandler_Upload_Existing(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, mock.Anything).
+	svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, mock.Anything, mock.Anything).
 		Return(service.Upload{Package: hello}, nil)
 
 	api.Do(uploadRequest(t, "application/octet-stream")).AssertResource(helloJSON)
@@ -134,7 +153,7 @@ func TestHandler_Upload_Existing(t *testing.T) {
 func TestHandler_Upload_Unreadable(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, mock.Anything).
+	svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, mock.Anything, mock.Anything).
 		Return(service.Upload{Package: service.Package{ID: hello.ID}, Created: true}, nil)
 
 	api.Do(uploadRequest(t, "application/octet-stream")).
@@ -167,10 +186,11 @@ func TestHandler_Upload_Errors(t *testing.T) {
 		err  error
 		want envelope.Problem
 	}{
-		"repository not found": {err: service.ErrRepositoryNotFound, want: repositoryNotFoundProblem},
-		"denied":               {err: authz.ErrDenied, want: forbiddenProblem},
-		"exists":               {err: service.ErrPackageExists, want: packageExistsProblem},
-		"too large":            {err: service.ErrPackageTooLarge, want: packageTooLargeProblem},
+		"repository not found":   {err: service.ErrRepositoryNotFound, want: repositoryNotFoundProblem},
+		"denied":                 {err: authz.ErrDenied, want: forbiddenProblem},
+		"exists":                 {err: service.ErrPackageExists, want: packageExistsProblem},
+		"too large":              {err: service.ErrPackageTooLarge, want: packageTooLargeProblem},
+		"distribution not found": {err: service.ErrDistributionNotFound, want: distributionNotFoundProblem},
 		"invalid": {
 			err:  &service.InvalidPackageError{Reason: "invalid deb package: not an ar archive"},
 			want: invalidPackageProblem("invalid deb package: not an ar archive"),
@@ -180,7 +200,7 @@ func TestHandler_Upload_Errors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			api, svc := newTestClient(t, loggertest.Discard())
-			svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, mock.Anything).
+			svc.EXPECT().Upload(mock.Anything, apitest.Actor, internalID, mock.Anything, mock.Anything).
 				Return(service.Upload{}, tt.err)
 
 			api.Do(uploadRequest(t, "application/octet-stream")).AssertProblem(tt.want)
@@ -244,6 +264,7 @@ func TestHandler_List_Filters(t *testing.T) {
 		},
 		{query: "?name=Not%20a%20name", filter: service.ListFilter{Name: new("Not a name")}},
 		{query: "?architecture=", filter: service.ListFilter{Architecture: new("")}},
+		{query: "?distribution=stable", filter: service.ListFilter{Distribution: new("stable")}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
@@ -354,6 +375,21 @@ func TestHandler_InvalidIDs(t *testing.T) {
 			method: http.MethodGet, path: otherPath + hello.ID.String() + "/file", want: repositoryNotFoundProblem,
 		},
 		"download package": {method: http.MethodGet, path: packagesPath + "/nope/file", want: packageNotFoundProblem},
+		"publish repository": {
+			method: http.MethodPut, path: otherPath + hello.ID.String() + "/distributions/stable",
+			want: repositoryNotFoundProblem,
+		},
+		"publish package": {
+			method: http.MethodPut, path: packagesPath + "/nope/distributions/stable", want: packageNotFoundProblem,
+		},
+		"unpublish repository": {
+			method: http.MethodDelete, path: otherPath + hello.ID.String() + "/distributions/stable",
+			want: repositoryNotFoundProblem,
+		},
+		"unpublish package": {
+			method: http.MethodDelete, path: packagesPath + "/nope/distributions/stable",
+			want: packageNotFoundProblem,
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -454,6 +490,67 @@ func TestHandler_Download_Errors(t *testing.T) {
 			api.Get(helloFile).AssertProblem(tt.want)
 		})
 	}
+}
+
+func TestHandler_Publish(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().Publish(mock.Anything, apitest.Actor, internalID, hello.ID, "stable").Return(nil)
+
+	api.Put(stablePath, "").AssertNoContent()
+}
+
+// TestHandler_Publish_Body checks that a publish with a body is answered without calling the service, so that a
+// client doesn't take input that would be ignored as accepted.
+func TestHandler_Publish_Body(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	api, _ := newTestClient(t, loggertest.Discard())
+
+	api.Put(stablePath, `{"name":"stable"}`).AssertProblem(envelope.BadRequestProblem.New(envelope.Occurrence{
+		Detail: "The request body must be empty.",
+	}))
+}
+
+func TestHandler_Unpublish(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().Unpublish(mock.Anything, apitest.Actor, internalID, hello.ID, "stable").Return(nil)
+
+	api.Delete(stablePath).AssertNoContent()
+}
+
+func TestHandler_Publication_Errors(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		err  error
+		want envelope.Problem
+	}{
+		"repository not found":   {err: service.ErrRepositoryNotFound, want: repositoryNotFoundProblem},
+		"package not found":      {err: service.ErrPackageNotFound, want: packageNotFoundProblem},
+		"distribution not found": {err: service.ErrDistributionNotFound, want: distributionNotFoundProblem},
+		"denied":                 {err: authz.ErrDenied, want: forbiddenProblem},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().Publish(mock.Anything, apitest.Actor, internalID, hello.ID, "stable").Return(tt.err)
+			svc.EXPECT().Unpublish(mock.Anything, apitest.Actor, internalID, hello.ID, "stable").Return(tt.err)
+
+			api.Put(stablePath, "").AssertProblem(tt.want)
+			api.Delete(stablePath).AssertProblem(tt.want)
+		})
+	}
+}
+
+func TestHandler_Unpublish_NotPublished(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().Unpublish(mock.Anything, apitest.Actor, internalID, hello.ID, "stable").
+		Return(service.ErrPackageNotPublished)
+
+	api.Delete(stablePath).AssertProblem(packageNotPublishedProblem)
 }
 
 func TestHandler_UnexpectedErrorIsLogged(t *testing.T) {

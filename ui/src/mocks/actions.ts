@@ -74,6 +74,8 @@ export const allActions: ReadonlyArray<string> = [
   "package:read",
   "package:delete",
   "package:download",
+  "package:publish",
+  "package:unpublish",
   "package:create",
   "package:read:name",
   "package:read:version",
@@ -85,6 +87,7 @@ export const allActions: ReadonlyArray<string> = [
   "package:read:description",
   "package:read:maintainer",
   "package:read:homepage",
+  "package:read:distributions",
   "package:read:createdBy",
   "package:read:createdAt",
 ];

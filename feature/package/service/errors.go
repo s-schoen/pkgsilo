@@ -18,6 +18,11 @@ var (
 	ErrPackageExists = errors.New("package already exists")
 	// ErrPackageTooLarge is returned when an upload is larger than the largest package allowed.
 	ErrPackageTooLarge = errors.New("package too large")
+	// ErrDistributionNotFound is returned when the repository has no distribution with a name that a request
+	// names, or the actor may not read the repository's distributions.
+	ErrDistributionNotFound = errors.New("distribution not found")
+	// ErrPackageNotPublished is returned when a package to take out of a distribution isn't published in it.
+	ErrPackageNotPublished = errors.New("package not published")
 	// ErrInvalidPackage is wrapped by an *InvalidPackageError.
 	ErrInvalidPackage = errors.New("invalid package")
 )
@@ -48,6 +53,10 @@ func translateError(err error) error {
 		return ErrPackageExists
 	case errors.Is(err, repository.ErrRepositoryNotFound), errors.Is(err, repositoryservice.ErrRepositoryNotFound):
 		return ErrRepositoryNotFound
+	case errors.Is(err, repository.ErrDistributionNotFound):
+		return ErrDistributionNotFound
+	case errors.Is(err, repository.ErrNotPublished):
+		return ErrPackageNotPublished
 	default:
 		return err
 	}

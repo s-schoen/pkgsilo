@@ -22,6 +22,9 @@ type Record struct {
 	Homepage     string    `db:"homepage"`
 	CreatedBy    uuid.UUID `db:"created_by"`
 	CreatedAt    time.Time `db:"created_at"`
+	// Distributions are the names of the distributions of the repository that the package is published in, in
+	// order.
+	Distributions []string `db:"distributions"`
 }
 
 // File is the stored file of a package, open for reading. The caller closes it.

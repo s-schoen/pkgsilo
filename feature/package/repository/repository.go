@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"slices"
 	"uuid"
 
 	"pkgsilo/core/database"
@@ -12,7 +13,8 @@ import (
 
 // PackageRepository stores package records.
 type PackageRepository interface {
-	// Insert stores a new record and returns it as stored.
+	// Insert stores a new record, published into the distributions of its repository that rec names, and
+	// returns it as stored.
 	Insert(ctx context.Context, rec Record) (Record, error)
 	// Get returns the record with the given ID from the repository.
 	Get(ctx context.Context, repositoryID, id uuid.UUID) (Record, error)
@@ -23,10 +25,22 @@ type PackageRepository interface {
 	ListAll(ctx context.Context, repositoryID uuid.UUID) ([]Record, error)
 	// Delete deletes the record with the given ID from the repository.
 	Delete(ctx context.Context, repositoryID, id uuid.UUID) error
+	// Publish publishes the package with the given ID of the repository into the distributions of the
+	// repository with the given names. A distribution that already holds it keeps it.
+	Publish(ctx context.Context, repositoryID, id uuid.UUID, distributions []string) error
+	// Unpublish takes the package with the given ID of the repository out of the distribution with the name.
+	Unpublish(ctx context.Context, repositoryID, id uuid.UUID, distribution string) error
 }
 
+// packageColumns are the columns of the packages table.
 const packageColumns = "id, repository_id, name, version, architecture, filename, size, sha256, summary, " +
 	"description, maintainer, homepage, created_by, created_at"
+
+// recordColumns are the columns of a record: those of the packages table, and the names of the distributions
+// that the package is published in, in order.
+const recordColumns = packageColumns + ", ARRAY(" +
+	"SELECT distribution FROM publications WHERE package_id = packages.id ORDER BY distribution" +
+	") AS distributions"
 
 // PostgresPackageRepository stores package records in the packages table of PostgreSQL.
 type PostgresPackageRepository struct {
@@ -40,15 +54,26 @@ func NewPostgresPackageRepository(db database.Querier) *PostgresPackageRepositor
 	return &PostgresPackageRepository{db: db}
 }
 
-// Insert stores a new record and returns it as stored.
+// Insert stores a new record, published into the distributions of its repository that rec names, and returns
+// it as stored. The record and its publications are one statement, so that a distribution that doesn't exist
+// stores neither.
 func (r *PostgresPackageRepository) Insert(ctx context.Context, rec Record) (Record, error) {
+	distributions := slices.Sorted(slices.Values(rec.Distributions))
+	distributions = slices.Compact(distributions)
+
 	var stored Record
 	err := r.db.GetContext(ctx, &stored, `
-		INSERT INTO packages (`+packageColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-		RETURNING `+packageColumns,
+		WITH inserted AS (
+			INSERT INTO packages (`+packageColumns+`)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			RETURNING `+packageColumns+`
+		), published AS (
+			INSERT INTO publications (repository_id, package_id, distribution)
+			SELECT repository_id, id, unnest($15::text[]) FROM inserted
+		)
+		SELECT `+packageColumns+`, COALESCE($15::text[], '{}') AS distributions FROM inserted`,
 		rec.ID, rec.RepositoryID, rec.Name, rec.Version, rec.Architecture, rec.Filename, rec.Size, rec.SHA256,
-		rec.Summary, rec.Description, rec.Maintainer, rec.Homepage, rec.CreatedBy, rec.CreatedAt,
+		rec.Summary, rec.Description, rec.Maintainer, rec.Homepage, rec.CreatedBy, rec.CreatedAt, distributions,
 	)
 	if err != nil {
 		return Record{}, fmt.Errorf("insert package: %w", translateError(err))
@@ -61,7 +86,7 @@ func (r *PostgresPackageRepository) Insert(ctx context.Context, rec Record) (Rec
 func (r *PostgresPackageRepository) Get(ctx context.Context, repositoryID, id uuid.UUID) (Record, error) {
 	var rec Record
 	err := r.db.GetContext(ctx, &rec,
-		`SELECT `+packageColumns+` FROM packages WHERE repository_id = $1 AND id = $2`, repositoryID, id)
+		`SELECT `+recordColumns+` FROM packages WHERE repository_id = $1 AND id = $2`, repositoryID, id)
 	if err != nil {
 		return Record{}, fmt.Errorf("get package: %w", translateError(err))
 	}
@@ -75,7 +100,7 @@ func (r *PostgresPackageRepository) GetByIdentity(
 ) (Record, error) {
 	var rec Record
 	err := r.db.GetContext(ctx, &rec, `
-		SELECT `+packageColumns+` FROM packages
+		SELECT `+recordColumns+` FROM packages
 		WHERE repository_id = $1 AND name = $2 AND version = $3 AND architecture = $4`,
 		repositoryID, name, version, architecture,
 	)
@@ -90,7 +115,7 @@ func (r *PostgresPackageRepository) GetByIdentity(
 func (r *PostgresPackageRepository) ListAll(ctx context.Context, repositoryID uuid.UUID) ([]Record, error) {
 	recs := []Record{}
 	err := r.db.SelectContext(ctx, &recs,
-		`SELECT `+packageColumns+` FROM packages WHERE repository_id = $1`, repositoryID)
+		`SELECT `+recordColumns+` FROM packages WHERE repository_id = $1`, repositoryID)
 	if err != nil {
 		return nil, fmt.Errorf("list packages: %w", translateError(err))
 	}
@@ -110,6 +135,46 @@ func (r *PostgresPackageRepository) Delete(ctx context.Context, repositoryID, id
 	}
 	if n == 0 {
 		return fmt.Errorf("delete package: %w", ErrNotFound)
+	}
+
+	return nil
+}
+
+// Publish publishes the package with the given ID of the repository into the distributions of the repository with
+// the given names. A distribution that already holds it keeps it.
+func (r *PostgresPackageRepository) Publish(
+	ctx context.Context, repositoryID, id uuid.UUID, distributions []string,
+) error {
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO publications (repository_id, package_id, distribution)
+		SELECT $1, $2, unnest($3::text[])
+		ON CONFLICT DO NOTHING`,
+		repositoryID, id, distributions,
+	)
+	if err != nil {
+		return fmt.Errorf("publish package: %w", translateError(err))
+	}
+
+	return nil
+}
+
+// Unpublish takes the package with the given ID of the repository out of the distribution with the name.
+func (r *PostgresPackageRepository) Unpublish(
+	ctx context.Context, repositoryID, id uuid.UUID, distribution string,
+) error {
+	res, err := r.db.ExecContext(ctx, `
+		DELETE FROM publications WHERE repository_id = $1 AND package_id = $2 AND distribution = $3`,
+		repositoryID, id, distribution,
+	)
+	if err != nil {
+		return fmt.Errorf("unpublish package: %w", translateError(err))
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("unpublish package: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("unpublish package: %w", ErrNotPublished)
 	}
 
 	return nil

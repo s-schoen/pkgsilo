@@ -32,17 +32,19 @@ import (
 // the ID.
 type PackageService interface {
 	// Upload stores the package file read from body in the pool of the repository with the given ID, parsed as
-	// the repository's format, and returns the new package. It reads body only after it checked that the actor
-	// may read the repository, and decides package:create on the package parsed from it, so the whole body is
-	// received before that decision.
+	// the repository's format, publishes it into the repository's distributions with the given names, and
+	// returns the new package. It reads body only after it checked that the actor may read the repository, and
+	// decides package:create and package:publish on the package parsed from it, so the whole body is received
+	// before those decisions.
 	//
 	// It returns ErrPackageTooLarge for a body larger than the largest package allowed, an *InvalidPackageError
-	// for one that isn't a valid package of the repository's format, and authz.ErrDenied if the actor may not
-	// create the package, each without storing anything. If the repository already has a package with the same
-	// name, version and architecture, it returns that package, not created, if it has the same bytes, and
-	// ErrPackageExists otherwise; nothing is ever overwritten. A new or existing package that the actor may not
-	// read is returned with only its ID.
-	Upload(ctx context.Context, actor, repositoryID uuid.UUID, body io.Reader) (Upload, error)
+	// for one that isn't a valid package of the repository's format, ErrDistributionNotFound for a distribution
+	// that the actor may not read, as Publish does, and authz.ErrDenied if the actor may not create the package
+	// or publish it into one of the distributions, each without storing anything. If the repository already has
+	// a package with the same name, version and architecture, it returns that package, not created, published
+	// into the distributions as well, if it has the same bytes, and ErrPackageExists otherwise; nothing is ever
+	// overwritten. A new or existing package that the actor may not read is returned with only its ID.
+	Upload(ctx context.Context, actor, repositoryID uuid.UUID, body io.Reader, distributions []string) (Upload, error)
 	// Get returns the package with the given ID of the repository.
 	Get(ctx context.Context, actor, repositoryID, id uuid.UUID) (Package, error)
 	// Download opens the file of the package with the given ID of the repository. It needs package:download,
@@ -54,13 +56,22 @@ type PackageService interface {
 	// repository's format compares versions, then by architecture. Only the last page can be short.
 	//
 	// Each filter keeps only the packages whose field it compares the actor may read too, so that it never
-	// matches a hidden value.
+	// matches a hidden value: the distribution filter compares their distributions.
 	List(
 		ctx context.Context, actor, repositoryID uuid.UUID, filter ListFilter, offset, limit int,
 	) (pagination.Page[Package], error)
 	// Delete removes the package with the given ID from the repository, with its file. A file that can't be
 	// deleted is logged and left behind, since the package is gone.
 	Delete(ctx context.Context, actor, repositoryID, id uuid.UUID) error
+	// Publish puts the package with the given ID of the repository into the repository's distribution with the
+	// name. A package that the distribution already holds stays in it. It returns ErrDistributionNotFound if
+	// the repository has no distribution with the name, or the actor may not read the repository's
+	// distributions, and authz.ErrDenied if the actor may not publish the package into it.
+	Publish(ctx context.Context, actor, repositoryID, id uuid.UUID, distribution string) error
+	// Unpublish takes the package with the given ID of the repository out of the repository's distribution with
+	// the name. It returns ErrDistributionNotFound like Publish, authz.ErrDenied if the actor may not unpublish
+	// the package from it, and ErrPackageNotPublished if the distribution doesn't hold the package.
+	Unpublish(ctx context.Context, actor, repositoryID, id uuid.UUID, distribution string) error
 }
 
 // Repositories are the repositories that packages live in, as the package service needs them. The repository
@@ -70,6 +81,10 @@ type Repositories interface {
 	// whether or not it may read the format field. It reports a repository that the actor may not read like a
 	// missing one.
 	Format(ctx context.Context, actor, id uuid.UUID) (string, error)
+	// DistributionNames returns the names of the distributions of the repository with the given ID that the
+	// actor may read, in order, none if it may not read the repository's distributions. It reports a repository
+	// that the actor may not read like a missing one.
+	DistributionNames(ctx context.Context, actor, repositoryID uuid.UUID) ([]string, error)
 }
 
 type packageService struct {
@@ -100,7 +115,7 @@ func NewPackageService(
 }
 
 func (s *packageService) Upload(
-	ctx context.Context, actor, repositoryID uuid.UUID, body io.Reader,
+	ctx context.Context, actor, repositoryID uuid.UUID, body io.Reader, distributions []string,
 ) (Upload, error) {
 	decider, err := s.authorizer.For(ctx, actor)
 	if err != nil {
@@ -125,7 +140,11 @@ func (s *packageService) Upload(
 		return Upload{}, fmt.Errorf("upload package: %w", err)
 	}
 
-	upload, keep, err := s.store(ctx, decider, actor, repositoryID, id, format, sum)
+	received := receivedPackage{
+		repositoryID: repositoryID, id: id, format: format, sum: sum,
+		distributions: slices.Compact(slices.Sorted(slices.Values(distributions))),
+	}
+	upload, keep, err := s.store(ctx, decider, actor, received)
 	if !keep {
 		if discardErr := discard(ctx); discardErr != nil {
 			s.logger.ErrorContext(ctx, "the file of a package that wasn't stored is left behind",
@@ -150,7 +169,12 @@ func (s *packageService) Get(ctx context.Context, actor, repositoryID, id uuid.U
 		return Package{}, fmt.Errorf("get package: %w", err)
 	}
 
-	access, err := actions.Access(decider, toResource(rec))
+	names, err := s.distributionNames(ctx, actor, repositoryID)
+	if err != nil {
+		return Package{}, fmt.Errorf("get package: %w", err)
+	}
+
+	access, err := actions.AccessWith(decider, toResource(rec), hintContexts(names, rec.Distributions))
 	if err != nil {
 		return Package{}, fmt.Errorf("get package: %w", err)
 	}
@@ -210,11 +234,16 @@ func (s *packageService) List(
 		return pagination.Page[Package]{}, fmt.Errorf("list packages: %w", err)
 	}
 
+	names, err := s.distributionNames(ctx, actor, repositoryID)
+	if err != nil {
+		return pagination.Page[Package]{}, fmt.Errorf("list packages: %w", err)
+	}
+
 	// Only the fields of the rows on the page are checked.
 	page := pagination.FromAll(readable, offset, limit)
 	packages := make([]Package, len(page.Items))
 	for i, rec := range page.Items {
-		access, err := actions.Access(decider, toResource(rec))
+		access, err := actions.AccessWith(decider, toResource(rec), hintContexts(names, rec.Distributions))
 		if err != nil {
 			return pagination.Page[Package]{}, fmt.Errorf("list packages: %w", err)
 		}
@@ -255,31 +284,104 @@ func (s *packageService) Delete(ctx context.Context, actor, repositoryID, id uui
 	return nil
 }
 
-// store parses the file stored for the package with the given ID, whose bytes have the SHA-256 sum, and stores
-// its record, if the decider allows creating it. It reports whether the file is kept: only if the package is new.
+func (s *packageService) Publish(ctx context.Context, actor, repositoryID, id uuid.UUID, distribution string) error {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return fmt.Errorf("publish package: %w", err)
+	}
+
+	rec, _, err := s.getReadable(ctx, decider, actor, repositoryID, id)
+	if err != nil {
+		return fmt.Errorf("publish package: %w", err)
+	}
+
+	names, err := s.distributionNames(ctx, actor, repositoryID)
+	if err != nil {
+		return fmt.Errorf("publish package: %w", err)
+	}
+	if err := checkPublish(decider, toResource(rec), names, []string{distribution}); err != nil {
+		return fmt.Errorf("publish package: %w", err)
+	}
+
+	if err := s.repo.Publish(ctx, repositoryID, id, []string{distribution}); err != nil {
+		return fmt.Errorf("publish package: %w", translateError(err))
+	}
+
+	return nil
+}
+
+func (s *packageService) Unpublish(
+	ctx context.Context, actor, repositoryID, id uuid.UUID, distribution string,
+) error {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return fmt.Errorf("unpublish package: %w", err)
+	}
+
+	rec, _, err := s.getReadable(ctx, decider, actor, repositoryID, id)
+	if err != nil {
+		return fmt.Errorf("unpublish package: %w", err)
+	}
+
+	names, err := s.distributionNames(ctx, actor, repositoryID)
+	if err != nil {
+		return fmt.Errorf("unpublish package: %w", err)
+	}
+	if !slices.Contains(names, distribution) {
+		return fmt.Errorf("unpublish package: %w", ErrDistributionNotFound)
+	}
+
+	can, err := decider.Can(withDistribution(actionUnpublish, distribution), toResource(rec))
+	if err != nil {
+		return fmt.Errorf("unpublish package: check unpublish: %w", err)
+	}
+	if !can {
+		return fmt.Errorf("unpublish package: %w", authz.ErrDenied)
+	}
+
+	if err := s.repo.Unpublish(ctx, repositoryID, id, distribution); err != nil {
+		return fmt.Errorf("unpublish package: %w", translateError(err))
+	}
+
+	return nil
+}
+
+// receivedPackage is the file of an upload, stored for the package with the ID in the repository, whose bytes
+// have the SHA-256 sum, to be parsed as the format and published into the distributions, each once and in order.
+type receivedPackage struct {
+	repositoryID, id uuid.UUID
+	format           string
+	sum              hash.Hash
+	distributions    []string
+}
+
+// store parses the received file and stores its record, published into the distributions, if the decider allows
+// creating it and publishing it into each of them. It reports whether the file is kept: only if the package is
+// new.
 func (s *packageService) store(
-	ctx context.Context, decider authz.Decider, actor, repositoryID, id uuid.UUID, format string, sum hash.Hash,
+	ctx context.Context, decider authz.Decider, actor uuid.UUID, received receivedPackage,
 ) (Upload, bool, error) {
-	metadata, size, err := s.parse(ctx, repositoryID, id, format)
+	metadata, size, err := s.parse(ctx, received.repositoryID, received.id, received.format)
 	if err != nil {
 		return Upload{}, false, err
 	}
 
 	rec := repository.Record{
-		ID:           id,
-		RepositoryID: repositoryID,
-		Name:         metadata.Name,
-		Version:      metadata.Version,
-		Architecture: metadata.Architecture,
-		Filename:     metadata.Filename,
-		Size:         size,
-		SHA256:       hex.EncodeToString(sum.Sum(nil)),
-		Summary:      metadata.Summary,
-		Description:  metadata.Description,
-		Maintainer:   metadata.Maintainer,
-		Homepage:     metadata.Homepage,
-		CreatedBy:    actor,
-		CreatedAt:    s.now(),
+		ID:            received.id,
+		RepositoryID:  received.repositoryID,
+		Name:          metadata.Name,
+		Version:       metadata.Version,
+		Architecture:  metadata.Architecture,
+		Filename:      metadata.Filename,
+		Size:          size,
+		SHA256:        hex.EncodeToString(received.sum.Sum(nil)),
+		Summary:       metadata.Summary,
+		Description:   metadata.Description,
+		Maintainer:    metadata.Maintainer,
+		Homepage:      metadata.Homepage,
+		CreatedBy:     actor,
+		CreatedAt:     s.now(),
+		Distributions: received.distributions,
 	}
 	resource := toResource(rec)
 	can, err := decider.Can(actionCreate, resource)
@@ -287,12 +389,20 @@ func (s *packageService) store(
 		return Upload{}, false, fmt.Errorf("check create: %w", err)
 	}
 	if !can {
-		s.metrics.recordOutcome(ctx, format, outcomeDenied)
+		s.metrics.recordOutcome(ctx, received.format, outcomeDenied)
 		return Upload{}, false, authz.ErrDenied
 	}
 
+	names, err := s.distributionNames(ctx, actor, received.repositoryID)
+	if err != nil {
+		return Upload{}, false, err
+	}
+	if err := s.checkUploadPublish(ctx, decider, resource, names, received.distributions, received.format); err != nil {
+		return Upload{}, false, err
+	}
+
 	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
-	access, err := actions.AccessIf(decider, resource)
+	access, err := actions.AccessIfWith(decider, resource, hintContexts(names, rec.Distributions))
 	if err != nil {
 		return Upload{}, false, fmt.Errorf("check access: %w", err)
 	}
@@ -300,14 +410,14 @@ func (s *packageService) store(
 	stored, err := s.repo.Insert(ctx, rec)
 	if errors.Is(err, repository.ErrDuplicate) {
 		// Also the loser of two identical uploads that race.
-		upload, err := s.existing(ctx, decider, rec, format)
+		upload, err := s.existing(ctx, decider, rec, received.format, names)
 		return upload, false, err
 	}
 	if err != nil {
 		return Upload{}, false, translateError(err)
 	}
 
-	s.metrics.recordOutcome(ctx, format, outcomeCreated)
+	s.metrics.recordOutcome(ctx, received.format, outcomeCreated)
 
 	return Upload{Package: toPackage.Map(stored, access), Created: true}, true, nil
 }
@@ -341,10 +451,11 @@ func (s *packageService) parse(
 }
 
 // existing returns the package of the repository with the name, version and architecture of rec, the package
-// of an upload that the repository already has, if it has the same bytes as rec. It returns ErrPackageExists
-// otherwise.
+// of an upload that the repository already has, published into the distributions of rec as well, if it has the
+// same bytes as rec. It returns ErrPackageExists otherwise. names are the names of the distributions that the
+// actor may read.
 func (s *packageService) existing(
-	ctx context.Context, decider authz.Decider, rec repository.Record, format string,
+	ctx context.Context, decider authz.Decider, rec repository.Record, format string, names []string,
 ) (Upload, error) {
 	existing, err := s.repo.GetByIdentity(ctx, rec.RepositoryID, rec.Name, rec.Version, rec.Architecture)
 	if errors.Is(err, repository.ErrNotFound) {
@@ -360,9 +471,30 @@ func (s *packageService) existing(
 		return Upload{}, ErrPackageExists
 	}
 
-	access, err := actions.AccessIf(decider, toResource(existing))
+	// Publishing writes to the existing package, so its own decisions count, not those of the new one.
+	resource := toResource(existing)
+	if err := s.checkUploadPublish(ctx, decider, resource, names, rec.Distributions, format); err != nil {
+		return Upload{}, err
+	}
+	existing.Distributions = slices.Compact(slices.Sorted(slices.Values(
+		slices.Concat(existing.Distributions, rec.Distributions))))
+
+	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
+	access, err := actions.AccessIfWith(decider, resource, hintContexts(names, existing.Distributions))
 	if err != nil {
 		return Upload{}, fmt.Errorf("check access: %w", err)
+	}
+
+	if len(rec.Distributions) > 0 {
+		err := s.repo.Publish(ctx, rec.RepositoryID, existing.ID, rec.Distributions)
+		if errors.Is(err, repository.ErrNotFound) {
+			// Deleted since it was read, as above.
+			s.metrics.recordOutcome(ctx, format, outcomeConflict)
+			return Upload{}, ErrPackageExists
+		}
+		if err != nil {
+			return Upload{}, fmt.Errorf("publish existing package: %w", translateError(err))
+		}
 	}
 	s.metrics.recordOutcome(ctx, format, outcomeExisting)
 
@@ -414,12 +546,19 @@ func (s *packageService) listReadable(
 	}
 
 	fieldFilters := []struct {
-		value  *string
-		action authz.Action
-		field  func(repository.Record) string
+		value   *string
+		action  authz.Action
+		matches func(rec repository.Record, value string) bool
 	}{
-		{filter.Name, actionReadName, func(rec repository.Record) string { return rec.Name }},
-		{filter.Architecture, actionReadArchitecture, func(rec repository.Record) string { return rec.Architecture }},
+		{filter.Name, actionReadName, func(rec repository.Record, value string) bool {
+			return rec.Name == value
+		}},
+		{filter.Architecture, actionReadArchitecture, func(rec repository.Record, value string) bool {
+			return rec.Architecture == value
+		}},
+		{filter.Distribution, actionReadDistributions, func(rec repository.Record, value string) bool {
+			return slices.Contains(rec.Distributions, value)
+		}},
 	}
 	for _, f := range fieldFilters {
 		if f.value == nil {
@@ -431,7 +570,7 @@ func (s *packageService) listReadable(
 			return nil, fmt.Errorf("check package field reads: %w", err)
 		}
 		readable = slices.DeleteFunc(readable, func(rec repository.Record) bool {
-			return f.field(rec) != *f.value
+			return !f.matches(rec, *f.value)
 		})
 	}
 
@@ -464,6 +603,73 @@ func sortPackages(format string, recs []repository.Record) error {
 	})
 
 	return nil
+}
+
+// distributionNames returns the names of the distributions of the repository that the actor may read.
+func (s *packageService) distributionNames(ctx context.Context, actor, repositoryID uuid.UUID) ([]string, error) {
+	names, err := s.repositories.DistributionNames(ctx, actor, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("list distributions: %w", translateError(err))
+	}
+
+	return names, nil
+}
+
+// checkPublish checks that names, the distributions that the actor may read, hold each of distributions, and
+// then that the decider allows publishing the resource into each of them. It reports a distribution that names
+// lacks with ErrDistributionNotFound, before deciding anything, and a denial with authz.ErrDenied.
+func checkPublish(decider authz.Decider, resource authz.Resource, names, distributions []string) error {
+	for _, distribution := range distributions {
+		if !slices.Contains(names, distribution) {
+			return ErrDistributionNotFound
+		}
+	}
+
+	for _, distribution := range distributions {
+		can, err := decider.Can(withDistribution(actionPublish, distribution), resource)
+		if err != nil {
+			return fmt.Errorf("check publish: %w", err)
+		}
+		if !can {
+			return authz.ErrDenied
+		}
+	}
+
+	return nil
+}
+
+// checkUploadPublish checks that the package of an upload of the format, the resource, may be published into the
+// distributions, like checkPublish, and counts a denied upload.
+func (s *packageService) checkUploadPublish(
+	ctx context.Context, decider authz.Decider, resource authz.Resource, names, distributions []string, format string,
+) error {
+	err := checkPublish(decider, resource, names, distributions)
+	if errors.Is(err, authz.ErrDenied) {
+		s.metrics.recordOutcome(ctx, format, outcomeDenied)
+	}
+
+	return err
+}
+
+// hintContexts returns the contexts to hint package:publish and package:unpublish with, for a package published
+// in the distributions of published: package:publish with each of names, the distributions that the actor may
+// read, and package:unpublish with each of those that hold the package.
+func hintContexts(names, published []string) authz.HintContexts {
+	contexts := authz.HintContexts{}
+	for _, name := range names {
+		contexts[actionPublish.Name()] = append(contexts[actionPublish.Name()], authz.Context{contextDistribution: name})
+		if slices.Contains(published, name) {
+			contexts[actionUnpublish.Name()] = append(contexts[actionUnpublish.Name()],
+				authz.Context{contextDistribution: name})
+		}
+	}
+
+	return contexts
+}
+
+// withDistribution returns package:publish or package:unpublish with the distribution as its context.
+func withDistribution(action authz.Action, distribution string) authz.Action {
+	return action.With(authz.Context{contextDistribution: distribution})
 }
 
 // toResource returns the package of a record as a resource of decisions: in its repository, with its name,

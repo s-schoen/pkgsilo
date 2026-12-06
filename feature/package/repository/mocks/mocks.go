@@ -711,3 +711,141 @@ func (_c *MockPackageRepository_ListAll_Call) RunAndReturn(run func(ctx context.
 	_c.Call.Return(run)
 	return _c
 }
+
+// Publish provides a mock function for the type MockPackageRepository
+func (_mock *MockPackageRepository) Publish(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string) error {
+	ret := _mock.Called(ctx, repositoryID, id, distributions)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Publish")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, []string) error); ok {
+		r0 = returnFunc(ctx, repositoryID, id, distributions)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockPackageRepository_Publish_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Publish'
+type MockPackageRepository_Publish_Call struct {
+	*mock.Call
+}
+
+// Publish is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+//   - id uuid.UUID
+//   - distributions []string
+func (_e *MockPackageRepository_Expecter) Publish(ctx any, repositoryID any, id any, distributions any) *MockPackageRepository_Publish_Call {
+	return &MockPackageRepository_Publish_Call{Call: _e.mock.On("Publish", ctx, repositoryID, id, distributions)}
+}
+
+func (_c *MockPackageRepository_Publish_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string)) *MockPackageRepository_Publish_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 []string
+		if args[3] != nil {
+			arg3 = args[3].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageRepository_Publish_Call) Return(err error) *MockPackageRepository_Publish_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockPackageRepository_Publish_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string) error) *MockPackageRepository_Publish_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Unpublish provides a mock function for the type MockPackageRepository
+func (_mock *MockPackageRepository) Unpublish(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distribution string) error {
+	ret := _mock.Called(ctx, repositoryID, id, distribution)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Unpublish")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string) error); ok {
+		r0 = returnFunc(ctx, repositoryID, id, distribution)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockPackageRepository_Unpublish_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Unpublish'
+type MockPackageRepository_Unpublish_Call struct {
+	*mock.Call
+}
+
+// Unpublish is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+//   - id uuid.UUID
+//   - distribution string
+func (_e *MockPackageRepository_Expecter) Unpublish(ctx any, repositoryID any, id any, distribution any) *MockPackageRepository_Unpublish_Call {
+	return &MockPackageRepository_Unpublish_Call{Call: _e.mock.On("Unpublish", ctx, repositoryID, id, distribution)}
+}
+
+func (_c *MockPackageRepository_Unpublish_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distribution string)) *MockPackageRepository_Unpublish_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageRepository_Unpublish_Call) Return(err error) *MockPackageRepository_Unpublish_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockPackageRepository_Unpublish_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distribution string) error) *MockPackageRepository_Unpublish_Call {
+	_c.Call.Return(run)
+	return _c
+}

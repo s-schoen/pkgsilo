@@ -27,6 +27,10 @@ const (
 		"same format, identified within the repository by its name, version and architecture. Packages never " +
 		"change: a new version is a new package. Packages are uploaded and downloaded over the HTTP API only, " +
 		"since they're binary: POST /api/v1/repositories/{repositoryId}/packages with the file as the body. "
+	// distributionTerm says what a distribution and a publication are.
+	distributionTerm = "A distribution is a named part of a repository, such as stable or testing, that clients " +
+		"install from; publishing a package into it makes the package part of it, and a distribution can hold " +
+		"several versions of a package. Unpublishing or deleting a distribution keeps the package in the pool. "
 	// masking says what the output holds.
 	masking = "Fields that the policies do not allow you to read are absent from the output. allowedActions " +
 		"lists what the policies allow you to do to the package, such as package:download, so that you can skip " +
@@ -45,7 +49,9 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 			"by name, then by version newest first, as the repository's format compares versions (so 1.10 comes " +
 			"before 1.9), then by architecture. " + packageTerm + "With name or architecture, it lists only the " +
 			"packages with exactly that value, among those whose name or architecture the policies allow you to " +
-			"read, so that you can find the versions of a package. " + mcpserver.PagingDescription +
+			"read, so that you can find the versions of a package. With distribution, it lists only the packages " +
+			"published in it, among those whose distributions the policies allow you to read. " +
+			mcpserver.PagingDescription +
 			"Packages that you may not read are left out, as if they did not exist. " + masking +
 			"Fails with repository_not_found if the repository does not exist, or if the policies do not allow " +
 			"you to read it, which looks the same.",
@@ -64,6 +70,28 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 			"package, but not to delete it; nothing is deleted then.",
 		Kind: mcpserver.Delete,
 	}, t.delete)
+	reg.Add(mcpserver.Tool{
+		Name: "package_publish",
+		Description: "Publishes a package into a distribution of its repository, such as to promote it from " +
+			"testing to stable without uploading it again. Other versions of the package in the distribution " +
+			"stay. " + packageTerm + distributionTerm + "Publishing it again changes nothing and succeeds. The " +
+			"output is empty. " + notFound + "Fails with distribution_not_found if the repository has no " +
+			"distribution with the name, or if the policies do not allow you to read its distributions, and " +
+			"with forbidden if the policies do not allow you to publish the package into it; nothing is " +
+			"changed then.",
+		Kind:       mcpserver.Write,
+		Additive:   true,
+		Idempotent: true,
+	}, t.publish)
+	reg.Add(mcpserver.Tool{
+		Name: "package_unpublish",
+		Description: "Takes a package out of a distribution of its repository, so that clients of the " +
+			"distribution can no longer install it from there. " + packageTerm + distributionTerm +
+			"The output is empty. " + notFound + "Fails with distribution_not_found like package_publish, with " +
+			"package_not_published if the distribution does not hold the package, and with forbidden if the " +
+			"policies do not allow you to take the package out of it; nothing is changed then.",
+		Kind: mcpserver.Delete,
+	}, t.unpublish)
 }
 
 func (t *Tools) list(
@@ -89,6 +117,22 @@ func (t *Tools) get(ctx context.Context, actor uuid.UUID, in GetInput) (PackageO
 
 func (t *Tools) delete(ctx context.Context, actor uuid.UUID, in GetInput) (mcpserver.DoneOutput, error) {
 	if err := t.service.Delete(ctx, actor, in.RepositoryID, in.ID); err != nil {
+		return mcpserver.DoneOutput{}, translateError(err)
+	}
+
+	return mcpserver.DoneOutput{}, nil
+}
+
+func (t *Tools) publish(ctx context.Context, actor uuid.UUID, in PublicationInput) (mcpserver.DoneOutput, error) {
+	if err := t.service.Publish(ctx, actor, in.RepositoryID, in.ID, in.Distribution); err != nil {
+		return mcpserver.DoneOutput{}, translateError(err)
+	}
+
+	return mcpserver.DoneOutput{}, nil
+}
+
+func (t *Tools) unpublish(ctx context.Context, actor uuid.UUID, in PublicationInput) (mcpserver.DoneOutput, error) {
+	if err := t.service.Unpublish(ctx, actor, in.RepositoryID, in.ID, in.Distribution); err != nil {
 		return mcpserver.DoneOutput{}, translateError(err)
 	}
 

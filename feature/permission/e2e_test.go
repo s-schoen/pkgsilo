@@ -63,10 +63,12 @@ var (
 		"repository:read:updatedAt",
 		"repository:create:name", "repository:create:format", "repository:create:description",
 		"repository:update:description",
-		"package:read", "package:delete", "package:download", "package:create",
+		"package:read", "package:delete", "package:download", "package:publish", "package:unpublish",
+		"package:create",
 		"package:read:name", "package:read:version", "package:read:architecture", "package:read:filename",
 		"package:read:size", "package:read:sha256", "package:read:summary", "package:read:description",
-		"package:read:maintainer", "package:read:homepage", "package:read:createdBy", "package:read:createdAt",
+		"package:read:maintainer", "package:read:homepage", "package:read:distributions",
+		"package:read:createdBy", "package:read:createdAt",
 	}
 	// ownedActions are the actions for an owner that the administrators group allows: creating its API keys
 	// and every action on its password.

@@ -44,7 +44,7 @@
     },
     {
       "name": "Packages",
-      "description": "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the same format. It's identified within its repository by its name, version and architecture, read from the file, and never changes: a new version is a new package. Fields that the policies don't allow the caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP."
+      "description": "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the same format. It's identified within its repository by its name, version and architecture, read from the file, and never changes: a new version is a new package. Fields that the policies don't allow the caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP. A package is published into any number of the repository's distributions, and stays in the pool when it's taken out of them or they're deleted. A distribution can hold several versions of a package."
     }
   ],
   "paths": {
@@ -7412,7 +7412,7 @@
           "Packages"
         ],
         "summary": "List packages",
-        "description": "Lists the packages of a repository that the caller may read, by name, then by version newest first, as the repository's format compares versions (so 1.10 comes before 1.9), then by architecture. The others are left out, as if they didn't exist. With name or architecture, it lists only the packages with exactly that value, among those whose name or architecture the caller may read.",
+        "description": "Lists the packages of a repository that the caller may read, by name, then by version newest first, as the repository's format compares versions (so 1.10 comes before 1.9), then by architecture. The others are left out, as if they didn't exist. With name, architecture or distribution, it lists only the packages with exactly that value, or published in that distribution, among those whose name, architecture or distributions the caller may read.",
         "operationId": "listPackages",
         "parameters": [
           {
@@ -7437,6 +7437,14 @@
             "name": "architecture",
             "in": "query",
             "description": "The exact architecture of the packages to list, such as amd64 or noarch.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "distribution",
+            "in": "query",
+            "description": "The name of the distribution whose packages to list, such as stable.",
             "schema": {
               "type": "string"
             }
@@ -7593,7 +7601,7 @@
           "Packages"
         ],
         "summary": "Upload a package",
-        "description": "Uploads a package file into the pool of a repository, as the raw request body, such as with `curl -H 'Content-Type: application/octet-stream' --data-binary @hello_1.0-1_amd64.deb`. The file is parsed as the repository's format. Uploading the same bytes again answers 200 with the existing package, so that a retry succeeds; other bytes with the same name, version and architecture answer 409, since a package is never overwritten. The whole body is received before the policies decide on the package parsed from it.",
+        "description": "Uploads a package file into the pool of a repository, as the raw request body, such as with `curl -H 'Content-Type: application/octet-stream' --data-binary @hello_1.0-1_amd64.deb`. The file is parsed as the repository's format. Uploading the same bytes again answers 200 with the existing package, so that a retry succeeds; other bytes with the same name, version and architecture answer 409, since a package is never overwritten. Each distribution given is one that the package is published into, the existing one's too; if any is missing, or the caller may not publish into it, nothing is stored. The whole body is received before the policies decide on the package parsed from it.",
         "operationId": "uploadPackage",
         "parameters": [
           {
@@ -7604,6 +7612,17 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "distribution",
+            "in": "query",
+            "description": "The name of a distribution of the repository to publish the package into, once for each, such as ?distribution=stable&distribution=testing.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         ],
@@ -7730,7 +7749,7 @@
             }
           },
           "404": {
-            "description": "A problem of one of these types:\n\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "description": "A problem of one of these types:\n\n- Distribution not found: `https://pkgsilo/problems/distribution-not-found`\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7740,6 +7759,7 @@
                     },
                     "type": {
                       "enum": [
+                        "https://pkgsilo/problems/distribution-not-found",
                         "https://pkgsilo/problems/repository-not-found"
                       ]
                     }
@@ -8094,6 +8114,319 @@
                     },
                     "type": {
                       "enum": [
+                        "https://pkgsilo/problems/package-not-found",
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{repositoryID}/packages/{packageID}/distributions/{name}": {
+      "delete": {
+        "tags": [
+          "Packages"
+        ],
+        "summary": "Unpublish a package",
+        "description": "Takes a package out of a distribution of its repository. It stays in the pool, and in its other distributions. A distribution that the caller may not read is answered like a missing one.",
+        "operationId": "unpublishPackage",
+        "parameters": [
+          {
+            "name": "repositoryID",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "packageID",
+            "in": "path",
+            "description": "The ID of the package.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The name of the distribution.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The package is taken out of the distribution."
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A problem of one of these types:\n\n- Forbidden: `about:blank`\n- Cross-origin request: `https://pkgsilo/problems/cross-origin-request`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 403
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank",
+                        "https://pkgsilo/problems/cross-origin-request"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Distribution not found: `https://pkgsilo/problems/distribution-not-found`\n- Package not found: `https://pkgsilo/problems/package-not-found`\n- Package not published: `https://pkgsilo/problems/package-not-published`\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/distribution-not-found",
+                        "https://pkgsilo/problems/package-not-found",
+                        "https://pkgsilo/problems/package-not-published",
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Packages"
+        ],
+        "summary": "Publish a package",
+        "description": "Publishes a package into a distribution of its repository. Publishing it again changes nothing. Other versions of the package in the distribution stay. A distribution that the caller may not read is answered like a missing one. The request has no body.",
+        "operationId": "publishPackage",
+        "parameters": [
+          {
+            "name": "repositoryID",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "packageID",
+            "in": "path",
+            "description": "The ID of the package.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The name of the distribution.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The distribution holds the package."
+          },
+          "400": {
+            "description": "A problem of one of these types:\n\n- Bad Request: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 400
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A problem of one of these types:\n\n- Forbidden: `about:blank`\n- Cross-origin request: `https://pkgsilo/problems/cross-origin-request`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 403
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank",
+                        "https://pkgsilo/problems/cross-origin-request"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Distribution not found: `https://pkgsilo/problems/distribution-not-found`\n- Package not found: `https://pkgsilo/problems/package-not-found`\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/distribution-not-found",
                         "https://pkgsilo/problems/package-not-found",
                         "https://pkgsilo/problems/repository-not-found"
                       ]
@@ -9195,6 +9528,13 @@
             "type": "string",
             "description": "The homepage: a deb's Homepage, an rpm's URL. Empty if the package states none."
           },
+          "distributions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the distributions of the repository that the package is published in, in order."
+          },
           "createdBy": {
             "type": "string",
             "description": "The identity that uploaded the package.",
@@ -9211,10 +9551,12 @@
               "type": "string",
               "enum": [
                 "package:delete",
-                "package:download"
+                "package:download",
+                "package:publish",
+                "package:unpublish"
               ]
             },
-            "description": "The actions that the policies allow the caller to do to it, such as package:download. Absent only from an uploaded package that the caller may not read."
+            "description": "The actions that the policies allow the caller to do to it, such as package:download. package:publish is listed if it's allowed into at least one of the repository's distributions, and package:unpublish if it's allowed from at least one the package is in. Absent only from an uploaded package that the caller may not read."
           }
         },
         "required": [
