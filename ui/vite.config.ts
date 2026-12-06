@@ -30,8 +30,12 @@ export default defineConfig(({ mode }) => ({
     app && mode === "mock" && msw({ mode: "worker-only" }),
     // Generates src/app/routeTree.gen.ts from src/app/routes/ for the dev server, the build and the
     // tests, and splits each route's component into its own chunk. It reads tsr.config.json, as the
-    // routes script in package.json does. It must come before react().
-    tanstackRouter(),
+    // routes script in package.json does, and its options here take precedence. It must come before
+    // react().
+    // The tests don't split: a split component would load, through its whole tree of modules, in the
+    // first test that renders its route, under that test's timeout. Unsplit, it loads with the route
+    // tree when the test file imports it, which no timeout limits.
+    tanstackRouter({ autoCodeSplitting: !process.env["VITEST"] }),
     react(),
     // Compiles messages/ into src/paraglide/ for the dev server, the build and the tests. The i18n
     // script in package.json compiles the same for the type check: keep the options in step.

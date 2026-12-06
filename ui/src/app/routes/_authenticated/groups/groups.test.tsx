@@ -10,7 +10,7 @@ import { toastQueue } from "@/components/ui/toast";
 import { PKGSILO_ID } from "@/features/identities/utils/identity-name.ts";
 import { allActions } from "@/mocks/actions.ts";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 

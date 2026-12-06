@@ -7,7 +7,7 @@ import { identityGroupsQueryKey } from "@/features/groups/api/groups-collection.
 import { allActions } from "@/mocks/actions.ts";
 import { m } from "@/paraglide/messages.js";
 import { createTestClients } from "@/test/clients.ts";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
@@ -84,12 +84,8 @@ async function findGroups() {
   return within(grid).getAllByRole("row");
 }
 
-// The first render of the identity's page in a worker takes some seconds while task ui:test runs
-// the stories alongside, beyond the default timeout of 5 seconds for a test.
-const slowRender = { timeout: 15_000 };
-
 describe("/identities/$id's groups tab", () => {
-  it("lists the groups that the identity is a member of", slowRender, async () => {
+  it("lists the groups that the identity is a member of", async () => {
     const requests: Array<string> = [];
     setUp([platform, ops], requests);
 
@@ -101,7 +97,7 @@ describe("/identities/$id's groups tab", () => {
     expect(requests.some((url) => new URL(url).searchParams.get("member") === grace.id)).toBe(true);
   });
 
-  it("says that the identity is in no group", slowRender, async () => {
+  it("says that the identity is in no group", async () => {
     setUp([]);
 
     renderRoute(groupPath);
@@ -109,7 +105,7 @@ describe("/identities/$id's groups tab", () => {
     expect(await screen.findByText(m.identityGroupsEmpty())).toBeInTheDocument();
   });
 
-  it("hides the tab from an actor that may not read group members", slowRender, async () => {
+  it("hides the tab from an actor that may not read group members", async () => {
     const requests: Array<string> = [];
     setUp([platform], requests);
     server.use(permissions(allActions.filter((action) => action !== "group:readMembers")));
@@ -121,7 +117,7 @@ describe("/identities/$id's groups tab", () => {
     expect(requests).toEqual([]);
   });
 
-  it("refreshes the list once the identity's groups are invalidated", slowRender, async () => {
+  it("refreshes the list once the identity's groups are invalidated", async () => {
     const groups = [platform];
     const clients = createTestClients();
     setUp(groups);

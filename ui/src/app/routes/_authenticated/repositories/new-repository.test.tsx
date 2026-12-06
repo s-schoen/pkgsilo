@@ -7,7 +7,7 @@ import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identi
 import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/repositories.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
@@ -119,7 +119,7 @@ describe("/repositories/new", () => {
     expect(screen.getByRole("navigation", { name: m.mainNavigation() })).toBeInTheDocument();
   });
 
-  it("leaves the description out without its create", { timeout: 15_000 }, async () => {
+  it("leaves the description out without its create", async () => {
     const bodies: Array<CreateRepositoryRequest> = [];
     server.use(...signedIn(), ...lists(), createRepository(bodies));
     server.use(
@@ -133,16 +133,11 @@ describe("/repositories/new", () => {
     await pickFormat(user, m.repositoryFormatRpm());
     await user.click(screen.getByRole("button", { name: m.repositoryCreate() }));
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "public" }, { timeout: 10_000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "public" })).toBeInTheDocument();
     expect(bodies).toEqual([{ name: "public", format: "rpm" }]);
   });
 
-  // The first render of the repository's page in a worker takes some seconds while task ui:test
-  // runs the stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second
-  // for a findBy query.
-  it("creates the repository and replaces the page with its own", { timeout: 15_000 }, async () => {
+  it("creates the repository and replaces the page with its own", async () => {
     const bodies: Array<CreateRepositoryRequest> = [];
     server.use(...signedIn(), ...lists(), createRepository(bodies));
     const user = userEvent.setup();
@@ -160,9 +155,7 @@ describe("/repositories/new", () => {
     await user.click(create);
 
     expect(create).toHaveAttribute("data-pending");
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "public" }, { timeout: 10_000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "public" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/repositories/${created}`);
     expect(screen.getByText(m.repositoryCreated({ name: "public" }))).toBeInTheDocument();
     expect(bodies).toEqual([{ name: "public", format: "deb", description }]);
@@ -174,7 +167,7 @@ describe("/repositories/new", () => {
     });
   });
 
-  it("goes to the repository's page with only its id", { timeout: 15_000 }, async () => {
+  it("goes to the repository's page with only its id", async () => {
     const bodies: Array<CreateRepositoryRequest> = [];
     server.use(...signedIn(), ...lists(), createRepository(bodies, { idOnly: true }));
     const user = userEvent.setup();
@@ -184,9 +177,7 @@ describe("/repositories/new", () => {
     await pickFormat(user, m.repositoryFormatRpm());
     await user.click(screen.getByRole("button", { name: m.repositoryCreate() }));
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: created }, { timeout: 10_000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: created })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/repositories/${created}`);
     expect(bodies).toEqual([{ name: "public", format: "rpm" }]);
   });

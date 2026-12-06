@@ -3,9 +3,11 @@
 How to write the `*.test.ts(x)` files: the tests of hooks, routes, the client store and plain logic.
 
 `task ui:test` runs the tests and the stories once, with coverage; `task ui:test:watch` reruns them on every change.
-The CI job `ui-test` runs them on every push and uploads the coverage and the JUnit report from `ui/build/` to Codecov.
+On every push, the CI job `ui-test` runs the tests (`task ui:test:unit`) and the job `ui-stories` runs the stories (`task ui:test:stories`).
+Each job uploads its coverage and JUnit report from `ui/build/` to Codecov, which merges them.
+They run apart because the stories' Chromium would take the CPU that the tests' workers need.
 
-- Vitest, configured in `vitest.config.ts` on top of `vite.config.ts`, has two projects, which add up to one coverage report and one JUnit report: `unit` runs the tests (`*.test.ts`, `*.test.tsx`) in jsdom, and `storybook` runs every story in Chromium (`ui/docs/agents/stories.md`).
+- Vitest, configured in `vitest.config.ts` on top of `vite.config.ts`, has two projects: `unit` runs the tests (`*.test.ts`, `*.test.tsx`) in jsdom, and `storybook` runs every story in Chromium (`ui/docs/agents/stories.md`).
 - `task ui:browsers`, a dependency of the tasks that run the stories, installs Playwright's Chromium unless it's there.
 - Vitest's globals are off: import `describe`, `it` and `expect` from `vitest`.
 - A test sits next to the code it tests, as `<name>.test.tsx`.
@@ -22,6 +24,11 @@ The CI job `ui-test` runs them on every push and uploads the coverage and the JU
   Write an `http.get("/api/v1/…", …)` handler yourself for an error response.
 - Render a component or hook that uses the API's hooks or a collection with `renderWithClient` or `renderHookWithClient` from `@/test/render`, which give each test its own `QueryClient` that doesn't retry and its own `DbClient` (`createTestClients` from `@/test/clients`, which each story gets too).
   A request that no handler takes rejects with an MSW error and never reaches the network.
+- Render the whole app at a path with `renderRoute` from `@/test/render-route`.
+  Under Vitest, the routes aren't split into chunks (`vite.config.ts`): importing `renderRoute` imports every route's component, so the app's code loads before the tests start, outside any test's timeout.
+- Keep the default timeouts: 5 seconds for a test, 1 second for `findBy` and `waitFor`.
+  A test that is only slow when it runs first in its file, or only under load, is loading code inside the test.
+  Load that code before the tests start, as the route tree does, instead of raising the timeout.
 - Vitest undoes `vi.spyOn`, `vi.stubEnv` and `vi.stubGlobal` before each test, so a test doesn't restore them itself.
 - `src/test/setup.ts` runs before every test file.
   Coverage leaves out `src/test/`, `src/main.tsx`, the stories and the generated code.

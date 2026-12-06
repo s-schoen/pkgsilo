@@ -9,7 +9,7 @@ import {
 } from "@/api/gen/client/sessions/sessions.msw.ts";
 import { createClients } from "@/app/clients.ts";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { signedIn, signedOut, testIdentity, unauthorized } from "@/test/session.ts";
 

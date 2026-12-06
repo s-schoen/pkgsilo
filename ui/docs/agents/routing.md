@@ -34,7 +34,7 @@ TanStack Router routes by the files in `src/app/routes/`: `__root.tsx` is the la
   A React Aria link's `href` to a route with path params is `routeHref("/identities/$id", { id })` (`src/utils/route-href.ts`).
 - `core/spa` answers a browser's navigation to every path that names no file with `index.html`, so a deep link reaches the router.
 - A stale tab whose route chunk is gone after a deploy reloads the page once when it renders that route, so that it loads the new build (`lazyRouteComponent` of the router, which the code splitting uses).
-- Test a route with `renderRoute(path)` from `@/test/render`, which renders the whole app at that path, with a memory history and its own `QueryClient` and `DbClient`, and returns the `router` too.
+- Test a route with `renderRoute(path)` from `@/test/render-route`, which renders the whole app at that path, with a memory history and its own `QueryClient` and `DbClient`, and returns the `router` too.
   A page below `_authenticated` needs a session first: `server.use(...signedIn())`, or `signedOut()`, from `@/test/session`.
   A route's component loads from its own chunk, so find it with a `findBy` query.
 - A test file in `src/app/routes/` isn't a route (`routeFileIgnorePattern` in `tsr.config.json`).

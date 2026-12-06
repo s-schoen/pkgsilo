@@ -8,7 +8,7 @@ import { getListPoliciesMockHandler } from "@/api/gen/client/policies/policies.m
 import { toastQueue } from "@/components/ui/toast";
 import { policyNameSchema, policySourceSchema } from "@/features/policies/utils/policy-schema.ts";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
@@ -112,10 +112,7 @@ describe("/policies/new", () => {
     expect(screen.getByRole("navigation", { name: m.mainNavigation() })).toBeInTheDocument();
   });
 
-  // The first render of the policy's page in a worker takes some seconds while task ui:test runs
-  // the stories alongside, beyond the default timeouts of 5 seconds for a test and 1 second for a
-  // findBy query.
-  it("creates the policy and replaces the page with its own", { timeout: 15_000 }, async () => {
+  it("creates the policy and replaces the page with its own", async () => {
     const bodies: Array<CreatePolicyRequest> = [];
     server.use(...signedIn(), ...lists(), createPolicy(bodies));
     const user = userEvent.setup();
@@ -129,9 +126,7 @@ describe("/policies/new", () => {
     await user.click(create);
 
     expect(create).toHaveAttribute("data-pending");
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "writers" }, { timeout: 10_000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "writers" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/policies/${created}`);
     expect(screen.getByText(m.policyCreated({ name: "writers" }))).toBeInTheDocument();
     expect(screen.getByText(source)).toBeInTheDocument();
@@ -144,7 +139,7 @@ describe("/policies/new", () => {
     });
   });
 
-  it("goes to the policy's page with only its id", { timeout: 15_000 }, async () => {
+  it("goes to the policy's page with only its id", async () => {
     const bodies: Array<CreatePolicyRequest> = [];
     server.use(...signedIn(), ...lists(), createPolicy(bodies, { idOnly: true }));
     const user = userEvent.setup();
@@ -155,9 +150,7 @@ describe("/policies/new", () => {
     await user.paste(source);
     await user.click(screen.getByRole("button", { name: m.policyCreate() }));
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: created }, { timeout: 10_000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: created })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/policies/${created}`);
     expect(screen.getByText(m.policyCreated({ name: created }))).toBeInTheDocument();
   });

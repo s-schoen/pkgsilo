@@ -8,7 +8,7 @@ import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/rep
 import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/repositories.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { m } from "@/paraglide/messages.js";
-import { renderRoute } from "@/test/render.tsx";
+import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { signedIn, testIdentity } from "@/test/session.ts";
 
@@ -156,34 +156,27 @@ describe("/repositories/$id's distributions", () => {
     stored = [bookworm, trixie, sid];
   });
 
-  // The first render of the repository's page in a worker takes some seconds while task ui:test
-  // runs the stories alongside, beyond the default timeouts.
-  it(
-    "lists the distributions in the order created, with their properties",
-    { timeout: 15_000 },
-    async () => {
-      // In another order than created: the tab orders them itself.
-      stored = [sid, bookworm, trixie];
-      server.use(...signedIn(), ...lists(internal));
-      renderRoute(`/repositories/${internal.id}`);
+  it("lists the distributions in the order created, with their properties", async () => {
+    // In another order than created: the tab orders them itself.
+    stored = [sid, bookworm, trixie];
+    server.use(...signedIn(), ...lists(internal));
+    renderRoute(`/repositories/${internal.id}`);
 
-      expect(
-        await screen.findByRole("tab", { name: m.repositoryDistributions() }, { timeout: 10_000 }),
-      ).toHaveAttribute("aria-selected", "true");
-      const rows = await findDistributions();
-      expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
-        "bookworm",
-        "trixie",
-        "sid",
-      ]);
-      const trixieRow = within(rowOf("trixie"));
-      expect(trixieRow.getByText(testIdentity.displayName)).toBeInTheDocument();
-      expect(trixieRow.getByText("2 days ago")).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: m.repositoryDistributionNew() }),
-      ).toBeInTheDocument();
-    },
-  );
+    expect(await screen.findByRole("tab", { name: m.repositoryDistributions() })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const rows = await findDistributions();
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+      "bookworm",
+      "trixie",
+      "sid",
+    ]);
+    const trixieRow = within(rowOf("trixie"));
+    expect(trixieRow.getByText(testIdentity.displayName)).toBeInTheDocument();
+    expect(trixieRow.getByText("2 days ago")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: m.repositoryDistributionNew() })).toBeInTheDocument();
+  });
 
   it("shows the empty state, with New distribution where the actor may create one", async () => {
     stored = [];
