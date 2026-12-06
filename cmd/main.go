@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/errgroup"
 
@@ -83,21 +84,18 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			log.Error("close database", "error", err)
-		}
-	}()
+	defer closeLogged(log, "database", db.Close)
 
 	log.Info("database connected")
 
-	apiKey, err := app.Bootstrap(ctx, db, cfg.APIKeyPepper)
+	storage, err := app.OpenStorage(ctx, cfg.StorageDir, tel.TracerProvider())
 	if err != nil {
-		return fmt.Errorf("bootstrap: %w", err)
+		return fmt.Errorf("open storage: %w", err)
 	}
-	if apiKey != "" {
-		log.Warn("created identity admin with an api key that never expires: create your own key and delete this one",
-			"api_key", apiKey)
+	defer closeLogged(log, "storage", storage.Close)
+
+	if err := bootstrap(ctx, db, cfg.APIKeyPepper, log); err != nil {
+		return err
 	}
 
 	sessionLifetimes := sessionservice.Lifetimes{
@@ -107,6 +105,28 @@ func run() error {
 		sessionLifetimes, log, tel.MeterProvider(), tel.TracerProvider())
 
 	return serve(ctx, cfg, log, h, tel)
+}
+
+// bootstrap seeds an empty database with app.Bootstrap and logs the bootstrap key that it creates.
+func bootstrap(ctx context.Context, db *sqlx.DB, apiKeyPepper []byte, log *slog.Logger) error {
+	apiKey, err := app.Bootstrap(ctx, db, apiKeyPepper)
+	if err != nil {
+		return fmt.Errorf("bootstrap: %w", err)
+	}
+	if apiKey != "" {
+		log.WarnContext(ctx,
+			"created identity admin with an api key that never expires: create your own key and delete this one",
+			"api_key", apiKey)
+	}
+
+	return nil
+}
+
+// closeLogged calls closeFn and logs its error as the failed close of what.
+func closeLogged(log *slog.Logger, what string, closeFn func() error) {
+	if err := closeFn(); err != nil {
+		log.Error("close", "what", what, "error", err)
+	}
 }
 
 // serve serves the API handler h and, if enabled, the metrics of tel, each on its own listener, until

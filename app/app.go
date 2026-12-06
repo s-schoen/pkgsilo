@@ -2,6 +2,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"pkgsilo/core/authn"
 	"pkgsilo/core/authz"
+	"pkgsilo/core/blobstore/filesystem"
 	"pkgsilo/core/mcpserver"
 	"pkgsilo/core/middleware"
 	"pkgsilo/core/openapi"
@@ -155,6 +157,18 @@ func NewHandler(
 	r.Method(http.MethodHead, uiPath, webUI)
 
 	return r
+}
+
+// OpenStorage returns the store of the files, such as the packages, in the directory dir, which it creates if
+// it's missing. It fails unless dir is writable, so that a misconfigured storage stops the start, and removes the
+// files of writes that a crash interrupted. Its operations run in spans from tracerProvider. The caller closes it.
+func OpenStorage(ctx context.Context, dir string, tracerProvider trace.TracerProvider) (*filesystem.Store, error) {
+	store, err := filesystem.New(ctx, dir, tracerProvider)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+
+	return store, nil
 }
 
 // Docs returns the OpenAPI document of the routes of NewHandler under /api/v1, but for the document and its
