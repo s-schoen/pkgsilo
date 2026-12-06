@@ -186,6 +186,10 @@ describe("/repositories/$id's distributions", () => {
     const trixieRow = within(rowOf("trixie"));
     expect(trixieRow.getByText(testIdentity.displayName)).toBeInTheDocument();
     expect(trixieRow.getByText("2 days ago")).toBeInTheDocument();
+    expect(trixieRow.getByRole("link", { name: "trixie" })).toHaveAttribute(
+      "href",
+      `/repositories/${internal.id}/distributions/trixie`,
+    );
     expect(screen.getByRole("button", { name: m.repositoryDistributionNew() })).toBeInTheDocument();
   });
 

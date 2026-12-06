@@ -539,6 +539,9 @@
       }
     }
   ],
+  "repositoryDistributionActions": "Aktionen der Distribution",
+  "repositoryDistributionDeleteTitle": "{name} löschen?",
+  "repositoryDistributionDeleteDescription": "Clients, die sie nutzen, finden sie danach nicht mehr. Ihre Pakete bleiben im Pool des Repositorys. Das lässt sich nicht rückgängig machen.",
   "packages": "Pakete",
   "packageName": "Name",
   "packageVersion": "Version",
@@ -670,6 +673,49 @@
       "match": {
         "countPlural=one": "{name} konnte nicht zurückgezogen werden. Versuche es gleich noch einmal.",
         "countPlural=other": "{name} konnte nicht zurückgezogen werden. Versuche es gleich noch einmal."
+      }
+    }
+  ],
+  "distributionPackagesEmpty": "In dieser Distribution sind keine Pakete veröffentlicht.",
+  "distributionPackagesUnpublishTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Paket aus {distribution} zurückziehen?",
+        "countPlural=other": "{count} Pakete aus {distribution} zurückziehen?"
+      }
+    }
+  ],
+  "distributionPackagesUnpublishDescription": "Die Pakete bleiben im Pool des Repositorys und in ihren anderen Distributionen.",
+  "distributionPackagesUnpublished": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Paket aus {distribution} zurückgezogen.",
+        "countPlural=other": "{count} Pakete aus {distribution} zurückgezogen."
+      }
+    }
+  ],
+  "distributionPackagesUnpublishedPartly": "{unpublished} von {count} Paketen aus {distribution} zurückgezogen. Die anderen sind fehlgeschlagen.",
+  "distributionPackagesUnpublishForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst dieses Paket nicht aus {distribution} zurückziehen.",
+        "countPlural=other": "Du darfst diese Pakete nicht aus {distribution} zurückziehen."
+      }
+    }
+  ],
+  "distributionPackagesUnpublishFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Das Paket konnte nicht aus {distribution} zurückgezogen werden. Versuche es gleich noch einmal.",
+        "countPlural=other": "Die Pakete konnten nicht aus {distribution} zurückgezogen werden. Versuche es gleich noch einmal."
       }
     }
   ]
