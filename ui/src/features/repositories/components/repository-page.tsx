@@ -18,12 +18,11 @@ import { useDeleteRepositories } from "@/features/repositories/hooks/use-delete-
 import { useRepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
 import { useSaveRepositoryDescription } from "@/features/repositories/hooks/use-save-repository-description.ts";
 import { repositoryName } from "@/features/repositories/utils/repository-name.ts";
-import { repositoryTabs } from "@/features/repositories/utils/repository-tabs.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
 import type { RepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
-import type { RepositoryTab } from "@/features/repositories/utils/repository-tabs.ts";
+import type { ExtraRepositoryTab } from "@/features/repositories/utils/repository-tabs.ts";
 import type { Key } from "react";
 
 const route = getRouteApi("/_authenticated/repositories/$id");
@@ -33,12 +32,17 @@ const route = getRouteApi("/_authenticated/repositories/$id");
 // which the route's loader has loaded. The user edits the description in its editor, where the
 // actor may update it. A repository that isn't there, since it doesn't exist or the actor can't
 // read it, is a page that doesn't exist. A description that the actor can't read leaves its
-// section out. Below it, the repository's tabs: its distributions, where the actor may read or
-// create them; the selected tab is the URL's ?tab=, and without a visible tab there's no tab bar.
+// section out. Below it, the repository's tabs: the extra tabs that the route passes in, such as
+// its packages, then its distributions, where the actor may read or create them; the selected tab
+// is the URL's ?tab=, and without a visible tab there's no tab bar.
 // The header's ⋯ menu deletes the repository with everything in it, where the actor
 // may (useRepositoryPermissions); without it, there's no menu. The breadcrumb "Repositories" links
 // to the list only where the actor may open it.
-export function RepositoryPage() {
+export function RepositoryPage({
+  extraTabs = [],
+}: {
+  extraTabs?: ReadonlyArray<ExtraRepositoryTab>;
+}) {
   const { id } = route.useParams();
   const { data: live } = useLiveQuery((q) =>
     q
@@ -54,17 +58,25 @@ export function RepositoryPage() {
   if (repository === undefined) {
     return <NotFound />;
   }
-  return <RepositoryDetails repository={repository} onDeletingChange={setDeleting} />;
+  return (
+    <RepositoryDetails
+      repository={repository}
+      extraTabs={extraTabs}
+      onDeletingChange={setDeleting}
+    />
+  );
 }
 
 type RepositoryDetailsProps = {
   repository: RepositoryResponse;
+  // The tabs that the route adds before the distributions tab.
+  extraTabs: ReadonlyArray<ExtraRepositoryTab>;
   // Gets the repository while its delete runs, and undefined once it failed.
   onDeletingChange: (repository: RepositoryResponse | undefined) => void;
 };
 
 // The page of a repository that's there: its header, title, description, tabs and sidebar.
-function RepositoryDetails({ repository, onDeletingChange }: RepositoryDetailsProps) {
+function RepositoryDetails({ repository, extraTabs, onDeletingChange }: RepositoryDetailsProps) {
   const save = useSaveRepositoryDescription(repository.id);
   const permissions = useRepositoryPermissions();
   const repositoryPermissions = permissions.of(repository);
@@ -99,7 +111,11 @@ function RepositoryDetails({ repository, onDeletingChange }: RepositoryDetailsPr
             onSave={save}
           />
         )}
-        <RepositoryTabs repositoryId={repository.id} permissions={repositoryPermissions} />
+        <RepositoryTabs
+          repositoryId={repository.id}
+          permissions={repositoryPermissions}
+          extraTabs={extraTabs}
+        />
       </DetailLayout>
     </>
   );
@@ -109,35 +125,50 @@ type RepositoryTabsProps = {
   repositoryId: string;
   // What the signed-in identity may do to the repository, which decides the visible tabs.
   permissions: RepositoryPermissions;
+  // The tabs that the route adds before the distributions tab.
+  extraTabs: ReadonlyArray<ExtraRepositoryTab>;
 };
 
-// The tabs of a repository's page, which the URL's ?tab= selects; a missing or hidden one selects
-// the first visible tab. Without a visible tab, it renders nothing.
-function RepositoryTabs({ repositoryId, permissions }: RepositoryTabsProps) {
+// The tabs of a repository's page: the extra tabs, then the distributions, where the actor may read
+// or create them. The URL's ?tab= selects one that's visible; a missing or hidden one selects the
+// first visible tab. Without a visible tab, it renders nothing.
+function RepositoryTabs({ repositoryId, permissions, extraTabs }: RepositoryTabsProps) {
   const { tab } = route.useSearch();
   const navigate = route.useNavigate();
-  const visibleTabs: Array<RepositoryTab> = permissions.canViewDistributions
-    ? ["distributions"]
-    : [];
-  const selected = tab !== undefined && visibleTabs.includes(tab) ? tab : visibleTabs.at(0);
+  const visibleTabs = [
+    ...extraTabs,
+    {
+      id: "distributions",
+      label: m.repositoryDistributions(),
+      icon: IconStack2,
+      isVisible: permissions.canViewDistributions,
+      panel: <DistributionsTab repositoryId={repositoryId} permissions={permissions} />,
+    },
+  ].filter((candidate) => candidate.isVisible);
+  const selected = visibleTabs.find((candidate) => candidate.id === tab) ?? visibleTabs.at(0);
 
   if (selected === undefined) {
     return undefined;
   }
   const select = (key: Key) => {
-    const next = repositoryTabs.find((id) => id === key);
+    // The id of a visible tab, which the route's schema lists: its ?tab= takes it as it is.
+    const next = visibleTabs.find((candidate) => candidate.id === key)?.id as typeof tab;
     void navigate({ search: (previous) => ({ ...previous, tab: next }), replace: true });
   };
   return (
-    <Tabs selectedKey={selected} onSelectionChange={select}>
+    <Tabs selectedKey={selected.id} onSelectionChange={select}>
       <TabList aria-label={m.repositoryTabs()}>
-        <Tab id="distributions" icon={IconStack2}>
-          {m.repositoryDistributions()}
-        </Tab>
+        {visibleTabs.map((candidate) => (
+          <Tab key={candidate.id} id={candidate.id} icon={candidate.icon}>
+            {candidate.label}
+          </Tab>
+        ))}
       </TabList>
-      <TabPanel id="distributions">
-        <DistributionsTab repositoryId={repositoryId} permissions={permissions} />
-      </TabPanel>
+      {visibleTabs.map((candidate) => (
+        <TabPanel key={candidate.id} id={candidate.id}>
+          {candidate.panel}
+        </TabPanel>
+      ))}
     </Tabs>
   );
 }
