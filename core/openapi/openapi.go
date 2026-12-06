@@ -13,6 +13,7 @@ package openapi
 import (
 	"net/http"
 	"reflect"
+	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -148,21 +149,31 @@ func identityIDSchema() *jsonschema.Schema {
 	}}
 }
 
-// Body is a request body: a JSON object whose schema is that of a Go type.
+// Body is a request body: a JSON object whose schema is that of a Go type, or raw bytes.
 type Body struct {
-	mediaType   string
+	mediaTypes []string
+	// typ is the Go type of a JSON body, nil for raw bytes.
 	typ         reflect.Type
 	description string
 }
 
 // JSONBody returns an application/json body of the type T, decoded by request.DecodeJSON.
 func JSONBody[T any](description string) *Body {
-	return &Body{mediaType: "application/json", typ: reflect.TypeFor[T](), description: description}
+	return &Body{mediaTypes: []string{"application/json"}, typ: reflect.TypeFor[T](), description: description}
 }
 
 // MergePatchBody returns a JSON Merge Patch body of the type T, decoded by request.DecodeMergePatch.
 func MergePatchBody[T any](description string) *Body {
-	return &Body{mediaType: request.MergePatchMediaType, typ: reflect.TypeFor[T](), description: description}
+	return &Body{
+		mediaTypes: []string{request.MergePatchMediaType}, typ: reflect.TypeFor[T](), description: description,
+	}
+}
+
+// RawBody returns a body of raw bytes in one of mediaTypes, which the handler reads itself, such as an uploaded
+// file. Build adds only the 415 of another media type to its problems: the handler caps the body and tells what's
+// wrong with it with problems of its own, which the operation lists.
+func RawBody(description string, mediaTypes ...string) *Body {
+	return &Body{mediaTypes: slices.Clone(mediaTypes), description: description}
 }
 
 // shape is the form of a successful response's body.
@@ -177,6 +188,8 @@ const (
 	resource
 	// collection is the envelope of envelope.WriteCollection, which is paginated.
 	collection
+	// file is the bytes of a file, written by http.ServeContent.
+	file
 )
 
 // Response is a successful response.
@@ -186,6 +199,8 @@ type Response struct {
 	shape       shape
 	typ         reflect.Type
 	location    bool
+	// mediaTypes are the media types of a file.
+	mediaTypes []string
 }
 
 // Resource returns the 200 response of envelope.WriteResource, whose data is a T.
@@ -217,6 +232,12 @@ func NoContent(description string) Response {
 // envelope.WriteJSON.
 func JSON[T any](status int, description string) Response {
 	return Response{status: status, description: description, shape: plain, typ: reflect.TypeFor[T]()}
+}
+
+// File returns the 200 response of a file in one of mediaTypes, written by http.ServeContent, with the headers
+// Content-Disposition, which names the file, and Content-Length.
+func File(description string, mediaTypes ...string) Response {
+	return Response{status: http.StatusOK, description: description, shape: file, mediaTypes: slices.Clone(mediaTypes)}
 }
 
 // Spec collects the sections of the API for Build.

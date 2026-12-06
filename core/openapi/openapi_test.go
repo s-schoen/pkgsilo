@@ -197,6 +197,56 @@ func TestBuild_Body(t *testing.T) {
 	}`, marshal(t, lookup(t, doc, "components", "schemas", "thingResponse")))
 }
 
+// TestBuild_RawBodyAndFile checks that a raw body and a file response are bytes in each of their media types,
+// that a file response has its headers, and that a raw body adds only the problem of another media type.
+func TestBuild_RawBodyAndFile(t *testing.T) {
+	t.Parallel()
+	spec := newSpec()
+	spec.Mount("/files", openapi.Section{
+		Name: "Files",
+		Operations: []openapi.Operation{
+			{
+				Method: http.MethodPost, Pattern: "/", ID: "uploadFile", Summary: "Upload a file",
+				Body:      openapi.RawBody("The file.", "application/octet-stream", "application/x-rpm"),
+				Responses: []openapi.Response{openapi.NoContent("Stored.")},
+			},
+			{
+				Method: http.MethodGet, Pattern: "/", ID: "downloadFile", Summary: "Download a file",
+				Responses: []openapi.Response{openapi.File("The file.", "application/x-rpm")},
+			},
+		},
+	})
+
+	doc := build(t, spec)
+
+	upload := lookup(t, doc, "paths", "/files", "post")
+	assert.JSONEq(t, `{
+		"description": "The file.",
+		"required": true,
+		"content": {
+			"application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+			"application/x-rpm": {"schema": {"type": "string", "format": "binary"}}
+		}
+	}`, marshal(t, lookup(t, upload, "requestBody")))
+	responses, ok := lookup(t, upload, "responses").(map[string]any)
+	require.True(t, ok)
+	assert.ElementsMatch(t, []string{"204", "401", "415", "500"}, keys(responses))
+
+	assert.JSONEq(t, `{
+		"description": "The file.",
+		"headers": {
+			"Content-Disposition": {
+				"description": "attachment, with the name of the file.", "required": true, "schema": {"type": "string"}
+			},
+			"Content-Length": {
+				"description": "The size of the file in bytes.", "required": true,
+				"schema": {"type": "integer", "minimum": 0}
+			}
+		},
+		"content": {"application/x-rpm": {"schema": {"type": "string", "format": "binary"}}}
+	}`, marshal(t, lookup(t, doc, "paths", "/files", "get", "responses", "200")))
+}
+
 func keys(m map[string]any) []string {
 	ks := make([]string, 0, len(m))
 	for k := range m {
