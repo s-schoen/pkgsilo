@@ -1,7 +1,8 @@
 // Package packagefile is the root of the parsers for the binary package files that pkgsilo stores, one subpackage per
 // format: deb for Debian's .deb and rpm for RPM's .rpm. They're a library of their own, used by the package feature to
 // identify an upload and later to generate the repository indexes, and depend on nothing else in pkgsilo. Parser, in
-// this package, parses either format by its name, in a span, and returns the fields that both have in common.
+// this package, parses either format by its name, in a span, and returns the fields that both have in common;
+// ParseVersion parses a version of either format by its name, for comparing it with versions of the same format.
 //
 // Every format's package offers the same shape:
 //
