@@ -233,8 +233,7 @@ func (b *builder) operationObject(m mount, op Operation, method, fullPath string
 			return nil, err
 		}
 		obj.RequestBody = body
-		problems = append(problems, envelope.BadRequestProblem, envelope.RequestEntityTooLargeProblem,
-			envelope.UnsupportedMediaTypeProblem, request.InvalidBodyType)
+		problems = append(problems, bodyProblems(op.Body)...)
 	}
 	for _, r := range op.Responses {
 		if err := b.addResponse(obj, r); err != nil {
@@ -256,6 +255,19 @@ func (b *builder) operationObject(m mount, op Operation, method, fullPath string
 	obj.Parameters = params
 
 	return obj, nil
+}
+
+// bodyProblems returns the problems of reading body: the 415 of another media type, and for a JSON body those of
+// decoding it, which core/request answers with.
+func bodyProblems(body *Body) []envelope.ProblemType {
+	if body.typ == nil {
+		return []envelope.ProblemType{envelope.UnsupportedMediaTypeProblem}
+	}
+
+	return []envelope.ProblemType{
+		envelope.BadRequestProblem, envelope.RequestEntityTooLargeProblem, envelope.UnsupportedMediaTypeProblem,
+		request.InvalidBodyType,
+	}
 }
 
 // middlewareProblems returns the problems that the middleware in front of an operation under method answers
@@ -280,15 +292,42 @@ func documentPath(mountPath, pattern string) string {
 }
 
 func (b *builder) requestBody(body *Body) (*requestBodyObject, error) {
-	schema, err := b.ref(body.typ, typeschema.Input)
-	if err != nil {
-		return nil, fmt.Errorf("request body: %w", err)
+	if len(body.mediaTypes) == 0 {
+		return nil, errors.New("request body without a media type")
+	}
+	schema := binarySchema()
+	if body.typ != nil {
+		var err error
+		if schema, err = b.ref(body.typ, typeschema.Input); err != nil {
+			return nil, fmt.Errorf("request body: %w", err)
+		}
 	}
 
-	return &requestBodyObject{
-		Description: body.description, Required: true,
-		Content: map[string]mediaTypeObject{body.mediaType: {Schema: schema}},
-	}, nil
+	content := map[string]mediaTypeObject{}
+	for _, mediaType := range body.mediaTypes {
+		content[mediaType] = mediaTypeObject{Schema: schema}
+	}
+
+	return &requestBodyObject{Description: body.description, Required: true, Content: content}, nil
+}
+
+// binarySchema returns the schema of raw bytes, such as a file.
+func binarySchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: typeString, Format: "binary"}
+}
+
+// fileHeaders returns the headers of a file response.
+func fileHeaders() map[string]headerObject {
+	return map[string]headerObject{
+		"Content-Disposition": {
+			Description: "attachment, with the name of the file.", Required: true,
+			Schema: &jsonschema.Schema{Type: typeString},
+		},
+		"Content-Length": {
+			Description: "The size of the file in bytes.", Required: true,
+			Schema: &jsonschema.Schema{Type: typeInteger, Minimum: new(0.0)},
+		},
+	}
 }
 
 func (b *builder) addResponse(obj *operationObject, r Response) error {
@@ -304,7 +343,18 @@ func (b *builder) addResponse(obj *operationObject, r Response) error {
 			Schema: &jsonschema.Schema{Type: typeString, Format: formatURIReference},
 		}}
 	}
-	if r.shape != noBody {
+	switch r.shape {
+	case noBody:
+	case file:
+		if len(r.mediaTypes) == 0 {
+			return fmt.Errorf("response %s: a file without a media type", status)
+		}
+		res.Headers = fileHeaders()
+		res.Content = map[string]mediaTypeObject{}
+		for _, mediaType := range r.mediaTypes {
+			res.Content[mediaType] = mediaTypeObject{Schema: binarySchema()}
+		}
+	case plain, resource, collection:
 		schema, err := b.responseSchema(r)
 		if err != nil {
 			return fmt.Errorf("response %s: %w", status, err)
@@ -338,7 +388,7 @@ func (b *builder) responseSchema(r Response) (*jsonschema.Schema, error) {
 		}), nil
 	case plain:
 		return data, nil
-	case noBody:
+	case noBody, file:
 	}
 
 	panic(fmt.Sprintf("openapi: response schema of shape %d", r.shape))
