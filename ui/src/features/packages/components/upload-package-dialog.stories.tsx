@@ -36,28 +36,41 @@ function problem(status: number, type = "about:blank", detail?: string) {
   );
 }
 
-// Answers an upload with this status and hello, or with this problem, and records it.
-function uploadPackage(answer: { status: 200 | 201 } | { problem: Response } = { status: 201 }) {
+// Each problem answers one upload only, since a response's body can be read once.
+type Answer = { status: 200 | 201 } | { problem: Response };
+
+// Answers each upload with the next of these answers, the last one for the rest: a status with
+// hello, or a problem; and records it.
+function uploadPackage(...answers: Array<Answer>) {
   return http.post("/api/v1/repositories/:id/packages", async ({ request }) => {
     received.push({
       contentType: request.headers.get("Content-Type"),
       distributions: new URL(request.url).searchParams.getAll("distribution"),
       size: (await request.arrayBuffer()).byteLength,
     });
+    const answer = answers[Math.min(received.length, answers.length) - 1] ?? { status: 201 };
     return "problem" in answer
       ? answer.problem
       : HttpResponse.json({ data: hello }, { status: answer.status });
   });
 }
 
-// Answers the repository's distributions with these names.
-function listDistributions(names: Array<string>) {
+// Answers the repository's distributions with these names, or with those that names returns at the
+// time.
+function listDistributions(names: Array<string> | (() => Array<string>)) {
   return http.get("/api/v1/repositories/:id/distributions", () =>
     HttpResponse.json({
-      data: names.map((name) => ({ name, createdAt: new Date().toISOString() })),
+      data: (typeof names === "function" ? names() : names).map((name) => ({
+        name,
+        createdAt: new Date().toISOString(),
+      })),
       pagination: { offset: 0, limit: 100, nextOffset: null },
     }),
   );
+}
+
+function distributionNotFound() {
+  return problem(404, "https://pkgsilo/problems/distribution-not-found");
 }
 
 // The dialog, open at first, and a button that opens it again, as the packages tab's does.
@@ -325,11 +338,46 @@ export const InvalidPackage = meta.story({
   },
 });
 
-// A distribution that's gone shows on the distributions.
+// A distribution that's gone shows on the distributions, which load again without it; once the user
+// has checked them again, the next upload sends the checked distributions that are left.
 export const DistributionMissing = meta.story({
   beforeEach: ({ msw }) => {
     msw.use(
-      uploadPackage({ problem: problem(404, "https://pkgsilo/problems/distribution-not-found") }),
+      uploadPackage({ problem: distributionNotFound() }, { status: 201 }),
+      listDistributions(() => (received.length === 0 ? ["stable", "testing"] : ["stable"])),
+    );
+  },
+  play: async ({ userEvent }) => {
+    await uploadWith(userEvent, ["stable", "testing"]);
+
+    await waitFor(async () => {
+      await expect(screen.queryByRole("checkbox", { name: "testing" })).toBeNull();
+    });
+    await expect(
+      screen.getByRole("group", { name: m.packageUploadDistributions() }),
+    ).toHaveAccessibleDescription(expect.stringContaining(m.packageUploadDistributionMissing()));
+    const stable = screen.getByRole("checkbox", { name: "stable" });
+    await userEvent.click(stable);
+    await userEvent.click(stable);
+    await userEvent.click(submitButton());
+
+    await waitFor(async () => {
+      await expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await expect(received.map((upload) => upload.distributions)).toEqual([
+      ["stable", "testing"],
+      ["stable"],
+    ]);
+  },
+});
+
+// Once no distribution is left, the one that's gone shows above the fields, and the next upload
+// sends none.
+export const AllDistributionsMissing = meta.story({
+  beforeEach: ({ msw }) => {
+    msw.use(
+      uploadPackage({ problem: distributionNotFound() }, { status: 201 }),
+      listDistributions(() => (received.length === 0 ? ["testing"] : [])),
     );
   },
   play: async ({ userEvent }) => {
@@ -337,9 +385,19 @@ export const DistributionMissing = meta.story({
 
     await waitFor(async () => {
       await expect(
-        screen.getByRole("group", { name: m.packageUploadDistributions() }),
-      ).toHaveAccessibleDescription(expect.stringContaining(m.packageUploadDistributionMissing()));
+        screen.queryByRole("group", { name: m.packageUploadDistributions() }),
+      ).toBeNull();
     });
+    const dialog = await shownDialog();
+    await expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      m.packageUploadDistributionMissing(),
+    );
+    await userEvent.click(submitButton());
+
+    await waitFor(async () => {
+      await expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await expect(received.map((upload) => upload.distributions)).toEqual([["testing"], []]);
   },
 });
 
