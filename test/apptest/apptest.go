@@ -70,7 +70,18 @@ func New(t *testing.T) *apitest.Client {
 func NewWithDB(t *testing.T) (*apitest.Client, *sqlx.DB) {
 	t.Helper()
 
-	return newApp(t, noop.NewMeterProvider(), tracenoop.NewTracerProvider())
+	return newApp(t, t.TempDir(), noop.NewMeterProvider(), tracenoop.NewTracerProvider())
+}
+
+// NewWithStorage is like New and also returns the application's storage directory, for checking the files that
+// it keeps.
+func NewWithStorage(t *testing.T) (api *apitest.Client, storageDir string) {
+	t.Helper()
+
+	storageDir = t.TempDir()
+	api, _ = newApp(t, storageDir, noop.NewMeterProvider(), tracenoop.NewTracerProvider())
+
+	return api, storageDir
 }
 
 // NewWithMetrics is like New, but with metrics enabled, and also returns a client for the application's
@@ -79,7 +90,7 @@ func NewWithMetrics(t *testing.T) (api, metrics *apitest.Client) {
 	t.Helper()
 
 	tel := newTelemetry(t)
-	api, _ = newApp(t, tel.MeterProvider(), tracenoop.NewTracerProvider())
+	api, _ = newApp(t, t.TempDir(), tel.MeterProvider(), tracenoop.NewTracerProvider())
 
 	return api, apitest.NewClient(t, tel.Handler())
 }
@@ -90,7 +101,7 @@ func NewWithTracing(t *testing.T) (api *apitest.Client, spans *telemetrytest.Rec
 	t.Helper()
 
 	spans = telemetrytest.New(t)
-	api, _ = newApp(t, noop.NewMeterProvider(), spans.TracerProvider())
+	api, _ = newApp(t, t.TempDir(), noop.NewMeterProvider(), spans.TracerProvider())
 
 	return api, spans
 }
@@ -102,16 +113,16 @@ func NewWithTracing(t *testing.T) (api *apitest.Client, spans *telemetrytest.Rec
 func NewInstance(t *testing.T, api *apitest.Client, db *sqlx.DB) *apitest.Client {
 	t.Helper()
 
-	return api.WithHandler(newHandler(t, db, noop.NewMeterProvider(), tracenoop.NewTracerProvider()))
+	return api.WithHandler(newHandler(t, db, t.TempDir(), noop.NewMeterProvider(), tracenoop.NewTracerProvider()))
 }
 
 // newApp returns a client for the application on a new database with all migrations applied and the
-// first start done, and that database. The client authenticates as admin and checks every response against
-// the OpenAPI document of the application. As in cmd/main.go, the
-// application and its database record their metrics with meterProvider and create their spans with
+// first start done, storing its files in storageDir, and that database. The client authenticates as admin and
+// checks every response against the OpenAPI document of the application. As in cmd/main.go, the application
+// and its database record their metrics with meterProvider and create their spans with
 // tracerProvider.
 func newApp(
-	t *testing.T, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
+	t *testing.T, storageDir string, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
 ) (*apitest.Client, *sqlx.DB) {
 	t.Helper()
 
@@ -120,7 +131,7 @@ func newApp(
 	key, err := app.Bootstrap(t.Context(), db, []byte(apiKeyPepper))
 	require.NoError(t, err)
 
-	client := apitest.NewClient(t, newHandler(t, db, meterProvider, tracerProvider)).
+	client := apitest.NewClient(t, newHandler(t, db, storageDir, meterProvider, tracerProvider)).
 		WithDocument(app.Docs().JSON())
 
 	return client.WithHeader(apiKeyHeader, key), db
@@ -141,15 +152,15 @@ func newTelemetry(t *testing.T) *telemetry.Telemetry {
 	return tel
 }
 
-// newHandler returns the application, wired as cmd/main.go serves it, on db and a storage directory of its own,
+// newHandler returns the application, wired as cmd/main.go serves it, on db and the storage directory dir,
 // recording its metrics with meterProvider and creating its spans with tracerProvider, with the default session
 // lifetimes and MaxPackageSize. It logs to the test's output.
 func newHandler(
-	t *testing.T, db *sqlx.DB, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
+	t *testing.T, db *sqlx.DB, dir string, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
 ) http.Handler {
 	t.Helper()
 
-	storage, err := app.OpenStorage(t.Context(), t.TempDir(), tracerProvider)
+	storage, err := app.OpenStorage(t.Context(), dir, tracerProvider)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, storage.Close()) })
 

@@ -11,6 +11,7 @@ It covers what only the whole app shows: flows across requests, database constra
 - `apptest.AdministratorsGroup` finds the `administrators` group, which the first start creates with a random ID.
 - `apptest.MCP(t, api)` calls tools; each feature adds one MCP flow across tool calls.
 - Inside a subtest, use `api.For(t)`, so that the client reports to the subtest.
+- `apptest.NewWithStorage` also returns the storage directory, for checking the files that the app keeps.
 - `apptest.NewWithMetrics` scrapes the app's metrics and `apptest.NewWithTracing` collects its spans (see [telemetry.md](telemetry.md)).
 
 ## Shape
