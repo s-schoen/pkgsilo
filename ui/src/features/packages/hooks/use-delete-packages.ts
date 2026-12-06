@@ -9,7 +9,10 @@ import { m } from "@/paraglide/messages.js";
 
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
 
-// Deletes packages of the repository repositoryId, for its page's Packages tab: it deletes each one
+// The outcome of a delete: how many of the packages the API deleted, of how many.
+export type DeletePackagesResult = { deleted: number; count: number };
+
+// Deletes packages of the repository repositoryId, for its page's Packages tab and a package's page: it deletes each one
 // from repositoryPackagesCollection in a transaction of its own, which removes it at once and sends
 // the delete to the API, and resolves once the API has answered for every one. A failed delete, a
 // denied one (403) too, puts that package back alone; a denied one also refreshes the packages with
@@ -20,7 +23,7 @@ export function useDeletePackages(repositoryId: string) {
   const collection = useDbClient().collection(repositoryPackagesCollection(repositoryId));
 
   return useCallback(
-    async (packages: Array<PackageResponse>) => {
+    async (packages: Array<PackageResponse>): Promise<DeletePackagesResult> => {
       const results = await Promise.allSettled(
         packages.map(async (pkg) => collection.delete(pkg.id).when("settled")),
       );
@@ -48,6 +51,7 @@ export function useDeletePackages(repositoryId: string) {
           variant: "danger",
         });
       }
+      return { deleted, count };
     },
     [collection],
   );

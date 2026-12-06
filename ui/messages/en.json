@@ -607,5 +607,70 @@
   "packageUploadInvalid": "The file isn't a package of this repository's format: {reason}",
   "packageUploadDistributionMissing": "A distribution you checked no longer exists. Check the distributions again.",
   "packageUploadForbidden": "You may not upload this package, or not publish it into the distributions you checked.",
-  "packageUploadFailed": "The package couldn't be uploaded. Try again."
+  "packageUploadFailed": "The package couldn't be uploaded. Try again.",
+  "packageActions": "Actions for the package",
+  "packageFilename": "File",
+  "packageDownload": "Download {filename}",
+  "packageSize": "Size",
+  "packageSha256": "SHA-256",
+  "packageSha256Copy": "Copy SHA-256",
+  "packageMaintainer": "Maintainer",
+  "packageHomepage": "Homepage",
+  "packageCreatedBy": "Uploaded by",
+  "packageDescription": "Description",
+  "packageDistributions": "Distributions",
+  "packageDistributionName": "Name",
+  "packageDistributionsEmpty": "Not published in any distribution. The package is in the repository's pool only.",
+  "packageDeleteTitle": "Delete {name}?",
+  "packageDeleteDescription": "Its file goes with it, and it leaves every distribution it's published in. This can't be undone.",
+  "packagePublish": "Publish",
+  "packagePublishInto": "Publish into",
+  "packagePublished": "Published {name} in {distribution}.",
+  "packagePublishForbidden": "You may not publish {name} in {distribution}.",
+  "packagePublishDistributionMissing": "The distribution {distribution} no longer exists.",
+  "packagePublishFailed": "Publishing {name} in {distribution} failed. Try again in a moment.",
+  "packageUnpublish": "Unpublish",
+  "packageUnpublishTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Unpublish from {count} distribution?",
+        "countPlural=other": "Unpublish from {count} distributions?"
+      }
+    }
+  ],
+  "packageUnpublishDescription": "The package stays in the repository's pool and in its other distributions.",
+  "packageUnpublished": "Unpublished {name} from {distribution}.",
+  "packageUnpublishedMany": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Unpublished {name} from {count} distribution.",
+        "countPlural=other": "Unpublished {name} from {count} distributions."
+      }
+    }
+  ],
+  "packageUnpublishedPartly": "Unpublished {name} from {unpublished} of {count} distributions. The others failed.",
+  "packageUnpublishForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not unpublish {name} from this distribution.",
+        "countPlural=other": "You may not unpublish {name} from these distributions."
+      }
+    }
+  ],
+  "packageUnpublishFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Unpublishing {name} failed. Try again in a moment.",
+        "countPlural=other": "Unpublishing {name} failed. Try again in a moment."
+      }
+    }
+  ]
 }

@@ -179,6 +179,10 @@ describe("/repositories/$id's packages", () => {
     expect(row.getByText("2.9-1")).toBeInTheDocument();
     expect(row.getByText("arm64")).toBeInTheDocument();
     expect(row.getByText("3 days ago")).toBeInTheDocument();
+    expect(row.getByRole("link", { name: /^hello/ })).toHaveAttribute(
+      "href",
+      `/repositories/${internal.id}/packages/${helloOld.id}`,
+    );
   });
 
   it("filters the packages by name", async () => {

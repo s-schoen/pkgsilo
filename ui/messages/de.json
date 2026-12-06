@@ -607,5 +607,70 @@
   "packageUploadInvalid": "Die Datei ist kein Paket im Format dieses Repositorys: {reason}",
   "packageUploadDistributionMissing": "Eine Distribution, die du angehakt hast, gibt es nicht mehr. Prüfe die Distributionen noch einmal.",
   "packageUploadForbidden": "Du darfst dieses Paket nicht hochladen, oder nicht in die angehakten Distributionen veröffentlichen.",
-  "packageUploadFailed": "Das Paket konnte nicht hochgeladen werden. Versuche es noch einmal."
+  "packageUploadFailed": "Das Paket konnte nicht hochgeladen werden. Versuche es noch einmal.",
+  "packageActions": "Aktionen für das Paket",
+  "packageFilename": "Datei",
+  "packageDownload": "{filename} herunterladen",
+  "packageSize": "Größe",
+  "packageSha256": "SHA-256",
+  "packageSha256Copy": "SHA-256 kopieren",
+  "packageMaintainer": "Maintainer",
+  "packageHomepage": "Homepage",
+  "packageCreatedBy": "Hochgeladen von",
+  "packageDescription": "Beschreibung",
+  "packageDistributions": "Distributionen",
+  "packageDistributionName": "Name",
+  "packageDistributionsEmpty": "In keiner Distribution veröffentlicht. Das Paket liegt nur im Pool des Repositorys.",
+  "packageDeleteTitle": "{name} löschen?",
+  "packageDeleteDescription": "Seine Datei wird mit gelöscht, und es verschwindet aus allen Distributionen, in denen es veröffentlicht ist. Das lässt sich nicht rückgängig machen.",
+  "packagePublish": "Veröffentlichen",
+  "packagePublishInto": "Veröffentlichen in",
+  "packagePublished": "{name} in {distribution} veröffentlicht.",
+  "packagePublishForbidden": "Du darfst {name} nicht in {distribution} veröffentlichen.",
+  "packagePublishDistributionMissing": "Die Distribution {distribution} gibt es nicht mehr.",
+  "packagePublishFailed": "{name} konnte nicht in {distribution} veröffentlicht werden. Versuche es gleich noch einmal.",
+  "packageUnpublish": "Zurückziehen",
+  "packageUnpublishTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Aus {count} Distribution zurückziehen?",
+        "countPlural=other": "Aus {count} Distributionen zurückziehen?"
+      }
+    }
+  ],
+  "packageUnpublishDescription": "Das Paket bleibt im Pool des Repositorys und in seinen anderen Distributionen.",
+  "packageUnpublished": "{name} aus {distribution} zurückgezogen.",
+  "packageUnpublishedMany": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{name} aus {count} Distribution zurückgezogen.",
+        "countPlural=other": "{name} aus {count} Distributionen zurückgezogen."
+      }
+    }
+  ],
+  "packageUnpublishedPartly": "{name} aus {unpublished} von {count} Distributionen zurückgezogen. Die anderen sind fehlgeschlagen.",
+  "packageUnpublishForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst {name} nicht aus dieser Distribution zurückziehen.",
+        "countPlural=other": "Du darfst {name} nicht aus diesen Distributionen zurückziehen."
+      }
+    }
+  ],
+  "packageUnpublishFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{name} konnte nicht zurückgezogen werden. Versuche es gleich noch einmal.",
+        "countPlural=other": "{name} konnte nicht zurückgezogen werden. Versuche es gleich noch einmal."
+      }
+    }
+  ]
 }
