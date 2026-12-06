@@ -42,8 +42,10 @@ type UploadPackageDialogProps = {
 // the dialog has gone. An upload that the API takes closes the dialog, and a toast says whether the
 // package is new or was there already. A failure keeps the input: an existing package with other
 // bytes, a file too large or one that isn't a package show on the file, a distribution that's gone
-// on the distributions, and a denied upload or any other failure above the fields. Each time the
-// dialog opens, it starts with an empty form.
+// on the distributions, or above the fields once none is left to check, and a denied upload or any
+// other failure above the fields. The distributions load again without the one that's gone, and an
+// upload sends only the checked ones that are still listed, since a box that went can't be
+// unchecked. Each time the dialog opens, it starts with an empty form.
 export function UploadPackageDialog({
   repositoryId,
   format,
@@ -101,6 +103,9 @@ function UploadPackageForm({
 }: UploadPackageFormProps) {
   // The failure that no field explains, until the next upload.
   const [failure, setFailure] = useState<string>();
+  // The failure about the distributions, until the next upload, which shows above the fields once
+  // no distribution is left to check, and the field with its error has gone.
+  const [distributionsFailure, setDistributionsFailure] = useState<string>();
   const { data: distributions = [] } = useLiveQuery((q) =>
     canReadDistributions
       ? q.from({ distribution: repositoryDistributionsCollection(repositoryId) })
@@ -119,7 +124,13 @@ function UploadPackageForm({
         return;
       }
       setFailure(undefined);
-      const result = await upload(value.file, value.distributions);
+      setDistributionsFailure(undefined);
+      // A checked distribution that has gone since lost its box, and can't be unchecked.
+      const listed = new Set(distributionItems.map(({ id }) => id));
+      const result = await upload(
+        value.file,
+        value.distributions.filter((name) => listed.has(name)),
+      );
       if (result.status === "uploaded") {
         close();
         return;
@@ -131,6 +142,9 @@ function UploadPackageForm({
         setFailure(result.message);
         return;
       }
+      if (result.field === "distributions") {
+        setDistributionsFailure(result.message);
+      }
       // The field's next valid change clears it.
       formApi.setErrorMap({
         onSubmit: {
@@ -141,12 +155,14 @@ function UploadPackageForm({
     },
   });
 
+  const alert = failure ?? (distributionItems.length === 0 ? distributionsFailure : undefined);
+
   return (
     <form.AppForm>
       <form.Form layout="dialog">
         <ModalBody>
           <div className={styles.fields}>
-            {failure !== undefined && <Alert>{failure}</Alert>}
+            {alert !== undefined && <Alert>{alert}</Alert>}
             <form.AppField name="file">
               {(field) => (
                 <field.FileField
