@@ -36,7 +36,10 @@ async function permissions(owner?: string) {
   return response.data.data.allowedActions;
 }
 
-const reads = allActions.filter((action) => action.split(":")[1]?.startsWith("read"));
+// The actions in the policies' read group: the reads, and downloading packages.
+const reads = allActions.filter(
+  (action) => action.split(":")[1]?.startsWith("read") || action === "package:download",
+);
 
 // The mock API of `task ui:dev:mock` as a whole: its session and personas.
 describe("createHandlers", () => {
