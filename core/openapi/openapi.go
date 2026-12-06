@@ -31,6 +31,7 @@ const (
 	formatUUID         = "uuid"
 	typeString         = "string"
 	typeInteger        = "integer"
+	typeArray          = "array"
 	formatURIReference = "uri-reference"
 	memberType         = "type"
 	memberStatus       = "status"
@@ -131,6 +132,15 @@ func QueryIdentityID(name, description string) Parameter {
 // it.
 func QueryString(name, description string) Parameter {
 	return Parameter{Name: name, In: inQuery, Description: description, Schema: &jsonschema.Schema{Type: typeString}}
+}
+
+// QueryStrings returns the optional query parameter name that holds strings, given once for each, such as
+// ?name=a&name=b, as url.Values holds them.
+func QueryStrings(name, description string) Parameter {
+	return Parameter{
+		Name: name, In: inQuery, Description: description,
+		Schema: &jsonschema.Schema{Type: typeArray, Items: &jsonschema.Schema{Type: typeString}},
+	}
 }
 
 // PathString returns the path parameter name that holds a string, such as the name of a child object, as
