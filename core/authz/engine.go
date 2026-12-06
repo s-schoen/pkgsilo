@@ -178,22 +178,18 @@ func (d *decider) CanSome(action Action, resourceType string) (bool, error) {
 
 // decide reports whether the policies allow the principal the action on the resource.
 func (d *decider) decide(action Action, resource Resource) (bool, error) {
-	entities := requestEntities{list: [4]types.Entity{d.principal, action.entity}, n: 3}
-	entity := toEntity(resource.Type, resource.ID, resource.Groups)
-	if owner := resource.Owner; owner != nil {
-		// The owner is an entity of its own, so that Cedar finds its groups.
-		ownerEntity := toEntity(IdentityType, owner.ID, owner.Groups)
-		entity.Attributes = types.NewRecord(types.RecordMap{OwnerAttribute: ownerEntity.UID})
-		entities.list[3] = ownerEntity
-		entities.n = 4
+	if err := action.checkContext(); err != nil {
+		return false, fmt.Errorf("decide %s: %w", action.entity.UID, err)
 	}
-	entities.list[2] = entity
 
-	decision, diagnostic := cedar.Authorize(d.policies, entities,
-		cedar.Request{Principal: d.principal.UID, Action: action.entity.UID, Resource: entity.UID},
-	)
+	entities := requestEntities{list: [5]types.Entity{d.principal, action.entity}, n: 2}.withResource(resource)
+	resourceUID := entities.list[2].UID
+
+	decision, diagnostic := cedar.Authorize(d.policies, entities, cedar.Request{
+		Principal: d.principal.UID, Action: action.entity.UID, Resource: resourceUID, Context: action.context,
+	})
 	if err := d.forbidErrors(diagnostic.Errors); err != nil {
-		return false, fmt.Errorf("decide %s on %s: %w", action.entity.UID, entity.UID, err)
+		return false, fmt.Errorf("decide %s on %s: %w", action.entity.UID, resourceUID, err)
 	}
 
 	return decision == cedar.Allow, nil
@@ -201,18 +197,19 @@ func (d *decider) decide(action Action, resource Resource) (bool, error) {
 
 // decideSome reports whether the policies allow the principal the action on some resource of the type.
 //
-// It relies on cedar-go's experimental batch package, whose ignored resource drops the permits' conditions
-// on the resource and the forbids that have one, but lets every scope clause on the resource match, a
-// forbid's too. A forbid scoped to `resource == Identity::"<admin>"` would thus deny every identity. The
-// forbids that are scoped to some resources are therefore left out before, so that the answer errs only
-// toward yes. The engine tests pin that behavior, so that an upgrade that changes it fails them.
+// It relies on cedar-go's experimental batch package, whose ignored resource and context drop the permits'
+// conditions on them, the resource's attributes and parent included, and the forbids that have one, but let
+// every scope clause on the resource match, a forbid's too. A forbid scoped to `resource ==
+// Identity::"<admin>"` would thus deny every identity. The forbids that are scoped to some resources are
+// therefore left out before, so that the answer errs only toward yes. The engine tests pin that behavior, so
+// that an upgrade that changes it fails them.
 func (d *decider) decideSome(action Action, resourceType string) (bool, error) {
-	entities := requestEntities{list: [4]types.Entity{d.principal, action.entity}, n: 2}
+	entities := requestEntities{list: [5]types.Entity{d.principal, action.entity}, n: 2}
 	request := batch.Request{
 		Principal: d.principal.UID,
 		Action:    action.entity.UID,
 		Resource:  batch.Ignore(),
-		Context:   types.Record{},
+		Context:   batch.Ignore(),
 	}
 
 	var result batch.Result
@@ -285,10 +282,10 @@ func (d *decider) forbidErrors(diagnosticErrs []types.DiagnosticError) error {
 }
 
 // requestEntities holds the entities of one decision, for Cedar to look up: the principal, the action, the
-// resource and, if it has one, the resource's owner. Building it instead of a map keeps checking the many
-// rows of a list cheap.
+// resource and, if it has them, the resource's owner and parent. Building it instead of a map keeps checking
+// the many rows of a list cheap.
 type requestEntities struct {
-	list [4]types.Entity
+	list [5]types.Entity
 	// n is the number of entities in list.
 	n int
 }
@@ -303,6 +300,34 @@ func (e requestEntities) Get(uid types.EntityUID) (types.Entity, bool) {
 	}
 
 	return types.Entity{}, false
+}
+
+// withResource returns the entities with the resource's added after them, and its owner's and parent's if
+// it has them. The owner and the parent are entities of their own, so that Cedar finds their groups and
+// the resource's ancestors.
+func (e requestEntities) withResource(resource Resource) requestEntities {
+	entity := toEntity(resource.Type, resource.ID, resource.Groups)
+	resourceAt := e.n
+	e.n++
+
+	attributes := make(types.RecordMap, len(resource.Attributes)+1)
+	for name, value := range resource.Attributes {
+		attributes[types.String(name)] = types.String(value)
+	}
+	if owner := resource.Owner; owner != nil {
+		e.list[e.n] = toEntity(IdentityType, owner.ID, owner.Groups)
+		attributes[OwnerAttribute] = e.list[e.n].UID
+		e.n++
+	}
+	if parent := resource.Parent; parent != nil {
+		e.list[e.n] = toEntity(parent.Type, parent.ID, nil)
+		entity.Parents = types.NewEntityUIDSet(append(entity.Parents.Slice(), e.list[e.n].UID)...)
+		e.n++
+	}
+	entity.Attributes = types.NewRecord(attributes)
+	e.list[resourceAt] = entity
+
+	return e
 }
 
 // toEntity returns the Cedar entity of the given type and ID, as a member of the given groups.

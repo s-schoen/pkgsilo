@@ -82,3 +82,45 @@ func TestSchema_Owned(t *testing.T) {
 		``,
 	}, strings.Split(got, "\n"))
 }
+
+// packageDeclarations declare a type with a parent and attributes, and an action with a context.
+var packageDeclarations = []Declaration{
+	{Type: "Repository", Actions: []Action{NewAction("repository:read")}},
+	{
+		Type:       "Package",
+		Parent:     "Repository",
+		Attributes: []string{"name", "version"},
+		Actions:    []Action{NewAction("package:read"), NewAction("package:publish").WithContext("distribution")},
+	},
+	// Declared again, with another attribute, which comes after the first ones.
+	{Type: "Package", Parent: "Repository", Attributes: []string{"version", "architecture"}},
+}
+
+// TestSchema_ParentAttributesContext checks that the schema shows a type's parent and attributes, and an
+// action's context.
+func TestSchema_ParentAttributesContext(t *testing.T) {
+	t.Parallel()
+
+	got := Schema(packageDeclarations...)
+
+	assert.Equal(t, []string{
+		`entity Group;`,
+		`entity Identity in [Group];`,
+		`entity Repository;`,
+		`entity Package in [Repository] { name: String, version: String, architecture: String };`,
+		`action "repository:read" appliesTo { principal: Identity, resource: Repository, context: {} };`,
+		`action "package:read" appliesTo { principal: Identity, resource: Package, context: {} };`,
+		`action "package:publish" appliesTo { principal: Identity, resource: Package, ` +
+			`context: { distribution: String } };`,
+		``,
+	}, strings.Split(got, "\n"))
+}
+
+// TestSchema_OwnedWithAttributes checks that the owner comes before the declared attributes.
+func TestSchema_OwnedWithAttributes(t *testing.T) {
+	t.Parallel()
+
+	got := Schema(Declaration{Type: "APIKey", Owned: true, Attributes: []string{"name"}})
+
+	assert.Contains(t, got, "entity APIKey { owner: Identity, name: String };\n")
+}
