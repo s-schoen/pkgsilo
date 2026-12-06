@@ -16,6 +16,9 @@ declare module "react-aria-components" {
   }
 }
 
+// A URL with a scheme, such as https://example.org/, rather than a path of the app.
+const absoluteUrl = /^[a-z][a-z\d+.-]*:/i;
+
 // The component of the root route, around every page, the sign-in page too: React Aria's links
 // navigate through the router, without reloading the page, and the toasts of showToast() show. A
 // link that useRoutePreload() wires preloads its route through the router as well. The app's frame
@@ -28,7 +31,11 @@ export function RootLayout() {
       navigate={(to, options) => {
         void router.navigate({ ...options, to });
       }}
-      useHref={(to) => router.buildLocation({ to }).href}
+      // An absolute URL, as a package's homepage, leaves the app: the router would read it as a
+      // path below the current page.
+      useHref={(to) =>
+        to !== undefined && absoluteUrl.test(to) ? to : router.buildLocation({ to }).href
+      }
     >
       <RoutePreloadContext
         value={(href) => {
