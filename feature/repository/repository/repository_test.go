@@ -437,3 +437,20 @@ func TestPostgresRepository_DeleteDistribution_NotFound(t *testing.T) {
 
 	assert.ErrorIs(t, err, ErrDistributionNotFound)
 }
+
+func TestPostgresRepository_ListDistributionNames(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	repository := insertRepository(t, repo, "internal")
+	insertDistribution(t, repo, newDistribution(repository.ID, "testing", baseTime))
+	insertDistribution(t, repo, newDistribution(repository.ID, "stable", baseTime.Add(time.Hour)))
+	insertDistribution(t, repo, newDistribution(insertRepository(t, repo, "public").ID, "unstable", baseTime))
+
+	got, err := repo.ListDistributionNames(t.Context(), repository.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"stable", "testing"}, got)
+
+	got, err = repo.ListDistributionNames(t.Context(), insertRepository(t, repo, "empty").ID)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}

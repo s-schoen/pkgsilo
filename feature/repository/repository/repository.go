@@ -32,6 +32,8 @@ type Repository interface {
 	// ListDistributions returns up to limit distribution records of the repository, skipping the first
 	// offset, ordered by creation time.
 	ListDistributions(ctx context.Context, repositoryID uuid.UUID, offset, limit int) ([]DistributionRecord, error)
+	// ListDistributionNames returns the names of every distribution of the repository, in order.
+	ListDistributionNames(ctx context.Context, repositoryID uuid.UUID) ([]string, error)
 	// GetDistribution returns the distribution record with the name from the repository.
 	GetDistribution(ctx context.Context, repositoryID uuid.UUID, name string) (DistributionRecord, error)
 	// DeleteDistribution removes the distribution record with the name from the repository.
@@ -191,6 +193,18 @@ func (r *PostgresRepository) ListDistributions(
 	}
 
 	return recs, nil
+}
+
+// ListDistributionNames returns the names of every distribution of the repository, in order.
+func (r *PostgresRepository) ListDistributionNames(ctx context.Context, repositoryID uuid.UUID) ([]string, error) {
+	names := []string{}
+	err := r.db.SelectContext(ctx, &names,
+		`SELECT name FROM distributions WHERE repository_id = $1 ORDER BY name`, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("list distribution names: %w", err)
+	}
+
+	return names, nil
 }
 
 // GetDistribution returns the distribution record with the name from the repository.

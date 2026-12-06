@@ -923,6 +923,48 @@ func TestRepositoryService_DeleteDistribution(t *testing.T) {
 	assert.NoError(t, svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm"))
 }
 
+func TestRepositoryService_DistributionNames(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectAllowed(repo, decider, actionReadDistributions)
+	repo.EXPECT().ListDistributionNames(mock.Anything, stored.ID).Return([]string{"bookworm", "trixie"}, nil)
+
+	got, err := svc.DistributionNames(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"bookworm", "trixie"}, got)
+}
+
+// TestRepositoryService_DistributionNames_Hidden checks that an actor that may read the repository but not its
+// distributions gets none, without an error, so that each one is reported like a missing one.
+func TestRepositoryService_DistributionNames_Hidden(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The repository mock fails the test on loading the names.
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectReadable(repo, decider)
+	decider.EXPECT().Can(actionReadDistributions, storedResource).Return(false, nil)
+
+	got, err := svc.DistributionNames(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	assert.NotNil(t, got)
+	assert.Empty(t, got)
+}
+
+func TestRepositoryService_DistributionNames_Error(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	expectAllowed(repo, decider, actionReadDistributions)
+	repo.EXPECT().ListDistributionNames(mock.Anything, stored.ID).Return(nil, assert.AnError)
+
+	_, err := svc.DistributionNames(t.Context(), actor, stored.ID)
+
+	assert.ErrorIs(t, err, assert.AnError)
+}
+
 // calls returns a call of each method on stored that checks reading it first, by name.
 func calls(t *testing.T) map[string]func(*repositoryService) error {
 	t.Helper()
@@ -961,6 +1003,10 @@ func calls(t *testing.T) map[string]func(*repositoryService) error {
 		},
 		"delete distribution": func(svc *repositoryService) error {
 			return svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm")
+		},
+		"distribution names": func(svc *repositoryService) error {
+			_, err := svc.DistributionNames(t.Context(), actor, stored.ID)
+			return err
 		},
 	}
 }
