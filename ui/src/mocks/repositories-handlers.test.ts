@@ -6,6 +6,7 @@ import {
   deleteRepository,
   deleteRepositoryDistribution,
   getRepository,
+  getRepositoryDistribution,
   listRepositories,
   listRepositoryDistributions,
   patchRepository,
@@ -155,7 +156,7 @@ describe("createRepositoriesHandlers", () => {
     expect(response.data.pagination).toEqual({ offset: 0, limit: 1, nextOffset: 1 });
   });
 
-  it("creates a distribution with its Location, and deletes it", async () => {
+  it("creates a distribution with its Location, which a get finds, and deletes it", async () => {
     const created = await createRepositoryDistribution(internal.id, { name: "sid" });
 
     expect(created.status).toBe(201);
@@ -163,6 +164,9 @@ describe("createRepositoriesHandlers", () => {
       `/api/v1/repositories/${internal.id}/distributions/sid`,
     );
     expect(created.data.data).toMatchObject({ name: "sid", createdBy: adminId });
+    expect((await getRepositoryDistribution(internal.id, "sid")).data.data).toEqual(
+      created.data.data,
+    );
     expect((await deleteRepositoryDistribution(internal.id, "sid")).status).toBe(204);
     expect(
       (await listRepositoryDistributions(internal.id)).data.data.map(({ name }) => name),
@@ -179,13 +183,19 @@ describe("createRepositoriesHandlers", () => {
     expect(await errorOf(createRepositoryDistribution(internal.id, { name: "Sid" }))).toMatchObject(
       { status: 422, info: { errors: [{ pointer: "#/name" }] } },
     );
-    expect(await errorOf(deleteRepositoryDistribution(internal.id, "sid"))).toMatchObject({
-      status: 404,
-      info: { type: "https://pkgsilo/problems/distribution-not-found" },
-    });
+    for (const request of [
+      getRepositoryDistribution(internal.id, "sid"),
+      deleteRepositoryDistribution(internal.id, "sid"),
+    ]) {
+      expect(await errorOf(request)).toMatchObject({
+        status: 404,
+        info: { type: "https://pkgsilo/problems/distribution-not-found" },
+      });
+    }
     for (const request of [
       listRepositoryDistributions(unknownId),
       createRepositoryDistribution(unknownId, { name: "sid" }),
+      getRepositoryDistribution(unknownId, "sid"),
       deleteRepositoryDistribution(unknownId, "sid"),
     ]) {
       expect(await errorOf(request)).toMatchObject({
@@ -211,6 +221,9 @@ describe("createRepositoriesHandlers for the reader and self", () => {
     expect(
       (await listRepositoryDistributions(internal.id)).data.data.map(({ name }) => name),
     ).toEqual(["bookworm", "trixie"]);
+    expect((await getRepositoryDistribution(internal.id, "bookworm")).data.data.name).toBe(
+      "bookworm",
+    );
   });
 
   it("denies every write", async () => {

@@ -186,6 +186,17 @@ export function createRepositoriesHandlers(repositories: RepositoriesStore, acto
       );
     }),
 
+    http.get<{ id: string; name: string }>(distributionPath, ({ params }) => {
+      const problem = checkRepository(params.id, "repository:readDistributions");
+      if (problem !== undefined) {
+        return problemResponse(problem);
+      }
+      const result = repositories.getDistribution(params.id, params.name);
+      return result.ok
+        ? HttpResponse.json({ data: result.value })
+        : problemResponse(result.problem);
+    }),
+
     http.delete<{ id: string; name: string }>(distributionPath, ({ params }) => {
       const problem = checkRepository(params.id, "repository:deleteDistribution");
       if (problem !== undefined) {
