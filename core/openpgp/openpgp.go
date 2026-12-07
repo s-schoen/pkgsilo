@@ -13,6 +13,14 @@
 // armored text: its private key unencrypted, for storing and exporting, and its public key. Parse reads a stored
 // private key again.
 //
+// Keys also uses keys, in spans:
+//
+//   - Clearsign and DetachSign sign with SHA-512 by the key's signing key, its primary key or a subkey, as gpg
+//     --clearsign and gpg --armor --detach-sign do: what InRelease, Release.gpg and repomd.xml.asc hold. An expired
+//     key signs nothing.
+//   - ChangeExpiry returns a copy of a key with a new expiry under the same fingerprint, re-issuing the
+//     self-signatures of its user IDs and signing subkeys. Clients need the refreshed public key.
+//
 // Every error about the content of an import wraps ErrInvalid and one sentinel that tells why, with a text for a
 // client to read. Exported constants cap what Parse reads, against hostile input.
 package openpgp
@@ -20,6 +28,7 @@ package openpgp
 import (
 	"context"
 	"errors"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -32,14 +41,26 @@ const (
 	tracerName       = "pkgsilo/core/openpgp"
 	generateSpanName = "pkgsilo.openpgp.generate"
 	parseSpanName    = "pkgsilo.openpgp.parse"
+	signSpanName     = "pkgsilo.openpgp.sign"
+	expirySpanName   = "pkgsilo.openpgp.change_expiry"
 	// sizeKey is the size of the armored text that Parse reads, in bytes.
 	sizeKey = attribute.Key("pkgsilo.openpgp.size")
 	// fingerprintKey is the fingerprint of the key generated or parsed: public, like an ID.
 	fingerprintKey = attribute.Key("pkgsilo.openpgp.fingerprint")
 	// algorithmKey is the algorithm of the signing key of the key generated or parsed.
 	algorithmKey = attribute.Key("pkgsilo.openpgp.algorithm")
+	// signatureKey is the kind of signature made: signatureClearsigned or signatureDetached.
+	signatureKey = attribute.Key("pkgsilo.openpgp.signature")
+	// expiresAtKey is the expiry a key is changed to, in RFC 3339, or never.
+	expiresAtKey = attribute.Key("pkgsilo.openpgp.expires_at")
 	// invalidKey tells that the text isn't a valid signing key: an answer, not a failure of parsing.
 	invalidKey = attribute.Key("pkgsilo.openpgp.invalid")
+)
+
+// The values of signatureKey.
+const (
+	signatureClearsigned = "clearsigned"
+	signatureDetached    = "detached"
 )
 
 // Keys generates and parses keys, in spans.
@@ -94,4 +115,71 @@ func (k *Keys) Parse(ctx context.Context, armored, passphrase []byte) (*Key, err
 	span.SetAttributes(fingerprintKey.String(key.Fingerprint()), algorithmKey.String(key.Algorithm()))
 
 	return key, nil
+}
+
+// Clearsign returns message clearsigned by key with SHA-512, as InRelease holds it, in the span
+// pkgsilo.openpgp.sign. It returns an error that wraps ErrKeyExpired or ErrCannotSign for a key that can't sign.
+func (k *Keys) Clearsign(ctx context.Context, key *Key, message []byte) ([]byte, error) {
+	return k.sign(ctx, key, signatureClearsigned, func(now time.Time) ([]byte, error) {
+		return clearsignMessage(key, message, now)
+	})
+}
+
+// DetachSign returns an armored detached signature of message by key with SHA-512, as Release.gpg and
+// repomd.xml.asc hold it, in the span pkgsilo.openpgp.sign. It returns an error that wraps ErrKeyExpired or
+// ErrCannotSign for a key that can't sign.
+func (k *Keys) DetachSign(ctx context.Context, key *Key, message []byte) ([]byte, error) {
+	return k.sign(ctx, key, signatureDetached, func(now time.Time) ([]byte, error) {
+		return detachSign(key, message, now)
+	})
+}
+
+// ChangeExpiry returns a copy of key that expires at expiresAt, or never for nil, under the same fingerprint, in the
+// span pkgsilo.openpgp.change_expiry. It re-issues the self-signature of every user ID and the binding signature of
+// every subkey that signs; encryption subkeys are untouched. It returns an error that wraps ErrInvalidExpiry for an
+// expiry that isn't in the future, or ErrCannotCertify for a key whose primary key holds no secret material.
+func (k *Keys) ChangeExpiry(ctx context.Context, key *Key, expiresAt *time.Time) (*Key, error) {
+	expires := "never"
+	if expiresAt != nil {
+		expires = expiresAt.UTC().Format(time.RFC3339)
+	}
+	_, span := k.tracer.Start(ctx, expirySpanName, trace.WithAttributes(
+		fingerprintKey.String(key.Fingerprint()),
+		expiresAtKey.String(expires),
+	))
+	defer span.End()
+
+	changed, err := changeExpiry(key, expiresAt, time.Now())
+	if err != nil {
+		if errors.Is(err, ErrInvalidExpiry) || errors.Is(err, ErrCannotCertify) {
+			span.SetAttributes(invalidKey.Bool(true))
+		} else {
+			span.SetStatus(codes.Error, err.Error())
+		}
+
+		return nil, err
+	}
+
+	return changed, nil
+}
+
+// sign returns what sign makes at now with key, in the span pkgsilo.openpgp.sign for a signature of kind.
+func (k *Keys) sign(
+	ctx context.Context, key *Key, kind string, sign func(now time.Time) ([]byte, error),
+) ([]byte, error) {
+	_, span := k.tracer.Start(ctx, signSpanName, trace.WithAttributes(
+		signatureKey.String(kind),
+		fingerprintKey.String(key.Fingerprint()),
+		algorithmKey.String(key.Algorithm()),
+	))
+	defer span.End()
+
+	signature, err := sign(time.Now())
+	if err != nil {
+		span.SetStatus(codes.Error, err.Error())
+
+		return nil, err
+	}
+
+	return signature, nil
 }
