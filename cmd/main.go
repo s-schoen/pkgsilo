@@ -16,10 +16,12 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"pkgsilo/app"
+	"pkgsilo/core/blobstore"
 	"pkgsilo/core/config"
 	"pkgsilo/core/database"
 	"pkgsilo/core/logger"
 	"pkgsilo/core/router"
+	"pkgsilo/core/secretbox"
 	"pkgsilo/core/server"
 	"pkgsilo/core/telemetry"
 	sessionservice "pkgsilo/feature/session/service"
@@ -98,14 +100,32 @@ func run() error {
 		return err
 	}
 
+	h, err := newHandler(cfg, db, storage, log, tel)
+	if err != nil {
+		return err
+	}
+
+	return serve(ctx, cfg, log, h, tel)
+}
+
+// newHandler returns the application of app.NewHandler, configured by cfg, on db and storage, logging to log and
+// recording with tel.
+func newHandler(
+	cfg config.Config, db *sqlx.DB, storage blobstore.Store, log *slog.Logger, tel *telemetry.Telemetry,
+) (http.Handler, error) {
+	signingKeys, err := secretbox.New(cfg.SigningKeySecret, tel.TracerProvider())
+	if err != nil {
+		return nil, fmt.Errorf("set up the signing key secret: %w", err)
+	}
+
 	sessionLifetimes := sessionservice.Lifetimes{
 		IdleTimeout: time.Duration(cfg.SessionIdleTimeout), MaxAge: time.Duration(cfg.SessionMaxAge),
 	}
-	h := app.NewHandler(router.Options{TrustedProxies: cfg.TrustedProxies, Dev: cfg.IsDev()}, db,
-		app.Storage{Files: storage, MaxPackageSize: int64(cfg.MaxPackageSize)}, cfg.APIKeyPepper, sessionLifetimes,
-		log, tel.MeterProvider(), tel.TracerProvider())
 
-	return serve(ctx, cfg, log, h, tel)
+	return app.NewHandler(router.Options{TrustedProxies: cfg.TrustedProxies, Dev: cfg.IsDev()}, db,
+		app.Storage{Files: storage, MaxPackageSize: int64(cfg.MaxPackageSize)},
+		app.Secrets{APIKeyPepper: cfg.APIKeyPepper, SigningKeys: signingKeys}, sessionLifetimes,
+		log, tel.MeterProvider(), tel.TracerProvider()), nil
 }
 
 // bootstrap seeds an empty database with app.Bootstrap and logs the bootstrap key that it creates.

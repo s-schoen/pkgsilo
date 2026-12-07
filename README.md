@@ -83,6 +83,8 @@ The server doesn't migrate on startup, so apply them first, with the database re
 export DATABASE_URL='postgres://pkgsilo:pkgsilo@localhost:5432/pkgsilo?sslmode=disable'
 # Once; reuse the same value on every start, since changing it invalidates every API key.
 export API_KEY_PEPPER="$(openssl rand -hex 32)"
+# Once as well; keep it with your backups, since the private signing keys are lost without it.
+export SIGNING_KEY_SECRET="$(openssl rand -hex 32)"
 
 docker run --rm --network host -e DATABASE_URL \
   --entrypoint /usr/local/bin/migrate \
@@ -96,6 +98,7 @@ Then start the server:
 docker run --rm --network host \
   -e DATABASE_URL="$DATABASE_URL" \
   -e API_KEY_PEPPER="$API_KEY_PEPPER" \
+  -e SIGNING_KEY_SECRET="$SIGNING_KEY_SECRET" \
   -v pkgsilo-data:/var/lib/pkgsilo \
   ghcr.io/s-schoen/pkgsilo:edge
 ```
@@ -115,6 +118,7 @@ The shortest path uses the PostgreSQL container from `docker-compose.dev.yaml`; 
 ```sh
 cp .env.example .env
 sed -i "s/^API_KEY_PEPPER=.*/API_KEY_PEPPER=$(openssl rand -hex 32)/" .env
+sed -i "s/^SIGNING_KEY_SECRET=.*/SIGNING_KEY_SECRET=$(openssl rand -hex 32)/" .env
 task db:up
 task db:migrate
 task run
@@ -202,6 +206,7 @@ These are the settings most deployments touch:
 | `HTTP_ADDR`                    | `:8080` | Address of the API and web UI.                                   |
 | `DATABASE_URL`                 | -       | PostgreSQL connection string, required.                          |
 | `API_KEY_PEPPER`               | -       | Secret for API key hashes, at least 32 characters, required.     |
+| `SIGNING_KEY_SECRET`           | -       | Secret of the signing keys, at least 32 characters, required.    |
 | `STORAGE_DIR`                  | -       | Directory of the stored packages, required; the images set it.   |
 | `MAX_PACKAGE_SIZE`             | 1 GiB   | Largest package an upload accepts, in bytes.                     |
 | `LOG_LEVEL`                    | `info`  | Minimum log level.                                               |

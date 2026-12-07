@@ -36,7 +36,10 @@ type Config struct {
 	// MaxPackageSize caps the size of an uploaded package, in bytes.
 	MaxPackageSize ByteSize `env:"MAX_PACKAGE_SIZE" envDefault:"1073741824"`
 	// APIKeyPepper is the secret key of the stored API key hashes. Changing it invalidates every API key.
-	APIKeyPepper Pepper `env:"API_KEY_PEPPER,notEmpty"`
+	APIKeyPepper Secret `env:"API_KEY_PEPPER,notEmpty"`
+	// SigningKeySecret is the secret that the private signing keys are encrypted under. Changing it makes pkgsilo
+	// refuse to start, since rotating it isn't supported yet, and losing it loses every private key.
+	SigningKeySecret Secret `env:"SIGNING_KEY_SECRET,notEmpty"`
 	// SessionIdleTimeout is how long a session lasts without a request, and SessionMaxAge how long it lasts at
 	// most after its login. The defaults are the limits of NIST SP 800-63B-4 for AAL2.
 	SessionIdleTimeout Lifetime `env:"SESSION_IDLE_TIMEOUT" envDefault:"1h"`
@@ -118,20 +121,21 @@ func (c Config) IsDev() bool {
 	return c.Env == "dev"
 }
 
-// minPepperLength is the least number of bytes of a Pepper. Hex-encoded random bytes, as from
+// minSecretLength is the least number of bytes of a Secret. Hex-encoded random bytes, as from
 // `openssl rand -hex 32`, then hold at least 128 bits.
-const minPepperLength = 32
+const minSecretLength = 32
 
-// Pepper is a secret key for hashing. Its value is used as raw bytes, whatever its encoding.
-type Pepper []byte
+// Secret is a secret key, such as the pepper of a hash or the secret of an encryption key. Its value is used as raw
+// bytes, whatever its encoding.
+type Secret []byte
 
-// UnmarshalText parses a pepper of at least minPepperLength bytes. Its error doesn't hold the value.
-func (p *Pepper) UnmarshalText(text []byte) error {
-	if len(text) < minPepperLength {
-		return fmt.Errorf("must be at least %d characters long", minPepperLength)
+// UnmarshalText parses a secret of at least minSecretLength bytes. Its error doesn't hold the value.
+func (s *Secret) UnmarshalText(text []byte) error {
+	if len(text) < minSecretLength {
+		return fmt.Errorf("must be at least %d characters long", minSecretLength)
 	}
 
-	*p = slices.Clone(text)
+	*s = slices.Clone(text)
 
 	return nil
 }

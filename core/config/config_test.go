@@ -11,7 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const testPepper = "test-pepper-of-at-least-32-characters"
+const (
+	testPepper           = "test-pepper-of-at-least-32-characters"
+	testSigningKeySecret = "test-signing-key-secret-of-32-characters"
+)
 
 // unsetenv unsets the environment variable key for the test and restores it afterwards.
 func unsetenv(t *testing.T, key string) {
@@ -34,6 +37,7 @@ func TestLoad_Defaults(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
 	t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
 	t.Setenv("API_KEY_PEPPER", testPepper)
+	t.Setenv("SIGNING_KEY_SECRET", testSigningKeySecret)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
 	t.Setenv("OTEL_SDK_DISABLED", "")
@@ -71,6 +75,7 @@ func TestLoad_FromEnv(t *testing.T) {
 	t.Setenv("MAX_PACKAGE_SIZE", "52428800")
 	t.Setenv("DATABASE_MAX_CONNS", "25")
 	t.Setenv("API_KEY_PEPPER", testPepper)
+	t.Setenv("SIGNING_KEY_SECRET", testSigningKeySecret)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318")
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://collector:4318/v1/traces")
 	t.Setenv("OTEL_SDK_DISABLED", "false")
@@ -93,7 +98,8 @@ func TestLoad_FromEnv(t *testing.T) {
 	assert.Equal(t, 25, cfg.DatabaseMaxConns)
 	assert.Equal(t, "/srv/pkgsilo", cfg.StorageDir)
 	assert.Equal(t, ByteSize(50<<20), cfg.MaxPackageSize)
-	assert.Equal(t, Pepper(testPepper), cfg.APIKeyPepper)
+	assert.Equal(t, Secret(testPepper), cfg.APIKeyPepper)
+	assert.Equal(t, Secret(testSigningKeySecret), cfg.SigningKeySecret)
 	assert.Equal(t, "http://collector:4318", cfg.OTELExporterOTLPEndpoint)
 	assert.Equal(t, "http://collector:4318/v1/traces", cfg.OTELExporterOTLPTracesEndpoint)
 	assert.Equal(t, "false", cfg.OTELSDKDisabled)
@@ -110,6 +116,7 @@ func TestLoad_TracingOff(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
 			t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
 			t.Setenv("API_KEY_PEPPER", testPepper)
+			t.Setenv("SIGNING_KEY_SECRET", testSigningKeySecret)
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318")
 			t.Setenv("OTEL_SDK_DISABLED", "")
 			t.Setenv("OTEL_TRACES_EXPORTER", "")
@@ -172,6 +179,7 @@ func TestLoad_MetricsOff(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
 	t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
 	t.Setenv("API_KEY_PEPPER", testPepper)
+	t.Setenv("SIGNING_KEY_SECRET", testSigningKeySecret)
 	t.Setenv("METRICS_ADDR", "")
 
 	cfg, err := Load()
@@ -190,6 +198,7 @@ func TestLoad_Invalid(t *testing.T) {
 		"STORAGE_DIR":          "",
 		"MAX_PACKAGE_SIZE":     "1GiB",
 		"API_KEY_PEPPER":       "",
+		"SIGNING_KEY_SECRET":   "",
 		"OTEL_TRACES_EXPORTER": "zipkin",
 		"SESSION_IDLE_TIMEOUT": "0s",
 		"SESSION_MAX_AGE":      "a day",
@@ -201,6 +210,7 @@ func TestLoad_Invalid(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
 			t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
 			t.Setenv("API_KEY_PEPPER", testPepper)
+			t.Setenv("SIGNING_KEY_SECRET", testSigningKeySecret)
 			t.Setenv(key, value)
 
 			_, err := Load()
@@ -209,15 +219,24 @@ func TestLoad_Invalid(t *testing.T) {
 	}
 }
 
-func TestLoad_ShortPepper(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
-	t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
-	t.Setenv("API_KEY_PEPPER", "too-short-to-be-a-pepper")
+func TestLoad_ShortSecret(t *testing.T) {
+	for key, field := range map[string]string{
+		"API_KEY_PEPPER": "APIKeyPepper", "SIGNING_KEY_SECRET": "SigningKeySecret",
+	} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
+			t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
+			t.Setenv("API_KEY_PEPPER", testPepper)
+			t.Setenv("SIGNING_KEY_SECRET", testSigningKeySecret)
+			t.Setenv(key, "too-short-to-be-a-secret")
 
-	_, err := Load()
+			_, err := Load()
 
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "too-short-to-be-a-pepper", "errors are logged, so they must not hold the secret")
+			require.ErrorContains(t, err, field)
+			assert.NotContains(t, err.Error(), "too-short-to-be-a-secret",
+				"errors are logged, so they must not hold the secret")
+		})
+	}
 }
 
 func TestPrefixes_UnmarshalText(t *testing.T) {
