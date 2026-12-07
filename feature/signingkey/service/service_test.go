@@ -1,0 +1,1127 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+	"uuid"
+
+	validation "github.com/go-ozzo/ozzo-validation/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
+
+	"pkgsilo/core/authz"
+	authzmocks "pkgsilo/core/authz/mocks"
+	"pkgsilo/core/openpgp"
+	"pkgsilo/core/pagination"
+	"pkgsilo/core/secretbox"
+	"pkgsilo/feature/signingkey/repository"
+	"pkgsilo/feature/signingkey/repository/mocks"
+	"pkgsilo/test/loggertest"
+	"pkgsilo/test/servicetest"
+)
+
+var (
+	now     = time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
+	actor   = uuid.MustParse("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
+	expires = now.Add(365 * 24 * time.Hour)
+	input   = GenerateInput{
+		Name:        "releases",
+		Description: new("Signs\nreleases"),
+		UserID:      UserIDInput{Name: "Releases", Email: new("releases@example.org")},
+		ExpiresAt:   &expires,
+	}
+	replacement = SigningKeyReplacement{Name: "nightly", Description: "Signs\nnightlies"}
+	patch       = SigningKeyPatch{Name: new("nightly"), Description: new("Signs\nnightlies")}
+
+	// stored is a record as the repository returns it, with a distinct value in every field.
+	stored = repository.Record{
+		ID:               uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4"),
+		Name:             "public",
+		Description:      "Signs\nthe public repositories",
+		Fingerprint:      "0123456789ABCDEF0123456789ABCDEF01234567",
+		Algorithm:        "rsa4096",
+		UserIDs:          []string{"Public <public@example.org>"},
+		ExpiresAt:        new(now.Add(24 * time.Hour)),
+		Origin:           OriginImported,
+		PublicKey:        "-----BEGIN PGP PUBLIC KEY BLOCK-----\n",
+		SealedPrivateKey: []byte{1, 2, 3},
+		SecretID:         "0123456789abcdef",
+		CreatedBy:        uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+		UpdatedBy:        uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"),
+		CreatedAt:        now.Add(-time.Hour),
+		UpdatedAt:        now.Add(-time.Minute),
+	}
+	// storedKey is stored, translated to the domain model, with every field visible.
+	storedKey = SigningKey{
+		ID:             stored.ID,
+		Name:           authz.Visible("public"),
+		Description:    authz.Visible("Signs\nthe public repositories"),
+		Fingerprint:    authz.Visible(stored.Fingerprint),
+		Algorithm:      authz.Visible("rsa4096"),
+		UserIDs:        authz.Visible([]string{"Public <public@example.org>"}),
+		ExpiresAt:      authz.Visible(stored.ExpiresAt),
+		Origin:         authz.Visible(OriginImported),
+		PublicKey:      authz.Visible(stored.PublicKey),
+		CreatedBy:      authz.Visible(stored.CreatedBy),
+		UpdatedBy:      authz.Visible(stored.UpdatedBy),
+		CreatedAt:      authz.Visible(stored.CreatedAt),
+		UpdatedAt:      authz.Visible(stored.UpdatedAt),
+		AllowedActions: authz.AllowedActions(actions.Allowable()),
+	}
+	// storedResource is stored as a resource of decisions.
+	storedResource = authz.Resource{Type: "SigningKey", ID: stored.ID}
+
+	createName        = authz.NewAction("signingkey:create:name", "signingkey:create")
+	createDescription = authz.NewAction("signingkey:create:description", "signingkey:create")
+	createUserIDs     = authz.NewAction("signingkey:create:userIds", "signingkey:create")
+	createExpiresAt   = authz.NewAction("signingkey:create:expiresAt", "signingkey:create")
+	updateName        = authz.NewAction("signingkey:update:name", "signingkey:update")
+	updateDescription = authz.NewAction("signingkey:update:description", "signingkey:update")
+	readName          = authz.NewAction("signingkey:read:name", "read", "signingkey:readFields")
+	createActions     = []authz.Action{createName, createDescription, createUserIDs, createExpiresAt}
+
+	errDB = errors.New("connection refused")
+)
+
+// fixtureKey returns the committed RSA-2048 key of core/openpgp's fixtures, parsed, so that no test spends
+// seconds on generating an RSA-4096 key.
+func fixtureKey(t *testing.T) *openpgp.Key {
+	t.Helper()
+
+	armored, err := os.ReadFile(filepath.Join("..", "..", "..", "core", "openpgp", "testdata", "rsa2048.asc"))
+	require.NoError(t, err)
+	key, err := openpgp.NewKeys(tracenoop.NewTracerProvider()).Parse(t.Context(), armored, nil)
+	require.NoError(t, err)
+
+	return key
+}
+
+// testService is a service under test with its mocks.
+type testService struct {
+	*signingKeyService
+
+	repo *mocks.MockRepository
+	keys *MockKeyGenerator
+	box  *secretbox.Box
+}
+
+// newTestService returns a service that may do everything, on a mock repository and generator.
+func newTestService(t *testing.T) testService {
+	t.Helper()
+
+	return newTestServiceWith(t, authz.AllowAll())
+}
+
+// newTestServiceWith returns a service that asks authorizer, on a mock repository and generator, which fail a
+// test that they aren't expected to be called in, and a real secret box.
+func newTestServiceWith(t *testing.T, authorizer authz.Authorizer) testService {
+	t.Helper()
+
+	repo := mocks.NewMockRepository(t)
+	keys := NewMockKeyGenerator(t)
+	box, err := secretbox.New([]byte("0123456789abcdef0123456789abcdef"), tracenoop.NewTracerProvider())
+	require.NoError(t, err)
+
+	return testService{
+		signingKeyService: newSigningKeyService(repo, keys, box, authorizer, loggertest.Discard(),
+			func() time.Time { return now }),
+		repo: repo, keys: keys, box: box,
+	}
+}
+
+// newDeciding returns an authorizer that answers actor's requests with a mock decider.
+func newDeciding(t *testing.T) (*authzmocks.MockAuthorizer, *authzmocks.MockDecider) {
+	t.Helper()
+
+	authorizer := authzmocks.NewMockAuthorizer(t)
+	decider := authzmocks.NewMockDecider(t)
+	authorizer.EXPECT().For(mock.Anything, actor).Return(decider, nil)
+
+	return authorizer, decider
+}
+
+// expectReadable makes the repository return stored and the decider allow reading it.
+func expectReadable(repo *mocks.MockRepository, decider *authzmocks.MockDecider) {
+	repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+}
+
+// expectAllowed makes the repository return stored and the decider allow reading it and the action on it.
+func expectAllowed(repo *mocks.MockRepository, decider *authzmocks.MockDecider, action authz.Action) {
+	expectReadable(repo, decider)
+	decider.EXPECT().Can(action, storedResource).Return(true, nil)
+}
+
+// isReadField reports whether the action is one of reading a field of a signing key.
+func isReadField(action authz.Action) bool {
+	return slices.ContainsFunc(actions.ReadFields().Actions(), func(a authz.Action) bool {
+		return assert.ObjectsAreEqual(a, action)
+	})
+}
+
+// newRecords returns stored records with the given IDs' last bytes, in order, each named after its byte.
+func newRecords(lastBytes ...byte) []repository.Record {
+	recs := make([]repository.Record, len(lastBytes))
+	for i, lastByte := range lastBytes {
+		recs[i] = stored
+		recs[i].ID = uuid.UUID{15: lastByte}
+		recs[i].Name = fmt.Sprintf("key-%d", lastByte)
+	}
+
+	return recs
+}
+
+// idsOf returns the IDs' last bytes of the signing keys, in order.
+func idsOf(keys []SigningKey) []byte {
+	ids := make([]byte, len(keys))
+	for i, key := range keys {
+		ids[i] = key.ID[15]
+	}
+
+	return ids
+}
+
+func TestActions(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{
+		"signingkey:delete", "signingkey:update:name", "signingkey:update:description",
+		"signingkey:export", "signingkey:use",
+	}, actions.Allowable())
+	assert.Equal(t, []string{"name", "description", "userIds", "expiresAt"}, actions.CreateFields().Fields())
+	assert.Equal(t, []string{
+		"name", "description", "fingerprint", "algorithm", "userIds", "expiresAt", "origin", "publicKey",
+		"createdBy", "updatedBy", "createdAt", "updatedAt",
+	}, actions.ReadFields().Fields())
+	// Reading everything never exports the private key or uses the key.
+	assert.Equal(t, authz.NewAction("signingkey:export"), actionExport)
+	assert.Equal(t, authz.NewAction("signingkey:use"), actionUse)
+}
+
+func TestRules(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		rules   []validation.Rule
+		value   any
+		wantErr bool
+	}{
+		{name: "name", rules: NameRules, value: "team-a.releases_v2"},
+		{name: "name longest", rules: NameRules, value: string(slices.Repeat([]byte("a"), MaxNameLength))},
+		{name: "name empty", rules: NameRules, value: "", wantErr: true},
+		{name: "name too long", rules: NameRules, value: string(slices.Repeat([]byte("a"), MaxNameLength+1)), wantErr: true},
+		{name: "name upper case", rules: NameRules, value: "Releases", wantErr: true},
+		{name: "name double separator", rules: NameRules, value: "team--a", wantErr: true},
+		{name: "description", rules: DescriptionRules, value: "# Releases\r\n\n* of `main`"},
+		{name: "description empty", rules: DescriptionRules, value: ""},
+		{name: "description NUL", rules: DescriptionRules, value: "Releases\x00", wantErr: true},
+		{name: "user name", rules: UserNameRules, value: "Ada Lovelace, née Byron 🙂"},
+		{name: "user name longest", rules: UserNameRules, value: string(slices.Repeat([]rune("ä"), MaxUserNameLength))},
+		{name: "user name empty", rules: UserNameRules, value: "", wantErr: true},
+		{name: "user name blank", rules: UserNameRules, value: "  ", wantErr: true},
+		{
+			name: "user name too long", rules: UserNameRules,
+			value: string(slices.Repeat([]rune("ä"), MaxUserNameLength+1)), wantErr: true,
+		},
+		{name: "user name line break", rules: UserNameRules, value: "Ada\nLovelace", wantErr: true},
+		{name: "user name angle bracket", rules: UserNameRules, value: "Ada <ada@example.org>", wantErr: true},
+		{name: "user name parenthesis", rules: UserNameRules, value: "Ada (releases)", wantErr: true},
+		{name: "user email", rules: UserEmailRules, value: "releases@example.org"},
+		{name: "user email pointer", rules: UserEmailRules, value: new("releases"), wantErr: true},
+		{name: "user email empty", rules: UserEmailRules, value: "", wantErr: true},
+		{name: "user email no at", rules: UserEmailRules, value: "releases", wantErr: true},
+		{name: "user email with name", rules: UserEmailRules, value: "Ada <ada@example.org>", wantErr: true},
+		{
+			name: "user email too long", rules: UserEmailRules,
+			value: string(slices.Repeat([]byte("a"), MaxUserEmailLength)) + "@example.org", wantErr: true,
+		},
+		{name: "expiry in the future", rules: ExpiresAtRules, value: time.Now().Add(time.Hour)},
+		{name: "expiry in the past", rules: ExpiresAtRules, value: time.Now().Add(-time.Hour), wantErr: true},
+		{name: "expiry zero", rules: ExpiresAtRules, value: time.Time{}, wantErr: true},
+		{name: "expiry pointer", rules: ExpiresAtRules, value: new(time.Now().Add(time.Hour))},
+		{name: "expiry pointer in the past", rules: ExpiresAtRules, value: new(time.Now().Add(-time.Hour)), wantErr: true},
+		{name: "expiry never", rules: ExpiresAtRules, value: (*time.Time)(nil)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := validation.Validate(tt.value, tt.rules...)
+
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestSigningKeyService_Generate(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		in              GenerateInput
+		wantParams      openpgp.GenerateParams
+		wantDescription string
+	}{
+		{
+			name: "all", in: input,
+			wantParams: openpgp.GenerateParams{
+				Name: "Releases", Email: "releases@example.org", ExpiresAt: &expires,
+			},
+			wantDescription: "Signs\nreleases",
+		},
+		{
+			name: "only required", in: GenerateInput{Name: "releases", UserID: UserIDInput{Name: "Releases"}},
+			wantParams: openpgp.GenerateParams{Name: "Releases"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc := newTestService(t)
+			logger, logs := loggertest.NewJSON()
+			svc.logger = logger
+			key := fixtureKey(t)
+			svc.keys.EXPECT().Generate(mock.Anything, tt.wantParams).Return(key, nil)
+			var inserted repository.Record
+			svc.repo.EXPECT().Insert(mock.Anything, servicetest.Capture(&inserted)).Return(stored, nil)
+
+			got, err := svc.Generate(t.Context(), actor, tt.in)
+			require.NoError(t, err)
+
+			assert.Equal(t, byte(4), inserted.ID[6]>>4, "ID must be a version 4 UUID")
+			publicKey, err := key.PublicKey()
+			require.NoError(t, err)
+			assert.Equal(t, repository.Record{
+				ID:               inserted.ID,
+				Name:             "releases",
+				Description:      tt.wantDescription,
+				Fingerprint:      key.Fingerprint(),
+				Algorithm:        "rsa2048",
+				UserIDs:          key.UserIDs(),
+				ExpiresAt:        key.ExpiresAt(),
+				Origin:           OriginGenerated,
+				PublicKey:        string(publicKey),
+				SealedPrivateKey: inserted.SealedPrivateKey,
+				SecretID:         svc.box.ID(),
+				CreatedBy:        actor,
+				UpdatedBy:        actor,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}, inserted)
+			// The private key is sealed, bound to the row's ID.
+			privateKey, err := key.PrivateKey()
+			require.NoError(t, err)
+			assert.NotContains(t, string(inserted.SealedPrivateKey), "PRIVATE KEY")
+			opened, err := svc.box.Open(t.Context(), inserted.SealedPrivateKey, inserted.ID[:])
+			require.NoError(t, err)
+			assert.Equal(t, string(privateKey), string(opened))
+			_, err = svc.box.Open(t.Context(), inserted.SealedPrivateKey, stored.ID[:])
+			require.ErrorIs(t, err, secretbox.ErrOpen, "the private key must open only in its own row")
+			// The key as stored is returned, not the one sent to the repository.
+			assert.Equal(t, storedKey, got)
+
+			entries := loggertest.Entries(t, logs)
+			require.Len(t, entries, 1)
+			assert.Equal(t, "INFO", entries[0]["level"])
+			assert.Equal(t, "generated signing key", entries[0]["msg"])
+			assert.Equal(t, actor.String(), entries[0]["identity_id"])
+			assert.Equal(t, stored.ID.String(), entries[0]["signing_key_id"])
+			assert.Equal(t, stored.Fingerprint, entries[0]["fingerprint"])
+		})
+	}
+}
+
+func TestSigningKeyService_Generate_GeneratesUniqueIDs(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	svc.keys.EXPECT().Generate(mock.Anything, mock.Anything).Return(fixtureKey(t), nil)
+	ids := map[uuid.UUID]bool{}
+	svc.repo.EXPECT().Insert(mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, rec repository.Record) (repository.Record, error) {
+			ids[rec.ID] = true
+			return rec, nil
+		},
+	).Times(2)
+
+	for range 2 {
+		_, err := svc.Generate(t.Context(), actor, input)
+		require.NoError(t, err)
+	}
+
+	assert.Len(t, ids, 2)
+}
+
+// TestSigningKeyService_Generate_KeyErrors checks that the generator's refusals of the input are domain errors
+// that keep their reason, and that nothing is stored.
+func TestSigningKeyService_Generate_KeyErrors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		keyErr   error
+		wantErr  error
+		wantText string
+	}{
+		{
+			name: "user ID", keyErr: fmt.Errorf("%w: the name is empty", openpgp.ErrInvalidUserID),
+			wantErr: ErrInvalidUserID, wantText: "the name is empty",
+		},
+		{
+			name: "expiry", keyErr: fmt.Errorf("%w: the expiry isn't in the future", openpgp.ErrInvalidExpiry),
+			wantErr: ErrInvalidExpiry, wantText: "the expiry isn't in the future",
+		},
+		{name: "unexpected", keyErr: assert.AnError, wantErr: assert.AnError, wantText: assert.AnError.Error()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The repository mock fails the test if anything is stored.
+			svc := newTestService(t)
+			svc.keys.EXPECT().Generate(mock.Anything, mock.Anything).Return(nil, tt.keyErr)
+
+			_, err := svc.Generate(t.Context(), actor, input)
+
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.ErrorContains(t, err, tt.wantText)
+		})
+	}
+}
+
+// TestSigningKeyService_Generate_ChecksFields checks that generating needs the action of each field that the
+// input sets, on the key to be created, and that a denial generates and stores nothing.
+func TestSigningKeyService_Generate_ChecksFields(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		in         GenerateInput
+		denied     []authz.Action
+		wantChecks []authz.Action
+		wantDenied []string
+	}{
+		{name: "all allowed", in: input, wantChecks: createActions},
+		{
+			name: "only required", in: GenerateInput{Name: "releases", UserID: UserIDInput{Name: "Releases"}},
+			denied:     []authz.Action{createDescription, createExpiresAt},
+			wantChecks: []authz.Action{createName, createUserIDs},
+		},
+		{
+			name: "name denied", in: input, denied: []authz.Action{createName},
+			wantChecks: createActions, wantDenied: []string{"name"},
+		},
+		{
+			name: "user IDs denied", in: input, denied: []authz.Action{createUserIDs},
+			wantChecks: createActions, wantDenied: []string{"userIds"},
+		},
+		{
+			name: "expiry denied", in: input, denied: []authz.Action{createExpiresAt, createDescription},
+			wantChecks: createActions, wantDenied: []string{"description", "expiresAt"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			var checks []authz.Action
+			var checked []authz.Resource
+			for _, action := range createActions {
+				decider.EXPECT().Can(action, mock.Anything).RunAndReturn(
+					func(action authz.Action, resource authz.Resource) (bool, error) {
+						checks = append(checks, action)
+						checked = append(checked, resource)
+						return !slices.ContainsFunc(tt.denied, func(a authz.Action) bool {
+							return assert.ObjectsAreEqual(a, action)
+						}), nil
+					},
+				).Maybe()
+			}
+			var inserted repository.Record
+			if tt.wantDenied == nil {
+				decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil)
+				decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(false, nil)
+				svc.keys.EXPECT().Generate(mock.Anything, mock.Anything).Return(fixtureKey(t), nil)
+				svc.repo.EXPECT().Insert(mock.Anything, servicetest.Capture(&inserted)).Return(stored, nil)
+			}
+
+			_, err := svc.Generate(t.Context(), actor, tt.in)
+
+			assert.Equal(t, tt.wantChecks, checks)
+			if tt.wantDenied == nil {
+				require.NoError(t, err)
+				for _, resource := range checked {
+					assert.Equal(t, authz.Resource{Type: "SigningKey", ID: inserted.ID}, resource,
+						"the checks must be on the key to be created")
+				}
+				return
+			}
+			// The mocks fail the test if a key is generated or stored.
+			var denied *authz.FieldsDeniedError
+			require.ErrorAs(t, err, &denied)
+			assert.Equal(t, tt.wantDenied, denied.Fields)
+		})
+	}
+}
+
+// TestSigningKeyService_Generate_ReadableFields checks that the new key is returned with the fields that the
+// actor may read and the actions that it may do, and with only its ID if it may not read the key.
+func TestSigningKeyService_Generate_ReadableFields(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		canRead  bool
+		readable []string
+		allowed  []string
+		want     SigningKey
+	}{
+		{
+			name: "all", canRead: true, readable: actions.ReadFields().Fields(), allowed: actions.Allowable(),
+			want: storedKey,
+		},
+		{
+			name: "some", canRead: true, readable: []string{"fingerprint"}, allowed: []string{"signingkey:use"},
+			want: SigningKey{
+				ID: stored.ID, Fingerprint: authz.Visible(stored.Fingerprint),
+				AllowedActions: authz.AllowedActions{"signingkey:use"},
+			},
+		},
+		{name: "unreadable key", canRead: false, want: SigningKey{ID: stored.ID}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			for _, action := range createActions {
+				decider.EXPECT().Can(action, mock.Anything).Return(true, nil).Once()
+			}
+			decider.EXPECT().Can(actions.Read(), mock.Anything).Return(tt.canRead, nil).Once()
+			if tt.canRead {
+				for i, action := range actions.ReadFields().Actions() {
+					decider.EXPECT().Can(action, mock.Anything).
+						Return(slices.Contains(tt.readable, actions.ReadFields().Fields()[i]), nil).Once()
+				}
+				servicetest.ExpectAllowedActions(decider, actions, mock.Anything, tt.allowed...)
+			}
+			svc.keys.EXPECT().Generate(mock.Anything, mock.Anything).Return(fixtureKey(t), nil)
+			svc.repo.EXPECT().Insert(mock.Anything, mock.Anything).Return(stored, nil)
+
+			got, err := svc.Generate(t.Context(), actor, input)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestSigningKeyService_Get(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	expectReadable(svc.repo, decider)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, actions.ReadFields().Fields()...)
+	servicetest.ExpectAllowedActions(decider, actions, storedResource, actions.Allowable()...)
+
+	got, err := svc.Get(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, storedKey, got)
+}
+
+// TestSigningKeyService_Get_HiddenFields checks that only the fields that the actor may read are visible, and
+// the ID always, and that only the actions that it may do are allowed.
+func TestSigningKeyService_Get_HiddenFields(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	expectReadable(svc.repo, decider)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "name", "publicKey")
+	servicetest.ExpectAllowedActions(decider, actions, storedResource, "signingkey:use", "signingkey:export")
+
+	got, err := svc.Get(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	assert.Equal(t, SigningKey{
+		ID:             stored.ID,
+		Name:           authz.Visible("public"),
+		PublicKey:      authz.Visible(stored.PublicKey),
+		AllowedActions: authz.AllowedActions{"signingkey:export", "signingkey:use"},
+	}, got)
+}
+
+// TestSigningKeyService_Get_NeverExpires checks that a key without an expiry has a visible nil one.
+func TestSigningKeyService_Get_NeverExpires(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	rec := stored
+	rec.ExpiresAt = nil
+	svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+
+	got, err := svc.Get(t.Context(), actor, stored.ID)
+	require.NoError(t, err)
+
+	expiresAt, visible := got.ExpiresAt.Get()
+	assert.True(t, visible)
+	assert.Nil(t, expiresAt)
+}
+
+func TestSigningKeyService_List_Pages(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		offset, limit int
+		wantIDs       []byte
+		wantHasMore   bool
+	}{
+		{name: "first page", offset: 0, limit: 2, wantIDs: []byte{2, 4}, wantHasMore: true},
+		{name: "full last page, with hidden rows after it", offset: 2, limit: 2, wantIDs: []byte{6, 8}},
+		{name: "short last page", offset: 3, limit: 2, wantIDs: []byte{8}},
+		{name: "past the end", offset: 4, limit: 2, wantIDs: []byte{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			svc.repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3, 4, 5, 6, 7, 8, 9), nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					assert.Equal(t, "SigningKey", resource.Type)
+					return resource.ID[15]%2 == 0, nil
+				},
+			).Times(9)
+			fieldChecks := map[byte]int{}
+			decider.EXPECT().Can(mock.MatchedBy(isReadField), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					fieldChecks[resource.ID[15]]++
+					return true, nil
+				},
+			).Maybe()
+			hints := map[byte]int{}
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					hints[resource.ID[15]]++
+					return true, nil
+				},
+			).Maybe()
+
+			got, err := svc.List(t.Context(), actor, ListFilter{}, tt.offset, tt.limit)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
+			assert.Equal(t, tt.wantHasMore, got.HasMore)
+			wantFieldChecks, wantHints := map[byte]int{}, map[byte]int{}
+			for _, id := range tt.wantIDs {
+				wantFieldChecks[id] = len(actions.ReadFields().Fields())
+				wantHints[id] = len(actions.Allowable())
+			}
+			assert.Equal(t, wantFieldChecks, fieldChecks, "the fields of the rows on the page must be checked, and only those")
+			assert.Equal(t, wantHints, hints, "the actions of the rows on the page must be checked, and only those")
+		})
+	}
+}
+
+func TestSigningKeyService_List_TranslatesRecords(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	svc.repo.EXPECT().ListAll(mock.Anything).Return([]repository.Record{stored}, nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, pagination.Page[SigningKey]{Items: []SigningKey{storedKey}}, got)
+}
+
+func TestSigningKeyService_List_Empty(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	svc.repo.EXPECT().ListAll(mock.Anything).Return(nil, nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Items)
+	assert.False(t, got.HasMore)
+}
+
+// TestSigningKeyService_List_Name checks that the name filter keeps only the key with the name, and only if the
+// actor may read both the key and its name. It checks the name of every readable key, so that the time it takes
+// doesn't reveal whether the name exists.
+func TestSigningKeyService_List_Name(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name                   string
+		filter                 string
+		readable, nameReadable []byte
+		wantIDs                []byte
+	}{
+		{name: "match", filter: "key-4", readable: []byte{2, 4, 6}, nameReadable: []byte{2, 4, 6}, wantIDs: []byte{4}},
+		{name: "no match", filter: "key-9", readable: []byte{2, 4, 6}, nameReadable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{
+			name: "hidden key", filter: "key-3",
+			readable: []byte{2, 4, 6}, nameReadable: []byte{2, 3, 4, 6}, wantIDs: []byte{},
+		},
+		{name: "hidden name", filter: "key-4", readable: []byte{2, 4, 6}, nameReadable: []byte{2, 6}, wantIDs: []byte{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			svc.repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3, 4, 5, 6, 7), nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					return slices.Contains(tt.readable, resource.ID[15]), nil
+				},
+			).Times(7)
+			var nameChecks []byte
+			decider.EXPECT().Can(readName, mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					nameChecks = append(nameChecks, resource.ID[15])
+					return slices.Contains(tt.nameReadable, resource.ID[15]), nil
+				},
+			)
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+			got, err := svc.List(t.Context(), actor, ListFilter{Name: &tt.filter}, 0, 5)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
+			assert.False(t, got.HasMore)
+			// The name of every readable key is checked once by the filter, and again for the row on the page.
+			assert.Equal(t, slices.Concat(tt.readable, tt.wantIDs), nameChecks)
+		})
+	}
+}
+
+func TestSigningKeyService_Replace(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	expectReadable(svc.repo, decider)
+	decider.EXPECT().Can(updateName, storedResource).Return(true, nil)
+	decider.EXPECT().Can(updateDescription, storedResource).Return(true, nil)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "name")
+	servicetest.ExpectAllowedActions(decider, actions, storedResource, "signingkey:delete")
+	svc.repo.EXPECT().Update(mock.Anything, repository.Update{
+		ID: stored.ID, Name: "nightly", Description: "Signs\nnightlies", UpdatedBy: actor, UpdatedAt: now,
+	}).Return(stored, nil)
+
+	got, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
+	require.NoError(t, err)
+
+	// The response to a write is masked like a read, with the actions as they were before it.
+	assert.Equal(t, SigningKey{
+		ID: stored.ID, Name: authz.Visible("public"), AllowedActions: authz.AllowedActions{"signingkey:delete"},
+	}, got)
+}
+
+// TestSigningKeyService_Replace_FieldsDenied checks that replacing needs every update action, even for a value
+// that doesn't change, and that a denial writes nothing.
+func TestSigningKeyService_Replace_FieldsDenied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The repository mock fails the test on a write.
+	svc := newTestServiceWith(t, authorizer)
+	expectReadable(svc.repo, decider)
+	decider.EXPECT().Can(updateName, storedResource).Return(false, nil)
+	decider.EXPECT().Can(updateDescription, storedResource).Return(true, nil)
+
+	_, err := svc.Replace(t.Context(), actor, stored.ID, SigningKeyReplacement{Name: stored.Name})
+
+	var denied *authz.FieldsDeniedError
+	require.ErrorAs(t, err, &denied)
+	assert.Equal(t, []string{"name"}, denied.Fields)
+}
+
+func TestSigningKeyService_Patch(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		patch      SigningKeyPatch
+		wantChecks []authz.Action
+	}{
+		{name: "both", patch: patch, wantChecks: []authz.Action{updateName, updateDescription}},
+		{name: "name", patch: SigningKeyPatch{Name: new("nightly")}, wantChecks: []authz.Action{updateName}},
+		{
+			name: "description", patch: SigningKeyPatch{Description: new("")},
+			wantChecks: []authz.Action{updateDescription},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			expectReadable(svc.repo, decider)
+			for _, action := range tt.wantChecks {
+				decider.EXPECT().Can(action, storedResource).Return(true, nil).Once()
+			}
+			servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, actions.ReadFields().Fields()...)
+			servicetest.ExpectAllowedActions(decider, actions, storedResource, actions.Allowable()...)
+			svc.repo.EXPECT().Patch(mock.Anything, repository.Patch{
+				ID: stored.ID, Name: tt.patch.Name, Description: tt.patch.Description, UpdatedBy: actor, UpdatedAt: now,
+			}).Return(stored, nil)
+
+			got, err := svc.Patch(t.Context(), actor, stored.ID, tt.patch)
+			require.NoError(t, err)
+
+			assert.Equal(t, storedKey, got)
+		})
+	}
+}
+
+// TestSigningKeyService_Patch_Empty checks that a patch that sets no field writes nothing and returns the key.
+func TestSigningKeyService_Patch_Empty(t *testing.T) {
+	t.Parallel()
+	// The repository mock fails the test on a write.
+	svc := newTestService(t)
+	svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+
+	got, err := svc.Patch(t.Context(), actor, stored.ID, SigningKeyPatch{})
+	require.NoError(t, err)
+
+	assert.Equal(t, storedKey, got)
+}
+
+func TestSigningKeyService_Patch_FieldsDenied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The repository mock fails the test on a write.
+	svc := newTestServiceWith(t, authorizer)
+	expectReadable(svc.repo, decider)
+	decider.EXPECT().Can(updateName, storedResource).Return(false, nil)
+
+	_, err := svc.Patch(t.Context(), actor, stored.ID, SigningKeyPatch{Name: new("nightly")})
+
+	var denied *authz.FieldsDeniedError
+	require.ErrorAs(t, err, &denied)
+	assert.Equal(t, []string{"name"}, denied.Fields)
+}
+
+func TestSigningKeyService_Delete(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	logger, logs := loggertest.NewJSON()
+	svc.logger = logger
+	expectAllowed(svc.repo, decider, actions.Delete())
+	svc.repo.EXPECT().Delete(mock.Anything, stored.ID).Return(nil)
+
+	require.NoError(t, svc.Delete(t.Context(), actor, stored.ID))
+
+	entries := loggertest.Entries(t, logs)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "INFO", entries[0]["level"])
+	assert.Equal(t, "deleted signing key", entries[0]["msg"])
+	assert.Equal(t, actor.String(), entries[0]["identity_id"])
+	assert.Equal(t, stored.ID.String(), entries[0]["signing_key_id"])
+	assert.Equal(t, stored.Fingerprint, entries[0]["fingerprint"])
+}
+
+// calls returns a call of each method on stored that checks reading it first, by name.
+func calls(t *testing.T) map[string]func(testService) error {
+	t.Helper()
+
+	return map[string]func(testService) error{
+		"get": func(svc testService) error {
+			_, err := svc.Get(t.Context(), actor, stored.ID)
+			return err
+		},
+		"replace": func(svc testService) error {
+			_, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
+			return err
+		},
+		"patch": func(svc testService) error {
+			_, err := svc.Patch(t.Context(), actor, stored.ID, patch)
+			return err
+		},
+		"delete": func(svc testService) error {
+			return svc.Delete(t.Context(), actor, stored.ID)
+		},
+	}
+}
+
+// TestSigningKeyService_Hidden checks that every method on a key that the actor may not read reports it like a
+// missing key, before anything else is checked: whether the actor may do the action would otherwise reveal that
+// the key exists.
+func TestSigningKeyService_Hidden(t *testing.T) {
+	t.Parallel()
+	for name, call := range calls(t) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on any other decision or on a write.
+			svc := newTestServiceWith(t, authorizer)
+			svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+			decider.EXPECT().Can(actions.Read(), storedResource).Return(false, nil)
+
+			err := call(svc)
+
+			require.ErrorIs(t, err, ErrSigningKeyNotFound)
+			assert.NotErrorIs(t, err, authz.ErrDenied)
+		})
+	}
+}
+
+// TestSigningKeyService_Delete_Denied checks that deleting a readable key that the actor may not delete is
+// denied, without anything being written or logged.
+func TestSigningKeyService_Delete_Denied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test on any other decision or on a write.
+	svc := newTestServiceWith(t, authorizer)
+	logger, logs := loggertest.NewJSON()
+	svc.logger = logger
+	expectReadable(svc.repo, decider)
+	decider.EXPECT().Can(actions.Delete(), storedResource).Return(false, nil)
+
+	err := svc.Delete(t.Context(), actor, stored.ID)
+
+	require.ErrorIs(t, err, authz.ErrDenied)
+	require.NotErrorIs(t, err, ErrSigningKeyNotFound)
+	assert.Empty(t, loggertest.Entries(t, logs))
+}
+
+func TestSigningKeyService_TranslatesRepositoryErrors(t *testing.T) {
+	t.Parallel()
+	type call func(ctx context.Context, svc testService, repoErr error) error
+
+	generate := func(ctx context.Context, svc testService, repoErr error) error {
+		svc.keys.EXPECT().Generate(mock.Anything, mock.Anything).Return(fixtureKey(t), nil)
+		svc.repo.EXPECT().Insert(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		_, err := svc.Generate(ctx, actor, input)
+		return err
+	}
+	get := func(ctx context.Context, svc testService, repoErr error) error {
+		svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.Get(ctx, actor, stored.ID)
+		return err
+	}
+	list := func(ctx context.Context, svc testService, repoErr error) error {
+		svc.repo.EXPECT().ListAll(mock.Anything).Return(nil, repoErr)
+		_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
+		return err
+	}
+	replace := func(ctx context.Context, svc testService, repoErr error) error {
+		svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		svc.repo.EXPECT().Update(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		_, err := svc.Replace(ctx, actor, stored.ID, replacement)
+		return err
+	}
+	patchCall := func(ctx context.Context, svc testService, repoErr error) error {
+		svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		svc.repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		_, err := svc.Patch(ctx, actor, stored.ID, patch)
+		return err
+	}
+	del := func(ctx context.Context, svc testService, repoErr error) error {
+		svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		svc.repo.EXPECT().Delete(mock.Anything, stored.ID).Return(repoErr)
+		return svc.Delete(ctx, actor, stored.ID)
+	}
+	getFirst := func(method string) call {
+		return func(_ context.Context, svc testService, repoErr error) error {
+			svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+			return calls(t)[method](svc)
+		}
+	}
+
+	tests := []struct {
+		name    string
+		call    call
+		repoErr error
+		wantErr error
+	}{
+		{name: "generate name taken", call: generate, repoErr: repository.ErrDuplicateName, wantErr: ErrSigningKeyNameTaken},
+		{
+			name: "generate fingerprint taken", call: generate,
+			repoErr: repository.ErrDuplicateFingerprint, wantErr: ErrSigningKeyExists,
+		},
+		// The service sets the origin, so an invalid one is a bug, answered like an unexpected error.
+		{
+			name: "generate invalid origin", call: generate,
+			repoErr: repository.ErrInvalidOrigin, wantErr: repository.ErrInvalidOrigin,
+		},
+		{name: "generate unexpected", call: generate, repoErr: errDB, wantErr: errDB},
+		{name: "get not found", call: get, repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound},
+		{name: "get unexpected", call: get, repoErr: errDB, wantErr: errDB},
+		{name: "list unexpected", call: list, repoErr: errDB, wantErr: errDB},
+		{
+			name: "replace get not found", call: getFirst("replace"),
+			repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound,
+		},
+		{name: "replace get unexpected", call: getFirst("replace"), repoErr: errDB, wantErr: errDB},
+		{name: "replace not found", call: replace, repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound},
+		{name: "replace name taken", call: replace, repoErr: repository.ErrDuplicateName, wantErr: ErrSigningKeyNameTaken},
+		{name: "replace unexpected", call: replace, repoErr: errDB, wantErr: errDB},
+		{
+			name: "patch get not found", call: getFirst("patch"),
+			repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound,
+		},
+		{name: "patch get unexpected", call: getFirst("patch"), repoErr: errDB, wantErr: errDB},
+		{name: "patch not found", call: patchCall, repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound},
+		{name: "patch name taken", call: patchCall, repoErr: repository.ErrDuplicateName, wantErr: ErrSigningKeyNameTaken},
+		{name: "patch unexpected", call: patchCall, repoErr: errDB, wantErr: errDB},
+		{
+			name: "delete get not found", call: getFirst("delete"),
+			repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound,
+		},
+		{name: "delete get unexpected", call: getFirst("delete"), repoErr: errDB, wantErr: errDB},
+		{name: "delete not found", call: del, repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound},
+		{name: "delete unexpected", call: del, repoErr: errDB, wantErr: errDB},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc := newTestService(t)
+			// The repository wraps its errors with context.
+			err := tt.call(t.Context(), svc, fmt.Errorf("query: %w", tt.repoErr))
+
+			servicetest.AssertTranslated(t, err, tt.wantErr, tt.repoErr)
+		})
+	}
+}
+
+// TestSigningKeyService_AuthorizationFails checks that failing to decide is an error and never an answer: not
+// access, and not a missing key, which would hide a broken policy from the logs.
+func TestSigningKeyService_AuthorizationFails(t *testing.T) {
+	t.Parallel()
+	errDecision := errors.New("policy failed")
+
+	all := calls(t)
+	all["generate"] = func(svc testService) error {
+		_, err := svc.Generate(t.Context(), actor, input)
+		return err
+	}
+	all["list"] = func(svc testService) error {
+		_, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
+		return err
+	}
+	all["list by name"] = func(svc testService) error {
+		_, err := svc.List(t.Context(), actor, ListFilter{Name: new("public")}, 0, 5)
+		return err
+	}
+	assertFailed := func(t *testing.T, err error) {
+		t.Helper()
+		require.ErrorIs(t, err, errDecision)
+		require.NotErrorIs(t, err, ErrSigningKeyNotFound)
+		assert.NotErrorIs(t, err, authz.ErrDenied)
+	}
+
+	for name, call := range all {
+		t.Run(name+" no decider", func(t *testing.T) {
+			t.Parallel()
+			authorizer := authzmocks.NewMockAuthorizer(t)
+			authorizer.EXPECT().For(mock.Anything, actor).Return(nil, errDecision)
+			// The mocks fail the test if the repository or the generator is called.
+			svc := newTestServiceWith(t, authorizer)
+
+			assertFailed(t, call(svc))
+		})
+		t.Run(name+" no decision", func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(false, errDecision)
+			// The mocks fail the test if a key is generated or anything written.
+			svc := newTestServiceWith(t, authorizer)
+			svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil).Maybe()
+			svc.repo.EXPECT().ListAll(mock.Anything).Return([]repository.Record{stored}, nil).Maybe()
+
+			assertFailed(t, call(svc))
+		})
+	}
+
+	// The decisions after the actor was allowed to read the key.
+	for _, name := range []string{"replace", "patch", "delete"} {
+		t.Run(name+" no action decision", func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			expectReadable(svc.repo, decider)
+			decider.EXPECT().Can(mock.Anything, storedResource).Return(false, errDecision)
+
+			assertFailed(t, all[name](svc))
+		})
+	}
+
+	t.Run("list by name no name decision", func(t *testing.T) {
+		t.Parallel()
+		authorizer, decider := newDeciding(t)
+		svc := newTestServiceWith(t, authorizer)
+		svc.repo.EXPECT().ListAll(mock.Anything).Return([]repository.Record{stored}, nil)
+		decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+		decider.EXPECT().Can(readName, storedResource).Return(false, errDecision)
+
+		assertFailed(t, all["list by name"](svc))
+	})
+
+	// The field read decisions, after every other decision allowed the request. They come before any write, and
+	// before a key is generated, so that a failed one can't fail a request whose write succeeded.
+	for _, name := range []string{"generate", "get", "list", "replace", "patch"} {
+		t.Run(name+" no field decision", func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			decider.EXPECT().Can(mock.MatchedBy(isReadField), mock.Anything).Return(false, errDecision)
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+			// The mocks fail the test if a key is generated or anything written.
+			svc := newTestServiceWith(t, authorizer)
+			svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil).Maybe()
+			svc.repo.EXPECT().ListAll(mock.Anything).Return([]repository.Record{stored}, nil).Maybe()
+
+			assertFailed(t, all[name](svc))
+		})
+	}
+}
+
+func TestCheckSecret(t *testing.T) {
+	t.Parallel()
+	box := newTestService(t).box
+	tests := []struct {
+		name      string
+		secretIDs []string
+		wantErr   error
+	}{
+		{name: "no keys", secretIDs: []string{}},
+		{name: "same secret", secretIDs: []string{box.ID()}},
+		{name: "other secret", secretIDs: []string{"0000000000000000"}, wantErr: ErrSecretChanged},
+		{name: "both", secretIDs: []string{"0000000000000000", box.ID()}, wantErr: ErrSecretChanged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := mocks.NewMockRepository(t)
+			repo.EXPECT().ListSecretIDs(mock.Anything).Return(tt.secretIDs, nil)
+
+			err := CheckSecret(t.Context(), repo, box)
+
+			if tt.wantErr == nil {
+				assert.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.ErrorContains(t, err, "rotating it isn't supported")
+		})
+	}
+}
+
+func TestCheckSecret_Fails(t *testing.T) {
+	t.Parallel()
+	repo := mocks.NewMockRepository(t)
+	repo.EXPECT().ListSecretIDs(mock.Anything).Return(nil, errDB)
+
+	err := CheckSecret(t.Context(), repo, newTestService(t).box)
+
+	require.ErrorIs(t, err, errDB)
+	assert.NotErrorIs(t, err, ErrSecretChanged)
+}

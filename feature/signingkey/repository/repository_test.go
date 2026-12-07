@@ -1,0 +1,302 @@
+package repository
+
+import (
+	"strings"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"pkgsilo/test/databasetest"
+)
+
+// newTestRepo returns a repository on a new database, which holds no signing keys.
+func newTestRepo(t *testing.T) *PostgresRepository {
+	t.Helper()
+
+	return NewPostgresRepository(databasetest.New(t))
+}
+
+var baseTime = time.Date(2026, time.December, 7, 12, 0, 0, 123456000, time.UTC)
+
+// newRecord returns a record with the given name and a fingerprint of its own, created at the given time. Times
+// have microsecond precision, like PostgreSQL timestamps, so records survive a round trip unchanged.
+func newRecord(name string, createdAt time.Time) Record {
+	actor := uuid.NewV4()
+
+	return Record{
+		ID:          uuid.NewV4(),
+		Name:        name,
+		Description: "Signs the\nreleases.",
+		Fingerprint: strings.ToUpper(strings.ReplaceAll(uuid.NewV4().String(), "-", "")) + "01234567",
+		Algorithm:   "rsa4096",
+		UserIDs:     []string{"Releases <releases@example.org>", `Ops, "the team"`},
+		ExpiresAt:   new(createdAt.Add(365 * 24 * time.Hour)),
+		Origin:      "generated",
+		PublicKey:   "-----BEGIN PGP PUBLIC KEY BLOCK-----\n...\n",
+		// Not valid UTF-8, as a ciphertext isn't.
+		SealedPrivateKey: []byte{0x00, 0xff, 0x80, 0x01},
+		SecretID:         "0123456789abcdef",
+		CreatedBy:        actor,
+		UpdatedBy:        actor,
+		CreatedAt:        createdAt,
+		UpdatedAt:        createdAt,
+	}
+}
+
+// insert stores rec and fails the test if it can't.
+func insert(t *testing.T, repo *PostgresRepository, rec Record) Record {
+	t.Helper()
+
+	stored, err := repo.Insert(t.Context(), rec)
+	require.NoError(t, err)
+
+	return stored
+}
+
+func TestPostgresRepository_InsertAndGet(t *testing.T) {
+	t.Parallel()
+	never := newRecord("never", baseTime)
+	never.ExpiresAt = nil
+	never.Origin = "imported"
+	single := newRecord("single", baseTime)
+	single.UserIDs = []string{"Releases"}
+	tests := map[string]Record{"expiring": newRecord("expiring", baseTime), "never": never, "single": single}
+	for name, rec := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo := newTestRepo(t)
+
+			stored, err := repo.Insert(t.Context(), rec)
+			require.NoError(t, err)
+			assert.Equal(t, rec, stored)
+
+			got, err := repo.Get(t.Context(), rec.ID)
+			require.NoError(t, err)
+			assert.Equal(t, rec, got)
+		})
+	}
+}
+
+func TestPostgresRepository_Insert_DuplicateName(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	insert(t, repo, newRecord("releases", baseTime))
+
+	_, err := repo.Insert(t.Context(), newRecord("releases", baseTime))
+
+	assert.ErrorIs(t, err, ErrDuplicateName)
+}
+
+func TestPostgresRepository_Insert_DuplicateFingerprint(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	first := insert(t, repo, newRecord("releases", baseTime))
+	rec := newRecord("other", baseTime)
+	rec.Fingerprint = first.Fingerprint
+
+	_, err := repo.Insert(t.Context(), rec)
+
+	assert.ErrorIs(t, err, ErrDuplicateFingerprint)
+}
+
+func TestPostgresRepository_Insert_InvalidOrigin(t *testing.T) {
+	t.Parallel()
+	for _, origin := range []string{"", "uploaded", "Generated"} {
+		t.Run(origin, func(t *testing.T) {
+			t.Parallel()
+			repo := newTestRepo(t)
+			rec := newRecord("releases", baseTime)
+			rec.Origin = origin
+
+			_, err := repo.Insert(t.Context(), rec)
+
+			assert.ErrorIs(t, err, ErrInvalidOrigin)
+		})
+	}
+}
+
+func TestPostgresRepository_Get_NotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+
+	_, err := repo.Get(t.Context(), uuid.NewV4())
+
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestPostgresRepository_ListAll(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	first := newRecord("first", baseTime)
+	second := newRecord("second", baseTime.Add(time.Minute))
+	third := newRecord("third", baseTime.Add(2*time.Minute))
+	// Inserted out of order, so the result order can only come from the creation time.
+	for _, rec := range []Record{second, third, first} {
+		insert(t, repo, rec)
+	}
+
+	got, err := repo.ListAll(t.Context())
+	require.NoError(t, err)
+
+	assert.Equal(t, []Record{first, second, third}, got)
+}
+
+func TestPostgresRepository_ListAll_Empty(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+
+	got, err := repo.ListAll(t.Context())
+	require.NoError(t, err)
+
+	assert.Empty(t, got)
+}
+
+func TestPostgresRepository_Update(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	rec := insert(t, repo, newRecord("releases", baseTime))
+	update := Update{
+		ID: rec.ID, Name: "nightly", Description: "", UpdatedBy: uuid.NewV4(), UpdatedAt: baseTime.Add(time.Hour),
+	}
+	want := rec
+	want.Name, want.Description = update.Name, update.Description
+	want.UpdatedBy, want.UpdatedAt = update.UpdatedBy, update.UpdatedAt
+
+	stored, err := repo.Update(t.Context(), update)
+	require.NoError(t, err)
+	assert.Equal(t, want, stored)
+
+	got, err := repo.Get(t.Context(), rec.ID)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestPostgresRepository_Update_DuplicateName(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	insert(t, repo, newRecord("nightly", baseTime))
+	rec := insert(t, repo, newRecord("releases", baseTime))
+
+	_, err := repo.Update(t.Context(), Update{ID: rec.ID, Name: "nightly"})
+
+	assert.ErrorIs(t, err, ErrDuplicateName)
+}
+
+func TestPostgresRepository_Update_NotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+
+	_, err := repo.Update(t.Context(), Update{ID: uuid.NewV4(), Name: "releases"})
+
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestPostgresRepository_Patch(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		patchName       *string
+		description     *string
+		wantName        string
+		wantDescription string
+	}{
+		{name: "name", patchName: new("nightly"), wantName: "nightly", wantDescription: "Signs the\nreleases."},
+		{
+			name: "description", description: new("Release\tbuilds\r\n"),
+			wantName: "releases", wantDescription: "Release\tbuilds\r\n",
+		},
+		{name: "empty description", description: new(""), wantName: "releases", wantDescription: ""},
+		{
+			name: "both", patchName: new("nightly"), description: new("Nightly"),
+			wantName: "nightly", wantDescription: "Nightly",
+		},
+		{name: "none", wantName: "releases", wantDescription: "Signs the\nreleases."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newTestRepo(t)
+			rec := insert(t, repo, newRecord("releases", baseTime))
+			patch := Patch{
+				ID: rec.ID, Name: tt.patchName, Description: tt.description,
+				UpdatedBy: uuid.NewV4(), UpdatedAt: baseTime.Add(time.Hour),
+			}
+			want := rec
+			want.Name, want.Description = tt.wantName, tt.wantDescription
+			want.UpdatedBy, want.UpdatedAt = patch.UpdatedBy, patch.UpdatedAt
+
+			stored, err := repo.Patch(t.Context(), patch)
+			require.NoError(t, err)
+			assert.Equal(t, want, stored)
+
+			got, err := repo.Get(t.Context(), rec.ID)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+func TestPostgresRepository_Patch_DuplicateName(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	insert(t, repo, newRecord("nightly", baseTime))
+	rec := insert(t, repo, newRecord("releases", baseTime))
+
+	_, err := repo.Patch(t.Context(), Patch{ID: rec.ID, Name: new("nightly")})
+
+	assert.ErrorIs(t, err, ErrDuplicateName)
+}
+
+func TestPostgresRepository_Patch_NotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+
+	_, err := repo.Patch(t.Context(), Patch{ID: uuid.NewV4(), Description: new("Releases")})
+
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestPostgresRepository_Delete(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	rec := insert(t, repo, newRecord("releases", baseTime))
+	other := insert(t, repo, newRecord("nightly", baseTime))
+
+	require.NoError(t, repo.Delete(t.Context(), rec.ID))
+
+	_, err := repo.Get(t.Context(), rec.ID)
+	require.ErrorIs(t, err, ErrNotFound)
+	_, err = repo.Get(t.Context(), other.ID)
+	assert.NoError(t, err, "other signing keys must be kept")
+}
+
+func TestPostgresRepository_Delete_NotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+
+	err := repo.Delete(t.Context(), uuid.NewV4())
+
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestPostgresRepository_ListSecretIDs(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+
+	got, err := repo.ListSecretIDs(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	for i, secretID := range []string{"bbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"} {
+		rec := newRecord(string(rune('a'+i)), baseTime)
+		rec.SecretID = secretID
+		insert(t, repo, rec)
+	}
+
+	got, err = repo.ListSecretIDs(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"}, got)
+}
