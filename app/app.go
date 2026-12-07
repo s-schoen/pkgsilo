@@ -20,6 +20,7 @@ import (
 	"pkgsilo/core/mcpserver"
 	"pkgsilo/core/middleware"
 	"pkgsilo/core/openapi"
+	"pkgsilo/core/openpgp"
 	"pkgsilo/core/packagefile"
 	"pkgsilo/core/router"
 	"pkgsilo/core/secretbox"
@@ -61,6 +62,10 @@ import (
 	sessionapi "pkgsilo/feature/session/api"
 	sessionrepo "pkgsilo/feature/session/repository"
 	sessionservice "pkgsilo/feature/session/service"
+	signingkeyapi "pkgsilo/feature/signingkey/api"
+	signingkeyrepo "pkgsilo/feature/signingkey/repository"
+	signingkeyservice "pkgsilo/feature/signingkey/service"
+	signingkeytools "pkgsilo/feature/signingkey/tools"
 	"pkgsilo/ui"
 )
 
@@ -78,6 +83,7 @@ const (
 	policiesPath     = "/policies"
 	repositoriesPath = "/repositories"
 	packagesPath     = "/repositories/{repositoryID}/packages"
+	signingKeysPath  = "/signing-keys"
 	// specPath is the path of the OpenAPI document, under apiPath.
 	specPath = "/openapi.json"
 	// mcpPath is the path of the MCP endpoint, at the root, outside apiPath.
@@ -92,8 +98,9 @@ const (
 // OpenAPI document of the API is at /api/v1/openapi.json. All routes but the health check, the document and
 // the UI need an authenticated request. The routes under /api/v1 reject state-changing
 // requests that a browser sends from another origin, and no response is stored unless its handler says so.
-// API keys are hashed under secrets.APIKeyPepper. A login with a password creates a session, whose cookie
-// authenticates the routes under /api/v1, but not /mcp, until it exceeds sessionLifetimes. Requests and errors
+// API keys are hashed under secrets.APIKeyPepper, and private signing keys sealed with secrets.SigningKeys. A
+// login with a password creates a session, whose cookie authenticates the routes under /api/v1, but not /mcp,
+// until it exceeds sessionLifetimes. Requests and errors
 // are logged to logger, and metrics are recorded with meterProvider: every request but a health check is
 // measured, and so are authentications and authorization decisions. Every request but a health check gets a
 // server span from tracerProvider. It panics if the web UI can't be read, a bug of the build.
@@ -121,6 +128,8 @@ func NewHandler(
 	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db), packageFiles,
 		repositories, authorizer,
 		packagefile.NewParser(tracerProvider), storage.MaxPackageSize, logger, meterProvider)
+	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),
+		openpgp.NewKeys(tracerProvider), secrets.SigningKeys, authorizer, logger)
 	permissions := permissionservice.NewPermissionService(typeActions(), authorizer, owners)
 
 	opts.UnmeasuredPaths = slices.Concat(opts.UnmeasuredPaths, []string{apiPath + healthPath})
@@ -132,14 +141,9 @@ func NewHandler(
 	logins := authn.NewLoginRecorder(meterProvider, tracerProvider, "password")
 	r := router.New(opts, logger, meterProvider, tracerProvider)
 	r.With(authenticateMCP).Handle(mcpPath, mcpserver.NewHandler(logger, meterProvider, tracerProvider,
-		identitytools.New(identities),
-		grouptools.New(groups),
-		policytools.New(policies),
-		apikeytools.New(apiKeys),
-		passwordtools.New(passwords),
-		permissiontools.New(permissions),
-		repositorytools.New(repositories),
-		packagetools.New(packages),
+		identitytools.New(identities), grouptools.New(groups), policytools.New(policies),
+		apikeytools.New(apiKeys), passwordtools.New(passwords), permissiontools.New(permissions),
+		repositorytools.New(repositories), packagetools.New(packages), signingkeytools.New(signingKeys),
 	))
 	r.Route(apiPath, func(r chi.Router) {
 		// Only the API: MCP clients aren't browsers, and the session cookie authenticates only the API.
@@ -158,6 +162,7 @@ func NewHandler(
 			r.Mount(policiesPath, policyapi.NewHandler(policies, logger).Routes())
 			r.Mount(repositoriesPath, repositoryapi.NewHandler(repositories, logger).Routes())
 			r.Mount(packagesPath, packageapi.NewHandler(packages, logger).Routes())
+			r.Mount(signingKeysPath, signingkeyapi.NewHandler(signingKeys, logger).Routes())
 		})
 	})
 	// After the API, which keeps the 404 problem of router.New for a path under /api/v1 that it doesn't route.
@@ -193,6 +198,18 @@ func mountUI(r *chi.Mux) {
 	}
 	r.Method(http.MethodGet, uiPath, webUI)
 	r.Method(http.MethodHead, uiPath, webUI)
+}
+
+// CheckSigningKeySecret checks that the private signing keys in db are sealed under the secret of box, so that
+// pkgsilo refuses to start, rather than fail at the first signature, after SIGNING_KEY_SECRET changed. It returns
+// an error that wraps signingkeyservice.ErrSecretChanged then, which says that rotating the secret isn't
+// supported.
+func CheckSigningKeySecret(ctx context.Context, db *sqlx.DB, box *secretbox.Box) error {
+	if err := signingkeyservice.CheckSecret(ctx, signingkeyrepo.NewPostgresRepository(db), box); err != nil {
+		return fmt.Errorf("signing keys: %w", err)
+	}
+
+	return nil
 }
 
 // OpenStorage returns the store of the files, such as the packages, in the directory dir, which it creates if
@@ -231,6 +248,7 @@ func Docs() *openapi.Document {
 	spec.Mount(apiPath+policiesPath, policyapi.Docs())
 	spec.Mount(apiPath+repositoriesPath, repositoryapi.Docs())
 	spec.Mount(apiPath+packagesPath, packageapi.Docs())
+	spec.Mount(apiPath+signingKeysPath, signingkeyapi.Docs())
 
 	doc, err := spec.Build()
 	if err != nil {
@@ -263,5 +281,6 @@ func typeActions() []authz.TypeActions {
 		policyservice.Actions(),
 		repositoryservice.Actions(),
 		packageservice.Actions(),
+		signingkeyservice.Actions(),
 	}
 }

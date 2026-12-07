@@ -100,24 +100,22 @@ func run() error {
 		return err
 	}
 
-	h, err := newHandler(cfg, db, storage, log, tel)
+	signingKeys, err := openSigningKeys(ctx, cfg, db, tel)
 	if err != nil {
 		return err
 	}
 
+	h := newHandler(cfg, db, storage, signingKeys, log, tel)
+
 	return serve(ctx, cfg, log, h, tel)
 }
 
-// newHandler returns the application of app.NewHandler, configured by cfg, on db and storage, logging to log and
-// recording with tel.
+// newHandler returns the application of app.NewHandler, configured by cfg, on db and storage, sealing the private
+// signing keys with signingKeys, logging to log and recording with tel.
 func newHandler(
-	cfg config.Config, db *sqlx.DB, storage blobstore.Store, log *slog.Logger, tel *telemetry.Telemetry,
-) (http.Handler, error) {
-	signingKeys, err := secretbox.New(cfg.SigningKeySecret, tel.TracerProvider())
-	if err != nil {
-		return nil, fmt.Errorf("set up the signing key secret: %w", err)
-	}
-
+	cfg config.Config, db *sqlx.DB, storage blobstore.Store, signingKeys *secretbox.Box, log *slog.Logger,
+	tel *telemetry.Telemetry,
+) http.Handler {
 	sessionLifetimes := sessionservice.Lifetimes{
 		IdleTimeout: time.Duration(cfg.SessionIdleTimeout), MaxAge: time.Duration(cfg.SessionMaxAge),
 	}
@@ -125,7 +123,23 @@ func newHandler(
 	return app.NewHandler(router.Options{TrustedProxies: cfg.TrustedProxies, Dev: cfg.IsDev()}, db,
 		app.Storage{Files: storage, MaxPackageSize: int64(cfg.MaxPackageSize)},
 		app.Secrets{APIKeyPepper: cfg.APIKeyPepper, SigningKeys: signingKeys}, sessionLifetimes,
-		log, tel.MeterProvider(), tel.TracerProvider()), nil
+		log, tel.MeterProvider(), tel.TracerProvider())
+}
+
+// openSigningKeys returns the secret box of the private signing keys, from SIGNING_KEY_SECRET, after checking that
+// the keys in db are sealed under it, so that a changed secret stops the start.
+func openSigningKeys(
+	ctx context.Context, cfg config.Config, db *sqlx.DB, tel *telemetry.Telemetry,
+) (*secretbox.Box, error) {
+	box, err := secretbox.New(cfg.SigningKeySecret, tel.TracerProvider())
+	if err != nil {
+		return nil, fmt.Errorf("set up the signing key secret: %w", err)
+	}
+	if err := app.CheckSigningKeySecret(ctx, db, box); err != nil {
+		return nil, fmt.Errorf("check the signing key secret: %w", err)
+	}
+
+	return box, nil
 }
 
 // bootstrap seeds an empty database with app.Bootstrap and logs the bootstrap key that it creates.
