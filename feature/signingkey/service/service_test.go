@@ -1081,6 +1081,86 @@ func TestSigningKeyService_Delete(t *testing.T) {
 	assert.Equal(t, stored.Fingerprint, entries[0]["fingerprint"])
 }
 
+// sealedRecord returns stored with the private key of the fixture key sealed by the box of svc, as the service
+// seals it, and that private key.
+func sealedRecord(t *testing.T, svc testService) (rec repository.Record, privateKey []byte) {
+	t.Helper()
+
+	privateKey, err := fixtureKey(t).PrivateKey()
+	require.NoError(t, err)
+	rec = stored
+	rec.SealedPrivateKey = svc.box.Seal(t.Context(), privateKey, stored.ID[:])
+
+	return rec, privateKey
+}
+
+func TestSigningKeyService_Export(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	logger, logs := loggertest.NewJSON()
+	svc.logger = logger
+	rec, privateKey := sealedRecord(t, svc)
+	svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+	decider.EXPECT().Can(actionExport, storedResource).Return(true, nil)
+
+	got, err := svc.Export(t.Context(), actor, stored.ID)
+
+	require.NoError(t, err)
+	assert.Equal(t, privateKey, got)
+	exported, err := realKeys.Parse(t.Context(), got, nil)
+	require.NoError(t, err)
+	assert.Equal(t, fixtureKey(t).Fingerprint(), exported.Fingerprint())
+
+	entries := loggertest.Entries(t, logs)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "WARN", entries[0]["level"])
+	assert.Equal(t, "exported signing key", entries[0]["msg"])
+	assert.Equal(t, actor.String(), entries[0]["identity_id"])
+	assert.Equal(t, stored.ID.String(), entries[0]["signing_key_id"])
+	assert.Equal(t, stored.Fingerprint, entries[0]["fingerprint"])
+	assert.NotContains(t, logs.String(), "PRIVATE KEY")
+}
+
+// TestSigningKeyService_Export_Denied checks that exporting a readable key that the actor may not export is
+// denied, without the private key being opened or anything logged.
+func TestSigningKeyService_Export_Denied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test on any other decision.
+	svc := newTestServiceWith(t, authorizer)
+	logger, logs := loggertest.NewJSON()
+	svc.logger = logger
+	expectReadable(svc.repo, decider)
+	decider.EXPECT().Can(actionExport, storedResource).Return(false, nil)
+
+	got, err := svc.Export(t.Context(), actor, stored.ID)
+
+	require.ErrorIs(t, err, authz.ErrDenied)
+	require.NotErrorIs(t, err, ErrSigningKeyNotFound)
+	assert.Nil(t, got)
+	assert.Empty(t, loggertest.Entries(t, logs))
+}
+
+// TestSigningKeyService_Export_DoesNotOpen checks that a private key that doesn't open, such as one sealed in
+// another row, fails the export, without logging one.
+func TestSigningKeyService_Export_DoesNotOpen(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	logger, logs := loggertest.NewJSON()
+	svc.logger = logger
+	rec, _ := sealedRecord(t, svc)
+	rec.ID = uuid.NewV4()
+	svc.repo.EXPECT().Get(mock.Anything, rec.ID).Return(rec, nil)
+
+	got, err := svc.Export(t.Context(), actor, rec.ID)
+
+	require.ErrorIs(t, err, secretbox.ErrOpen)
+	assert.Nil(t, got)
+	assert.Empty(t, loggertest.Entries(t, logs))
+}
+
 // calls returns a call of each method on stored that checks reading it first, by name.
 func calls(t *testing.T) map[string]func(testService) error {
 	t.Helper()
@@ -1100,6 +1180,10 @@ func calls(t *testing.T) map[string]func(testService) error {
 		},
 		"delete": func(svc testService) error {
 			return svc.Delete(t.Context(), actor, stored.ID)
+		},
+		"export": func(svc testService) error {
+			_, err := svc.Export(t.Context(), actor, stored.ID)
+			return err
 		},
 	}
 }
@@ -1244,6 +1328,11 @@ func TestSigningKeyService_TranslatesRepositoryErrors(t *testing.T) {
 		{name: "delete get unexpected", call: getFirst("delete"), repoErr: errDB, wantErr: errDB},
 		{name: "delete not found", call: del, repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound},
 		{name: "delete unexpected", call: del, repoErr: errDB, wantErr: errDB},
+		{
+			name: "export get not found", call: getFirst("export"),
+			repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound,
+		},
+		{name: "export get unexpected", call: getFirst("export"), repoErr: errDB, wantErr: errDB},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1311,7 +1400,7 @@ func TestSigningKeyService_AuthorizationFails(t *testing.T) {
 	}
 
 	// The decisions after the actor was allowed to read the key.
-	for _, name := range []string{"replace", "patch", "delete"} {
+	for _, name := range []string{"replace", "patch", "delete", "export"} {
 		t.Run(name+" no action decision", func(t *testing.T) {
 			t.Parallel()
 			authorizer, decider := newDeciding(t)

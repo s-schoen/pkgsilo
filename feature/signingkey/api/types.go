@@ -139,6 +139,12 @@ type SigningKeyResponse struct {
 	AllowedActions envelope.Field[[]SigningKeyAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow the caller to do to it, such as signingkey:delete, signingkey:export or signingkey:use. Absent only from a new key that the caller may not read."`
 }
 
+// ExportedSigningKeyResponse is the representation of an exported signing key: its private key, which is never
+// hidden, but an envelope.Field because every member of a representation is.
+type ExportedSigningKeyResponse struct {
+	PrivateKey envelope.Field[string] `json:"privateKey,omitzero" jsonschema:"The armored private key, unprotected by any passphrase, with all its user IDs and subkeys, as gpg --import reads it. Anyone who has it can sign as the key."`
+}
+
 // SigningKeyAction is the name of an action that the caller may do to a signing key, as SigningKeyResponse lists
 // them: one of service.Actions().Allowable().
 type SigningKeyAction string

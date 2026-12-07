@@ -54,6 +54,10 @@ type SigningKeyService interface {
 	Patch(ctx context.Context, actor, id uuid.UUID, patch SigningKeyPatch) (SigningKey, error)
 	// Delete removes the signing key with the given ID, its private key included. This can't be undone.
 	Delete(ctx context.Context, actor, id uuid.UUID) error
+	// Export returns the armored private key of the signing key with the given ID, unprotected by any passphrase,
+	// as gpg --import reads it. It's the only method that reveals a private key, and it logs every export at warn
+	// level, the only record of it. The caller should clear the returned bytes once they're written.
+	Export(ctx context.Context, actor, id uuid.UUID) ([]byte, error)
 }
 
 type signingKeyService struct {
@@ -67,7 +71,7 @@ type signingKeyService struct {
 
 // NewSigningKeyService returns a SigningKeyService that stores signing keys in repo, generates and parses them
 // with keys, seals their private keys with box, and asks authorizer what an actor may do. It logs generated,
-// imported and deleted keys to logger, with the actor and the fingerprint.
+// imported, exported and deleted keys to logger, with the actor and the fingerprint.
 func NewSigningKeyService(
 	repo repository.Repository, keys Keys, box SecretBox, authorizer authz.Authorizer, logger *slog.Logger,
 ) SigningKeyService {
@@ -343,6 +347,36 @@ func (s *signingKeyService) Delete(ctx context.Context, actor, id uuid.UUID) err
 	s.logger.InfoContext(ctx, "deleted signing key", logAttrs(actor, rec)...)
 
 	return nil
+}
+
+func (s *signingKeyService) Export(ctx context.Context, actor, id uuid.UUID) ([]byte, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return nil, fmt.Errorf("export signing key: %w", err)
+	}
+
+	rec, err := s.getReadable(ctx, decider, id)
+	if err != nil {
+		return nil, fmt.Errorf("export signing key: %w", err)
+	}
+
+	can, err := decider.Can(actionExport, toResource(id))
+	if err != nil {
+		return nil, fmt.Errorf("export signing key: check action: %w", err)
+	}
+	if !can {
+		return nil, fmt.Errorf("export signing key: %w", authz.ErrDenied)
+	}
+
+	// The key was sealed with its row's ID as additional data, so a ciphertext from another row doesn't open.
+	privateKey, err := s.box.Open(ctx, rec.SealedPrivateKey, id[:])
+	if err != nil {
+		return nil, fmt.Errorf("export signing key: open private key: %w", err)
+	}
+	// Nothing but this line records an export, so it's a warning that operators can alert on.
+	s.logger.WarnContext(ctx, "exported signing key", logAttrs(actor, rec)...)
+
+	return privateKey, nil
 }
 
 // newRecord returns the record of key under the ID: the fields that come from the key, and its private key

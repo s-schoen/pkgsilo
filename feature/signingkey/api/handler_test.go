@@ -478,6 +478,30 @@ func TestHandler_Delete(t *testing.T) {
 	api.Delete(releasesPath).AssertNoContent()
 }
 
+func TestHandler_Export(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	const armored = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nxcLYBGk\n-----END PGP PRIVATE KEY BLOCK-----\n"
+	svc.EXPECT().Export(mock.Anything, apitest.Actor, releases.ID).Return([]byte(armored), nil)
+
+	resp := api.Post(releasesPath+"/export", "")
+
+	resp.AssertResource(`{"privateKey":"-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nxcLYBGk\n` +
+		`-----END PGP PRIVATE KEY BLOCK-----\n"}`)
+	assert.Equal(t, "no-store", resp.Header().Get("Cache-Control"), "the private key must not end up in a cache")
+}
+
+// TestHandler_Export_Body checks that an export with a body is refused, so that a client doesn't mistake input
+// that would be ignored, such as a passphrase, for input that was accepted.
+func TestHandler_Export_Body(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	api, _ := newTestClient(t, loggertest.Discard())
+
+	api.Post(releasesPath+"/export", `{"passphrase":"secret"}`).AssertProblem(
+		envelope.BadRequestProblem.New(envelope.Occurrence{Detail: "The request body must be empty."}))
+}
+
 // TestHandler_SettableMembersHaveActions checks that every member that a request body sets has an action in the
 // service, and that every such action has a member. A member without one would be written without being
 // authorized. userName and userEmail make the key's user ID together, the field userIds.
@@ -522,19 +546,20 @@ func TestHandler_SettableMembersHaveActions(t *testing.T) {
 func TestHandler_InvalidID(t *testing.T) {
 	t.Parallel()
 	const bad = "/signing-keys/not-a-uuid"
-	tests := []struct{ method, body string }{
+	tests := []struct{ method, target, body string }{
 		{method: http.MethodGet},
 		{method: http.MethodPut, body: `{"name":"releases"}`},
 		{method: http.MethodPatch, body: `{}`},
 		{method: http.MethodDelete},
+		{method: http.MethodPost, target: "/export"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.method, func(t *testing.T) {
+		t.Run(tt.method+tt.target, func(t *testing.T) {
 			t.Parallel()
 			// The mock fails the test if the service is called.
 			api, _ := newTestClient(t, loggertest.Discard())
 
-			api.Send(tt.method, bad, tt.body).AssertProblem(signingKeyNotFoundProblem)
+			api.Send(tt.method, bad+tt.target, tt.body).AssertProblem(signingKeyNotFoundProblem)
 		})
 	}
 }
@@ -583,6 +608,12 @@ func TestHandler_ServiceErrors(t *testing.T) {
 			expect: func(svc *mocks.MockSigningKeyService, err error) {
 				svc.EXPECT().Patch(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 					Return(service.SigningKey{}, err)
+			},
+		}
+		export = endpoint{
+			method: http.MethodPost, target: releasesPath + "/export",
+			expect: func(svc *mocks.MockSigningKeyService, err error) {
+				svc.EXPECT().Export(mock.Anything, mock.Anything, mock.Anything).Return(nil, err)
 			},
 		}
 		del = endpoint{
@@ -651,6 +682,9 @@ func TestHandler_ServiceErrors(t *testing.T) {
 		{name: "delete not found", endpoint: del, err: notFoundErr, want: signingKeyNotFoundProblem},
 		{name: "delete denied", endpoint: del, err: deniedErr, want: forbiddenProblem},
 		{name: "delete unexpected", endpoint: del, err: unexpectedErr, want: internalError},
+		{name: "export not found", endpoint: export, err: notFoundErr, want: signingKeyNotFoundProblem},
+		{name: "export denied", endpoint: export, err: deniedErr, want: forbiddenProblem},
+		{name: "export unexpected", endpoint: export, err: unexpectedErr, want: internalError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

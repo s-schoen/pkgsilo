@@ -60,6 +60,11 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
   Keep the secret apart from the database backups, since together they give the private keys.
 - Rotating the secret isn't supported yet: pkgsilo refuses to start if any stored key was encrypted under another secret, with an error that says the secret changed.
   Start it with the previous secret again.
+- `POST /api/v1/signing-keys/{id}/export` answers a key's private key, without any passphrase: once exported, a key is only as safe as wherever it went.
+  Administrators may export every key; other identities need a policy that permits `signingkey:export`, which reading a key doesn't grant.
+- Every export is logged at warn level as `exported signing key`, with the identity, the key's ID and its fingerprint, but never the key.
+  That log line is the only record of an export, so keep the logs, and alert on it if exports should be rare.
+- No MCP tool imports or exports a key, so that private keys never pass through a model's context.
 
 ## Passwords
 
