@@ -26,6 +26,13 @@ type SigningKeyService interface {
 	// key can't hold. Generating takes a few seconds. A new key that the actor may not read is returned with only
 	// its ID.
 	Generate(ctx context.Context, actor uuid.UUID, in GenerateInput) (SigningKey, error)
+	// Import parses the armored private key of the input, decrypting it with the passphrase, and stores it as
+	// imported, its private key sealed unencrypted and otherwise as it was given. The passphrase is used once and
+	// never stored. It returns an *authz.FieldsDeniedError, without parsing anything, if the actor may not set any
+	// of the fields that the input sets, and an *InvalidSigningKeyError for a key that can't sign repositories. An
+	// expired key is imported, so that its expiry can be extended. A new key that the actor may not read is
+	// returned with only its ID.
+	Import(ctx context.Context, actor uuid.UUID, in ImportInput) (SigningKey, error)
 	// Get returns the signing key with the given ID.
 	Get(ctx context.Context, actor, id uuid.UUID) (SigningKey, error)
 	// List returns the page of up to limit signing keys that skips the first offset, out of those that the actor
@@ -51,24 +58,24 @@ type SigningKeyService interface {
 
 type signingKeyService struct {
 	repo       repository.Repository
-	keys       KeyGenerator
+	keys       Keys
 	box        SecretBox
 	authorizer authz.Authorizer
 	logger     *slog.Logger
 	now        func() time.Time
 }
 
-// NewSigningKeyService returns a SigningKeyService that stores signing keys in repo, generates them with keys,
-// seals their private keys with box, and asks authorizer what an actor may do. It logs generated and deleted keys
-// to logger, with the actor and the fingerprint.
+// NewSigningKeyService returns a SigningKeyService that stores signing keys in repo, generates and parses them
+// with keys, seals their private keys with box, and asks authorizer what an actor may do. It logs generated,
+// imported and deleted keys to logger, with the actor and the fingerprint.
 func NewSigningKeyService(
-	repo repository.Repository, keys KeyGenerator, box SecretBox, authorizer authz.Authorizer, logger *slog.Logger,
+	repo repository.Repository, keys Keys, box SecretBox, authorizer authz.Authorizer, logger *slog.Logger,
 ) SigningKeyService {
 	return newSigningKeyService(repo, keys, box, authorizer, logger, time.Now)
 }
 
 func newSigningKeyService(
-	repo repository.Repository, keys KeyGenerator, box SecretBox, authorizer authz.Authorizer, logger *slog.Logger,
+	repo repository.Repository, keys Keys, box SecretBox, authorizer authz.Authorizer, logger *slog.Logger,
 	now func() time.Time,
 ) *signingKeyService {
 	return &signingKeyService{repo: repo, keys: keys, box: box, authorizer: authorizer, logger: logger, now: now}
@@ -134,6 +141,54 @@ func (s *signingKeyService) Generate(ctx context.Context, actor uuid.UUID, in Ge
 		return SigningKey{}, fmt.Errorf("generate signing key: %w", translateError(err))
 	}
 	s.logger.InfoContext(ctx, "generated signing key", logAttrs(actor, rec)...)
+
+	return toSigningKey.Map(rec, access), nil
+}
+
+func (s *signingKeyService) Import(ctx context.Context, actor uuid.UUID, in ImportInput) (SigningKey, error) {
+	// The passphrase lives no longer than the import.
+	defer clear(in.Passphrase)
+
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return SigningKey{}, fmt.Errorf("import signing key: %w", err)
+	}
+
+	id := uuid.NewV4()
+	// An import that leaves out the description sets only the name, so only that is checked.
+	fields := authz.SetFields(importFields{Name: in.Name, Description: in.Description})
+	if err := actions.CreateFields().Only(fields...).Check(decider, toResource(id)); err != nil {
+		return SigningKey{}, fmt.Errorf("import signing key: %w", err)
+	}
+
+	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
+	access, err := actions.AccessIf(decider, toResource(id))
+	if err != nil {
+		return SigningKey{}, fmt.Errorf("import signing key: %w", err)
+	}
+
+	key, err := s.keys.Parse(ctx, in.PrivateKey, in.Passphrase)
+	if err != nil {
+		return SigningKey{}, fmt.Errorf("import signing key: %w", translateKeyError(err))
+	}
+
+	var description string
+	if in.Description != nil {
+		description = *in.Description
+	}
+	rec, err := s.newRecord(ctx, id, key)
+	if err != nil {
+		return SigningKey{}, fmt.Errorf("import signing key: %w", err)
+	}
+	now := s.now()
+	rec.Name, rec.Description, rec.Origin = in.Name, description, OriginImported
+	rec.CreatedBy, rec.UpdatedBy, rec.CreatedAt, rec.UpdatedAt = actor, actor, now, now
+
+	rec, err = s.repo.Insert(ctx, rec)
+	if err != nil {
+		return SigningKey{}, fmt.Errorf("import signing key: %w", translateError(err))
+	}
+	s.logger.InfoContext(ctx, "imported signing key", logAttrs(actor, rec)...)
 
 	return toSigningKey.Map(rec, access), nil
 }

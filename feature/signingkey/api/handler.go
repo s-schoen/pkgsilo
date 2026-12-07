@@ -34,6 +34,7 @@ func (h *Handler) Routes() chi.Router {
 	r := chi.NewRouter()
 	r.Get("/", h.list)
 	r.Post("/", h.generate)
+	r.Post("/import", h.importKey)
 	r.Get("/{id}", h.get)
 	r.Put("/{id}", h.replace)
 	r.Patch("/{id}", h.patch)
@@ -76,6 +77,21 @@ func (h *Handler) generate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	envelope.WriteCreated(w, path.Join(r.URL.Path, key.ID.String()), toSigningKeyResponse(key))
+}
+
+func (h *Handler) importKey(w http.ResponseWriter, r *http.Request) {
+	var body ImportSigningKeyRequest
+	if !request.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	key, err := h.service.Import(r.Context(), authn.Actor(r), body.toInput())
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	envelope.WriteCreated(w, path.Join(path.Dir(r.URL.Path), key.ID.String()), toSigningKeyResponse(key))
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {

@@ -101,8 +101,8 @@ packages:
       SigningKeyService: {}
       # In the package, as a test file: the service's own tests use it, and the mocks package imports the
       # service.
-      KeyGenerator:
+      Keys:
         config:
           dir: "{{.InterfaceDir}}"
           pkgname: service
-          filename: generator_mock_test.go
+          filename: keys_mock_test.go

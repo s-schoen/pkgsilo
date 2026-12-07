@@ -51,6 +51,34 @@ func (r GenerateSigningKeyRequest) toInput() service.GenerateInput {
 	}
 }
 
+// ImportSigningKeyRequest is the body of a request that imports a signing key.
+type ImportSigningKeyRequest struct {
+	Name string `json:"name" jsonschema:"The unique name of the key, such as releases: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."`
+	// Description is absent for a key without one.
+	Description *string `json:"description,omitzero" jsonschema:"The description of the key, which may span lines, without control characters other than tabs and line breaks. Empty when absent."`
+	PrivateKey  string  `json:"privateKey" jsonschema:"The armored private key, as gpg --armor --export-secret-keys writes it: exactly one v4 key, not revoked, with the secret key material of a primary key or subkey that signs, by RSA of at least 2048 bits or Ed25519. An expired key is accepted, so that its expiry can be extended. It's stored as it is, with all its user IDs and subkeys, but unprotected by its passphrase."`
+	// Passphrase is absent for a key that no passphrase protects.
+	Passphrase *string `json:"passphrase,omitzero" jsonschema:"The passphrase that protects the private key, which decrypts it once and is never stored. Absent for a key without one."`
+}
+
+// Validate reports the invalid members of r as validation.Errors.
+func (r ImportSigningKeyRequest) Validate() error {
+	return validation.ValidateStruct(&r,
+		validation.Field(&r.Name, service.NameRules...),
+		validation.Field(&r.Description, service.DescriptionRules...),
+		validation.Field(&r.PrivateKey, validation.Required),
+	)
+}
+
+func (r ImportSigningKeyRequest) toInput() service.ImportInput {
+	in := service.ImportInput{Name: r.Name, Description: r.Description, PrivateKey: []byte(r.PrivateKey)}
+	if r.Passphrase != nil {
+		in.Passphrase = []byte(*r.Passphrase)
+	}
+
+	return in
+}
+
 // ReplaceSigningKeyRequest is the body of a request that replaces all settable fields of a signing key. Everything
 // else comes from the key.
 type ReplaceSigningKeyRequest struct {

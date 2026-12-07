@@ -256,6 +256,78 @@ func (_c *MockSigningKeyService_Get_Call) RunAndReturn(run func(ctx context.Cont
 	return _c
 }
 
+// Import provides a mock function for the type MockSigningKeyService
+func (_mock *MockSigningKeyService) Import(ctx context.Context, actor uuid.UUID, in service.ImportInput) (service.SigningKey, error) {
+	ret := _mock.Called(ctx, actor, in)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Import")
+	}
+
+	var r0 service.SigningKey
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, service.ImportInput) (service.SigningKey, error)); ok {
+		return returnFunc(ctx, actor, in)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, service.ImportInput) service.SigningKey); ok {
+		r0 = returnFunc(ctx, actor, in)
+	} else {
+		r0 = ret.Get(0).(service.SigningKey)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, service.ImportInput) error); ok {
+		r1 = returnFunc(ctx, actor, in)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSigningKeyService_Import_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Import'
+type MockSigningKeyService_Import_Call struct {
+	*mock.Call
+}
+
+// Import is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - in service.ImportInput
+func (_e *MockSigningKeyService_Expecter) Import(ctx any, actor any, in any) *MockSigningKeyService_Import_Call {
+	return &MockSigningKeyService_Import_Call{Call: _e.mock.On("Import", ctx, actor, in)}
+}
+
+func (_c *MockSigningKeyService_Import_Call) Run(run func(ctx context.Context, actor uuid.UUID, in service.ImportInput)) *MockSigningKeyService_Import_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 service.ImportInput
+		if args[2] != nil {
+			arg2 = args[2].(service.ImportInput)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSigningKeyService_Import_Call) Return(signingKey service.SigningKey, err error) *MockSigningKeyService_Import_Call {
+	_c.Call.Return(signingKey, err)
+	return _c
+}
+
+func (_c *MockSigningKeyService_Import_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, in service.ImportInput) (service.SigningKey, error)) *MockSigningKeyService_Import_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // List provides a mock function for the type MockSigningKeyService
 func (_mock *MockSigningKeyService) List(ctx context.Context, actor uuid.UUID, filter service.ListFilter, offset int, limit int) (pagination.Page[service.SigningKey], error) {
 	ret := _mock.Called(ctx, actor, filter, offset, limit)

@@ -41,7 +41,22 @@ func Docs() openapi.Section {
 				Body:      openapi.JSONBody[GenerateSigningKeyRequest]("The new signing key."),
 				Responses: []openapi.Response{openapi.Created[SigningKeyResponse]("The new signing key.")},
 				Problems: []envelope.ProblemType{
-					envelope.ForbiddenProblem, request.FieldsDeniedType, signingKeyNameTakenType,
+					envelope.ForbiddenProblem, request.FieldsDeniedType, signingKeyNameTakenType, signingKeyExistsType,
+				},
+			},
+			{
+				Method: http.MethodPost, Pattern: "/import", ID: "importSigningKey", Summary: "Import a signing key",
+				Description: "Imports an existing OpenPGP private key, decrypting it with its passphrase, if any, " +
+					"which isn't kept. The key is stored as it is, with all its user IDs and subkeys, and its " +
+					"origin is imported. A key that can't sign repositories is answered with invalid-signing-key, " +
+					"whose detail says why; one whose fingerprint another key has, even one hidden from the " +
+					"caller, with signing-key-exists. There's no MCP tool for it, so that the private key never " +
+					"passes through a model's context.",
+				Body:      openapi.JSONBody[ImportSigningKeyRequest]("The signing key to import."),
+				Responses: []openapi.Response{openapi.Created[SigningKeyResponse]("The imported signing key.")},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, request.FieldsDeniedType, signingKeyNameTakenType, signingKeyExistsType,
+					invalidSigningKeyType,
 				},
 			},
 			{
