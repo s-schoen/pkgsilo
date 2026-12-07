@@ -69,6 +69,14 @@ var (
 		"package:read:size", "package:read:sha256", "package:read:summary", "package:read:description",
 		"package:read:maintainer", "package:read:homepage", "package:read:distributions",
 		"package:read:createdBy", "package:read:createdAt",
+		"signingkey:read", "signingkey:delete", "signingkey:export", "signingkey:use",
+		"signingkey:read:name", "signingkey:read:description", "signingkey:read:fingerprint",
+		"signingkey:read:algorithm", "signingkey:read:userIds", "signingkey:read:expiresAt",
+		"signingkey:read:origin", "signingkey:read:publicKey", "signingkey:read:createdBy",
+		"signingkey:read:updatedBy", "signingkey:read:createdAt", "signingkey:read:updatedAt",
+		"signingkey:create:name", "signingkey:create:description", "signingkey:create:userIds",
+		"signingkey:create:expiresAt",
+		"signingkey:update:name", "signingkey:update:description",
 	}
 	// ownedActions are the actions for an owner that the administrators group allows: creating its API keys
 	// and every action on its password.

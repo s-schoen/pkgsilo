@@ -58,7 +58,8 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
 - Generate it once, with `openssl rand -hex 32`, and reuse it on every start: it's used as raw bytes, at least 32 characters.
 - A backup needs the database, the storage directory and the secret: without the secret, the private keys in the database can't be decrypted, and losing it loses every one of them.
   Keep the secret apart from the database backups, since together they give the private keys.
-- Rotating the secret isn't supported yet: pkgsilo will refuse to start if the stored keys were encrypted under another secret.
+- Rotating the secret isn't supported yet: pkgsilo refuses to start if any stored key was encrypted under another secret, with an error that says the secret changed.
+  Start it with the previous secret again.
 
 ## Passwords
 
