@@ -25,6 +25,7 @@ import (
 	"pkgsilo/app"
 	"pkgsilo/core/logger"
 	"pkgsilo/core/router"
+	"pkgsilo/core/secretbox"
 	"pkgsilo/core/telemetry"
 	apikeyapi "pkgsilo/feature/apikey/api"
 	groupapi "pkgsilo/feature/group/api"
@@ -40,6 +41,8 @@ import (
 const (
 	// apiKeyPepper is the secret key of the API key hashes in the tests' databases.
 	apiKeyPepper = "test-pepper-of-at-least-32-characters"
+	// signingKeySecret is the secret that the private signing keys are encrypted under in the tests' databases.
+	signingKeySecret = "test-signing-key-secret-of-32-characters"
 	// apiKeyHeader is the header that holds a request's API key.
 	apiKeyHeader = "X-API-Key" //nolint:gosec // The name of a header, not a credential.
 	// sessionCookie is the name of the session cookie.
@@ -164,8 +167,12 @@ func newHandler(
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, storage.Close()) })
 
+	signingKeys, err := secretbox.New([]byte(signingKeySecret), tracerProvider)
+	require.NoError(t, err)
+
 	return app.NewHandler(router.Options{}, db, app.Storage{Files: storage, MaxPackageSize: MaxPackageSize},
-		[]byte(apiKeyPepper), DefaultSessionLifetimes, logger.New(t.Output(), logger.Options{Level: slog.LevelInfo}),
+		app.Secrets{APIKeyPepper: []byte(apiKeyPepper), SigningKeys: signingKeys}, DefaultSessionLifetimes,
+		logger.New(t.Output(), logger.Options{Level: slog.LevelInfo}),
 		meterProvider, tracerProvider)
 }
 

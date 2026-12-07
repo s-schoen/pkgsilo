@@ -48,7 +48,17 @@ pkgsilo keeps its objects in PostgreSQL and the files of the packages in the dir
 - More than one instance needs the same directory, shared, for example over NFS.
 - A backup needs the database and the directory together, taken at about the same time, and a restore needs both from the same backup: the rows refer to the files and the files are useless without the rows.
   Back up the database first, then the directory: a package uploaded in between then leaves only an unused file, not a row without its file.
+  A restore needs `SIGNING_KEY_SECRET` as well (see [Signing key secret](#signing-key-secret)).
 - `MAX_PACKAGE_SIZE` caps an upload, in bytes, 1 GiB by default.
+
+## Signing key secret
+
+The private signing keys are stored encrypted, under a key derived from `SIGNING_KEY_SECRET`, which is required.
+
+- Generate it once, with `openssl rand -hex 32`, and reuse it on every start: it's used as raw bytes, at least 32 characters.
+- A backup needs the database, the storage directory and the secret: without the secret, the private keys in the database can't be decrypted, and losing it loses every one of them.
+  Keep the secret apart from the database backups, since together they give the private keys.
+- Rotating the secret isn't supported yet: pkgsilo will refuse to start if the stored keys were encrypted under another secret.
 
 ## Passwords
 

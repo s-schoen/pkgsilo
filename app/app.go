@@ -22,6 +22,7 @@ import (
 	"pkgsilo/core/openapi"
 	"pkgsilo/core/packagefile"
 	"pkgsilo/core/router"
+	"pkgsilo/core/secretbox"
 	"pkgsilo/core/spa"
 	apikeyapi "pkgsilo/feature/apikey/api"
 	apikeyrepo "pkgsilo/feature/apikey/repository"
@@ -91,13 +92,13 @@ const (
 // OpenAPI document of the API is at /api/v1/openapi.json. All routes but the health check, the document and
 // the UI need an authenticated request. The routes under /api/v1 reject state-changing
 // requests that a browser sends from another origin, and no response is stored unless its handler says so.
-// API keys are hashed under the secret apiKeyPepper. A login with a password creates a session, whose cookie
+// API keys are hashed under secrets.APIKeyPepper. A login with a password creates a session, whose cookie
 // authenticates the routes under /api/v1, but not /mcp, until it exceeds sessionLifetimes. Requests and errors
 // are logged to logger, and metrics are recorded with meterProvider: every request but a health check is
 // measured, and so are authentications and authorization decisions. Every request but a health check gets a
 // server span from tracerProvider. It panics if the web UI can't be read, a bug of the build.
 func NewHandler(
-	opts router.Options, db *sqlx.DB, storage Storage, apiKeyPepper []byte, sessionLifetimes sessionservice.Lifetimes,
+	opts router.Options, db *sqlx.DB, storage Storage, secrets Secrets, sessionLifetimes sessionservice.Lifetimes,
 	logger *slog.Logger, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
 ) http.Handler {
 	authorizer := authz.New(db, meterProvider, tracerProvider)
@@ -106,7 +107,7 @@ func NewHandler(
 	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authorizer)
 	groups := groupservice.NewGroupService(grouprepo.NewPostgresGroupRepository(db), authorizer)
 	apiKeys := apikeyservice.NewAPIKeyService(apikeyrepo.NewPostgresAPIKeyRepository(db), authorizer, owners,
-		apiKeyPepper)
+		secrets.APIKeyPepper)
 	passwordRepo := passwordrepo.NewPostgresPasswordRepository(db)
 	sessions := sessionservice.NewSessionService(sessionrepo.NewPostgresSessionRepository(db),
 		passwordservice.NewVerifier(passwordRepo), sessionLifetimes)
@@ -171,6 +172,14 @@ type Storage struct {
 	Files blobstore.Store
 	// MaxPackageSize is the size of the largest package that an upload may hold, in bytes.
 	MaxPackageSize int64
+}
+
+// Secrets are the operator's secrets that NewHandler uses.
+type Secrets struct {
+	// APIKeyPepper is the secret key of the API key hashes.
+	APIKeyPepper []byte
+	// SigningKeys encrypts the private signing keys at rest.
+	SigningKeys *secretbox.Box
 }
 
 // mountUI mounts the web UI on r, for every path that no other route takes. The UI's own 404 is the problem of
