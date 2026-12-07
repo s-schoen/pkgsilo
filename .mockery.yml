@@ -93,3 +93,16 @@ packages:
           dir: "{{.InterfaceDir}}"
           pkgname: service
           filename: repositories_mock_test.go
+  pkgsilo/feature/signingkey/repository:
+    interfaces:
+      Repository: {}
+  pkgsilo/feature/signingkey/service:
+    interfaces:
+      SigningKeyService: {}
+      # In the package, as a test file: the service's own tests use it, and the mocks package imports the
+      # service.
+      KeyGenerator:
+        config:
+          dir: "{{.InterfaceDir}}"
+          pkgname: service
+          filename: generator_mock_test.go
