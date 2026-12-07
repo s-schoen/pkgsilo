@@ -112,6 +112,80 @@ func (_c *MockSigningKeyService_Delete_Call) RunAndReturn(run func(ctx context.C
 	return _c
 }
 
+// Export provides a mock function for the type MockSigningKeyService
+func (_mock *MockSigningKeyService) Export(ctx context.Context, actor uuid.UUID, id uuid.UUID) ([]byte, error) {
+	ret := _mock.Called(ctx, actor, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Export")
+	}
+
+	var r0 []byte
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) ([]byte, error)); ok {
+		return returnFunc(ctx, actor, id)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) []byte); ok {
+		r0 = returnFunc(ctx, actor, id)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]byte)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, actor, id)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSigningKeyService_Export_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Export'
+type MockSigningKeyService_Export_Call struct {
+	*mock.Call
+}
+
+// Export is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - id uuid.UUID
+func (_e *MockSigningKeyService_Expecter) Export(ctx any, actor any, id any) *MockSigningKeyService_Export_Call {
+	return &MockSigningKeyService_Export_Call{Call: _e.mock.On("Export", ctx, actor, id)}
+}
+
+func (_c *MockSigningKeyService_Export_Call) Run(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID)) *MockSigningKeyService_Export_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSigningKeyService_Export_Call) Return(bytes []byte, err error) *MockSigningKeyService_Export_Call {
+	_c.Call.Return(bytes, err)
+	return _c
+}
+
+func (_c *MockSigningKeyService_Export_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID) ([]byte, error)) *MockSigningKeyService_Export_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Generate provides a mock function for the type MockSigningKeyService
 func (_mock *MockSigningKeyService) Generate(ctx context.Context, actor uuid.UUID, in service.GenerateInput) (service.SigningKey, error) {
 	ret := _mock.Called(ctx, actor, in)

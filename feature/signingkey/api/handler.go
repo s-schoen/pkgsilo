@@ -39,6 +39,7 @@ func (h *Handler) Routes() chi.Router {
 	r.Put("/{id}", h.replace)
 	r.Patch("/{id}", h.patch)
 	r.Delete("/{id}", h.delete)
+	r.Post("/{id}/export", h.export)
 
 	return r
 }
@@ -161,6 +162,28 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
+	id, ok := signingKeyID(w, r)
+	if !ok {
+		return
+	}
+
+	if !request.EnsureEmptyBody(w, r) {
+		return
+	}
+
+	privateKey, err := h.service.Export(r.Context(), authn.Actor(r), id)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	defer clear(privateKey)
+
+	// The response holds an unprotected private key, which must not end up in a cache.
+	w.Header().Set("Cache-Control", "no-store")
+	envelope.WriteResource(w, ExportedSigningKeyResponse{PrivateKey: envelope.NewField(string(privateKey), true)})
 }
 
 // signingKeyID returns the signing key ID from the request path, answering one that isn't a UUID like an unknown

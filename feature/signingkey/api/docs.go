@@ -92,6 +92,22 @@ func Docs() openapi.Section {
 				Responses:  []openapi.Response{openapi.NoContent("The signing key is deleted.")},
 				Problems:   []envelope.ProblemType{envelope.ForbiddenProblem, signingKeyNotFoundType},
 			},
+			{
+				Method: http.MethodPost, Pattern: "/{id}/export", ID: "exportSigningKey",
+				Summary: "Export a signing key",
+				Description: "Returns the private key of a signing key, unprotected by any passphrase, so that it " +
+					"can be used or backed up elsewhere. It needs signingkey:export, which reading the key doesn't " +
+					"grant, and it takes no body. Every export is logged at warn level, the only record of it, and " +
+					"the response must not be cached. There's no MCP tool for it, so that the private key never " +
+					"passes through a model's context.",
+				Parameters: []openapi.Parameter{id},
+				Responses: []openapi.Response{
+					openapi.Resource[ExportedSigningKeyResponse]("The private key of the signing key."),
+				},
+				Problems: []envelope.ProblemType{
+					envelope.BadRequestProblem, envelope.ForbiddenProblem, signingKeyNotFoundType,
+				},
+			},
 		},
 	}
 }

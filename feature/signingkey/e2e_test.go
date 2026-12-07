@@ -18,9 +18,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/mcpserver"
+	"pkgsilo/core/openpgp"
 	signingkeyapi "pkgsilo/feature/signingkey/api"
 	"pkgsilo/test/apitest"
 	"pkgsilo/test/apptest"
@@ -80,18 +82,19 @@ func listSigningKeys(api *apitest.Client, target string) []signingKey {
 //     /api/v1/signing-keys, a 40-digit fingerprint, rsa4096, the user ID 'Example Releases
 //     <releases@example.org>', the expiry to the second, origin generated, an armored public key, its audit
 //     fields set by the server, and every action allowed, through the administrators group.
-//  2. In the database, the private key is sealed: no armor in the clear, and the ID of the test's secret.
+//  2. In the database, the private key is sealed: no armor in the clear, and the ID of the test's secret. Export
+//     it: 200, not to be cached, with an armored private key that parses, with the key's fingerprint.
 //  3. Generate another key named releases, and keys with invalid members: 409 signing-key-name-taken and 422
 //     invalid-body, before any key is generated.
 //  4. List the keys, and find releases by its name with ?name=: releases. Find a name that no key has: none.
 //  5. Rename releases to nightly with a patch: 200 with the new name, the rest kept, and the update time
 //     advanced. Replace it without a description: 200 with an empty description. Patch a member that comes from
 //     the key: 400.
-//  6. As ada, outside the administrators group: list the keys, and get, replace, patch and delete nightly: an
+//  6. As ada, outside the administrators group: list the keys, and get, replace, patch, delete and export nightly: an
 //     empty list, and the same 404 signing-key-not-found, to the byte, as for a key that doesn't exist. Generate a
 //     key: 403 fields-denied pointing to name and userName.
 //  7. Let ada read keys, their fingerprints and public keys, and use them: as ada, get nightly: only its ID,
-//     fingerprint and public key, and signingkey:use alone allowed. Delete it: 403 Forbidden.
+//     fingerprint and public key, and signingkey:use alone allowed. Delete and export it: 403 Forbidden.
 //  8. Through MCP as admin: find nightly with signingkey_list and its name, get it with signingkey_get, as the
 //     API returns it. Rename it to releases with signingkey_update; rename it to a name that another key has:
 //     signing_key_name_taken.
@@ -133,6 +136,13 @@ func TestSigningKeys(t *testing.T) {
 		`SELECT sealed_private_key, secret_id FROM signing_keys WHERE id = $1`, releases.ID))
 	assert.NotContains(t, string(stored.SealedPrivateKey), "BEGIN PGP")
 	assert.Regexp(t, `^[0-9a-f]{16}$`, stored.SecretID)
+	exported := api.Post(releasesPath+"/export", "")
+	privateKey := exported.DecodeResource[signingkeyapi.ExportedSigningKeyResponse](http.StatusOK).PrivateKey.Value
+	assert.Equal(t, "no-store", exported.Header().Get("Cache-Control"))
+	assert.True(t, strings.HasPrefix(privateKey, "-----BEGIN PGP PRIVATE KEY BLOCK-----\n"))
+	key, err := openpgp.NewKeys(tracenoop.NewTracerProvider()).Parse(t.Context(), []byte(privateKey), nil)
+	require.NoError(t, err)
+	assert.Equal(t, releases.Fingerprint.Value, key.Fingerprint())
 
 	// 3. Taken name and invalid members.
 	api.Post(signingKeysPath, `{"name":"releases","userName":"Other"}`).AssertProblemType(signingKeyNameTaken)
@@ -171,6 +181,7 @@ func TestSigningKeys(t *testing.T) {
 		"replace": func(api *apitest.Client, path string) *apitest.Response { return api.Put(path, `{"name":"mine"}`) },
 		"patch":   func(api *apitest.Client, path string) *apitest.Response { return api.Patch(path, `{"name":"mine"}`) },
 		"delete":  (*apitest.Client).Delete,
+		"export":  func(api *apitest.Client, path string) *apitest.Response { return api.Post(path+"/export", "") },
 	} {
 		hidden := send(asAda, releasesPath)
 		hidden.AssertProblemType(signingKeyNotFound)
@@ -190,6 +201,7 @@ func TestSigningKeys(t *testing.T) {
 		AllowedActions: envelope.Visible([]signingkeyapi.SigningKeyAction{"signingkey:use"}),
 	}, asAda.Get(releasesPath).DecodeResource[signingKey](http.StatusOK))
 	asAda.Delete(releasesPath).AssertProblemType(forbidden)
+	asAda.Post(releasesPath+"/export", "").AssertProblemType(forbidden)
 
 	// 8. MCP.
 	mcp := apptest.MCP(t, api)
