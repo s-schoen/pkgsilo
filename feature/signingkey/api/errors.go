@@ -17,6 +17,10 @@ var (
 		"signing-key-not-found", "Signing key not found", http.StatusNotFound)
 	signingKeyNameTakenType = envelope.DefineProblemType(
 		"signing-key-name-taken", "Signing key name taken", http.StatusConflict)
+	signingKeyExistsType = envelope.DefineProblemType(
+		"signing-key-exists", "Signing key exists", http.StatusConflict)
+	invalidSigningKeyType = envelope.DefineProblemType(
+		"invalid-signing-key", "Invalid signing key", http.StatusUnprocessableEntity)
 )
 
 var (
@@ -25,6 +29,9 @@ var (
 	})
 	signingKeyNameTakenProblem = signingKeyNameTakenType.New(envelope.Occurrence{
 		Detail: "The signing key name is already taken.",
+	})
+	signingKeyExistsProblem = signingKeyExistsType.New(envelope.Occurrence{
+		Detail: "A signing key with the same fingerprint already exists.",
 	})
 	forbiddenProblem = envelope.ForbiddenProblem.New(envelope.Occurrence{
 		Detail: "The policies do not allow this action on the signing key.",
@@ -39,11 +46,20 @@ var (
 	})
 )
 
+// invalidSigningKeyProblem returns the problem of an imported key that can't sign repositories, with the reason.
+func invalidSigningKeyProblem(reason string) envelope.Problem {
+	return invalidSigningKeyType.New(envelope.Occurrence{Detail: reason})
+}
+
 // writeError answers a service error with its problem. Unexpected errors are logged and answered with 500, without
 // exposing their details.
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if fieldsDenied, ok := errors.AsType[*authz.FieldsDeniedError](err); ok {
 		envelope.WriteProblem(w, request.FieldsDeniedProblem(deniedMembers(fieldsDenied.Fields)...))
+		return
+	}
+	if invalid, ok := errors.AsType[*service.InvalidSigningKeyError](err); ok {
+		envelope.WriteProblem(w, invalidSigningKeyProblem(invalid.Reason))
 		return
 	}
 
@@ -54,6 +70,8 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		envelope.WriteProblem(w, signingKeyNotFoundProblem)
 	case errors.Is(err, service.ErrSigningKeyNameTaken):
 		envelope.WriteProblem(w, signingKeyNameTakenProblem)
+	case errors.Is(err, service.ErrSigningKeyExists):
+		envelope.WriteProblem(w, signingKeyExistsProblem)
 	case errors.Is(err, service.ErrInvalidUserID):
 		envelope.WriteProblem(w, invalidUserIDProblem)
 	case errors.Is(err, service.ErrInvalidExpiry):

@@ -9,6 +9,8 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +33,10 @@ var (
 		"signing-key-not-found", "Signing key not found", http.StatusNotFound)
 	signingKeyNameTaken = envelope.DefineProblemType(
 		"signing-key-name-taken", "Signing key name taken", http.StatusConflict)
+	signingKeyExists = envelope.DefineProblemType(
+		"signing-key-exists", "Signing key exists", http.StatusConflict)
+	invalidSigningKey = envelope.DefineProblemType(
+		"invalid-signing-key", "Invalid signing key", http.StatusUnprocessableEntity)
 	fieldsDenied = envelope.DefineProblemType("fields-denied", "Fields denied", http.StatusForbidden)
 	invalidBody  = envelope.DefineProblemType("invalid-body", "Invalid request body", http.StatusUnprocessableEntity)
 	forbidden    = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
@@ -205,6 +211,127 @@ func TestSigningKeys(t *testing.T) {
 	api.Get(releasesPath).AssertProblemType(signingKeyNotFound)
 	mcp.Call("signingkey_delete", idArgs).AssertToolError(errSigningKeyNotFound)
 	api.Delete(releasesPath).AssertProblemType(signingKeyNotFound)
+}
+
+// The fixtures of core/openpgp that the import imports, with what gpg tells of them.
+const (
+	passphraseFingerprint = "DC8C604E1571F22BA43118025DA040A3C929CA5A"
+	expiredFingerprint    = "7F664B9E9AF47F9572370EBD284559C6DA1F2FEB"
+	passphrase            = "correct horse battery staple"
+)
+
+// fixture returns the armored text of a fixture key of core/openpgp.
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+
+	b, err := os.ReadFile(filepath.Join("..", "..", "core", "openpgp", "testdata", name))
+	require.NoError(t, err)
+
+	return string(b)
+}
+
+// importBody returns the body of an import of the given fields.
+func importBody(t *testing.T, fields map[string]string) string {
+	t.Helper()
+
+	body, err := json.Marshal(fields)
+	require.NoError(t, err)
+
+	return string(body)
+}
+
+// TestSigningKeys_Import imports fixture keys, as admin and as an identity outside the administrators group:
+//
+//  1. Import the passphrase-protected key as releases, with its passphrase and a description: 201 with the key,
+//     its Location under /api/v1/signing-keys, the fingerprint and user ID that gpg tells, origin imported, an
+//     armored public key, and every action allowed. Get it: the same key.
+//  2. In the database, the private key is sealed: no armor and no passphrase in the clear.
+//  3. Import it again under another name: 409 signing-key-exists. Import another key as releases: 409
+//     signing-key-name-taken.
+//  4. Import the key without its passphrase, with a wrong one, a public key and a revoked key: 422
+//     invalid-signing-key, each with a detail that says why. Import without a private key: 422 invalid-body.
+//  5. Import an expired key: 201, with its expiry in the past.
+//  6. As ada, outside the administrators group: import a key: 403 fields-denied pointing to name. Import the key
+//     that releases holds, hidden from ada, after being allowed to create keys: 409 signing-key-exists.
+func TestSigningKeys_Import(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+	protected := fixture(t, "passphrase.asc")
+
+	// 1. Import.
+	created := api.Post(signingKeysPath+"/import", importBody(t, map[string]string{
+		"name": "releases", "description": "Signs\nreleases", "privateKey": protected, "passphrase": passphrase,
+	}))
+	releases := created.DecodeResource[signingKey](http.StatusCreated)
+	releasesPath := signingKeysPath + "/" + releases.ID.String()
+	assert.Equal(t, releasesPath, created.Header().Get("Location"))
+	assert.Equal(t, envelope.Visible("releases"), releases.Name)
+	assert.Equal(t, envelope.Visible("Signs\nreleases"), releases.Description)
+	assert.Equal(t, envelope.Visible(passphraseFingerprint), releases.Fingerprint)
+	assert.Equal(t, envelope.Visible("rsa2048"), releases.Algorithm)
+	assert.Equal(t, envelope.Visible([]string{"Passphrase <passphrase@example.org>"}), releases.UserIDs)
+	assert.Equal(t, envelope.Visible[*time.Time](nil), releases.ExpiresAt)
+	assert.Equal(t, envelope.Visible[signingkeyapi.Origin]("imported"), releases.Origin)
+	assert.True(t, strings.HasPrefix(releases.PublicKey.Value, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n"))
+	assert.NotContains(t, created.Body.String(), "PRIVATE KEY")
+	assert.Equal(t, envelope.Visible(allActions), releases.AllowedActions)
+	assert.Equal(t, releases, api.Get(releasesPath).DecodeResource[signingKey](http.StatusOK))
+
+	// 2. Sealed at rest.
+	var sealed []byte
+	require.NoError(t, db.GetContext(t.Context(), &sealed,
+		`SELECT sealed_private_key FROM signing_keys WHERE id = $1`, releases.ID))
+	assert.NotContains(t, string(sealed), "BEGIN PGP")
+	assert.NotContains(t, string(sealed), passphrase)
+
+	// 3. Taken fingerprint and name.
+	api.Post(signingKeysPath+"/import", importBody(t, map[string]string{
+		"name": "other", "privateKey": protected, "passphrase": passphrase,
+	})).AssertProblemType(signingKeyExists)
+	api.Post(signingKeysPath+"/import", importBody(t, map[string]string{
+		"name": "releases", "privateKey": fixture(t, "rsa2048.asc"),
+	})).AssertProblemType(signingKeyNameTaken)
+
+	// 4. Invalid keys.
+	for name, tt := range map[string]struct{ file, passphrase, detail string }{
+		"no passphrase":    {file: "passphrase.asc", detail: "none was given"},
+		"wrong passphrase": {file: "passphrase.asc", passphrase: "wrong", detail: "doesn't decrypt"},
+		"public key":       {file: "public-only.asc", detail: "a private key is needed"},
+		"revoked":          {file: "revoked.asc", detail: "revoked"},
+	} {
+		fields := map[string]string{"name": "other", "privateKey": fixture(t, tt.file)}
+		if tt.passphrase != "" {
+			fields["passphrase"] = tt.passphrase
+		}
+		res := api.Post(signingKeysPath+"/import", importBody(t, fields))
+		res.AssertProblemType(invalidSigningKey)
+		var problem struct {
+			Detail string `json:"detail"`
+		}
+		require.NoError(t, json.Unmarshal(res.Body.Bytes(), &problem))
+		assert.Contains(t, problem.Detail, tt.detail, name)
+	}
+	api.Post(signingKeysPath+"/import", `{"name":"other"}`).AssertProblemType(invalidBody)
+
+	// 5. Expired.
+	expired := api.Post(signingKeysPath+"/import", importBody(t, map[string]string{
+		"name": "expired", "privateKey": fixture(t, "expired.asc"),
+	})).DecodeResource[signingKey](http.StatusCreated)
+	assert.Equal(t, envelope.Visible(expiredFingerprint), expired.Fingerprint)
+	if assert.NotNil(t, expired.ExpiresAt.Value) {
+		assert.True(t, expired.ExpiresAt.Value.Before(time.Now()), "the key must have expired")
+	}
+
+	// 6. As ada.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	assertFieldsDenied(t, asAda.Post(signingKeysPath+"/import", importBody(t, map[string]string{
+		"name": "mine", "privateKey": protected, "passphrase": passphrase,
+	})), "#/name")
+	addPolicy(t, api, `permit (principal == Identity::"`+ada.ID.String()+`", `+
+		`action in [Action::"signingkey:create"], resource);`)
+	asAda.Post(signingKeysPath+"/import", importBody(t, map[string]string{
+		"name": "mine", "privateKey": protected, "passphrase": passphrase,
+	})).AssertProblemType(signingKeyExists)
 }
 
 // insertOtherKey stores a key named other straight in the database, so that a test can take its name without

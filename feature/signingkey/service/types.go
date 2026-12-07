@@ -143,6 +143,24 @@ type GenerateInput struct {
 	ExpiresAt *time.Time `authz:"expiresAt"`
 }
 
+// ImportInput holds what callers send when importing a signing key: the fields that they set, and the key.
+type ImportInput struct {
+	Name string
+	// Description is nil for a key without one, which is stored with the empty description.
+	Description *string
+	// PrivateKey is the armored private key, as gpg --export-secret-keys --armor writes it.
+	PrivateKey []byte
+	// Passphrase decrypts PrivateKey if it's protected, and is empty otherwise. It's used once, and never stored.
+	Passphrase []byte
+}
+
+// importFields are the fields that an ImportInput sets, tagged like those of GenerateInput: the private key and
+// the passphrase aren't fields.
+type importFields struct {
+	Name        string  `authz:"name"`
+	Description *string `authz:"description"`
+}
+
 // UserIDInput makes the user ID of a generated key: `Name <Email>`, or Name without an email.
 type UserIDInput struct {
 	Name string
@@ -171,12 +189,15 @@ type ListFilter struct {
 	Name *string
 }
 
-// KeyGenerator generates OpenPGP keys: core/openpgp's Keys, or fixed keys in tests, since an RSA-4096 key takes
-// seconds.
-type KeyGenerator interface {
+// Keys generates and parses OpenPGP keys: core/openpgp's Keys, or a mock in tests, which generates fixed keys,
+// since an RSA-4096 key takes seconds.
+type Keys interface {
 	// Generate makes a key for params, or returns an error that wraps openpgp.ErrInvalidUserID or
 	// openpgp.ErrInvalidExpiry for params it refuses.
 	Generate(ctx context.Context, params openpgp.GenerateParams) (*openpgp.Key, error)
+	// Parse reads an armored private key, decrypting it with passphrase if it's protected, or returns an error
+	// that wraps openpgp.ErrInvalid, with a text that says why, for one that can't sign repositories.
+	Parse(ctx context.Context, armored, passphrase []byte) (*openpgp.Key, error)
 }
 
 // SecretBox seals the private keys at rest and opens them again: core/secretbox's Box, or a KMS later.

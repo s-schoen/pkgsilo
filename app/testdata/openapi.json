@@ -9357,7 +9357,7 @@
             }
           },
           "409": {
-            "description": "A problem of one of these types:\n\n- Signing key name taken: `https://pkgsilo/problems/signing-key-name-taken`",
+            "description": "A problem of one of these types:\n\n- Signing key exists: `https://pkgsilo/problems/signing-key-exists`\n- Signing key name taken: `https://pkgsilo/problems/signing-key-name-taken`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9367,6 +9367,7 @@
                     },
                     "type": {
                       "enum": [
+                        "https://pkgsilo/problems/signing-key-exists",
                         "https://pkgsilo/problems/signing-key-name-taken"
                       ]
                     }
@@ -9440,6 +9441,254 @@
                     "type": {
                       "enum": [
                         "https://pkgsilo/problems/invalid-body"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/signing-keys/import": {
+      "post": {
+        "tags": [
+          "Signing keys"
+        ],
+        "summary": "Import a signing key",
+        "description": "Imports an existing OpenPGP private key, decrypting it with its passphrase, if any, which isn't kept. The key is stored as it is, with all its user IDs and subkeys, and its origin is imported. A key that can't sign repositories is answered with invalid-signing-key, whose detail says why; one whose fingerprint another key has, even one hidden from the caller, with signing-key-exists. There's no MCP tool for it, so that the private key never passes through a model's context.",
+        "operationId": "importSigningKey",
+        "requestBody": {
+          "description": "The signing key to import.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportSigningKeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The imported signing key.",
+            "headers": {
+              "Location": {
+                "description": "The path of the new resource.",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SigningKeyResponse"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A problem of one of these types:\n\n- Bad Request: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 400
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A problem of one of these types:\n\n- Forbidden: `about:blank`\n- Cross-origin request: `https://pkgsilo/problems/cross-origin-request`\n- Fields denied: `https://pkgsilo/problems/fields-denied`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 403
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank",
+                        "https://pkgsilo/problems/cross-origin-request",
+                        "https://pkgsilo/problems/fields-denied"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A problem of one of these types:\n\n- Signing key exists: `https://pkgsilo/problems/signing-key-exists`\n- Signing key name taken: `https://pkgsilo/problems/signing-key-name-taken`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 409
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/signing-key-exists",
+                        "https://pkgsilo/problems/signing-key-name-taken"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A problem of one of these types:\n\n- Request Entity Too Large: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 413
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A problem of one of these types:\n\n- Unsupported Media Type: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 415
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`\n- Invalid signing key: `https://pkgsilo/problems/invalid-signing-key`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 422
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/invalid-body",
+                        "https://pkgsilo/problems/invalid-signing-key"
                       ]
                     }
                   },
@@ -10617,6 +10866,38 @@
         },
         "required": [
           "id"
+        ],
+        "additionalProperties": false
+      },
+      "ImportSigningKeyRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The unique name of the key, such as releases: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The description of the key, which may span lines, without control characters other than tabs and line breaks. Empty when absent."
+          },
+          "privateKey": {
+            "type": "string",
+            "description": "The armored private key, as gpg --armor --export-secret-keys writes it: exactly one v4 key, not revoked, with the secret key material of a primary key or subkey that signs, by RSA of at least 2048 bits or Ed25519. An expired key is accepted, so that its expiry can be extended. It's stored as it is, with all its user IDs and subkeys, but unprotected by its passphrase."
+          },
+          "passphrase": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The passphrase that protects the private key, which decrypts it once and is never stored. Absent for a key without one."
+          }
+        },
+        "required": [
+          "name",
+          "privateKey"
         ],
         "additionalProperties": false
       },

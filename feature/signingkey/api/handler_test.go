@@ -229,6 +229,96 @@ func TestHandler_Generate_InvalidBody(t *testing.T) {
 	}
 }
 
+// privateKey is an armored private key as a client sends it. The handler passes it on as it is; the service parses
+// it.
+const privateKey = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nxcLY\n-----END PGP PRIVATE KEY BLOCK-----\n"
+
+func TestHandler_Import(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		in   service.ImportInput
+	}{
+		{
+			name: "all",
+			body: `{"name":"releases","description":"Signs\nreleases","privateKey":"` +
+				strings.ReplaceAll(privateKey, "\n", `\n`) + `","passphrase":"correct horse"}`,
+			in: service.ImportInput{
+				Name: "releases", Description: new("Signs\nreleases"), PrivateKey: []byte(privateKey),
+				Passphrase: []byte("correct horse"),
+			},
+		},
+		{
+			name: "only required",
+			body: `{"name":"releases","privateKey":"` + strings.ReplaceAll(privateKey, "\n", `\n`) + `"}`,
+			in:   service.ImportInput{Name: "releases", PrivateKey: []byte(privateKey)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			imported := releases
+			imported.Origin = authz.Visible(service.OriginImported)
+			svc.EXPECT().Import(mock.Anything, apitest.Actor, tt.in).Return(imported, nil)
+
+			api.Post("/signing-keys/import", tt.body).
+				AssertCreated(releasesPath, strings.Replace(releasesJSON, `"generated"`, `"imported"`, 1))
+		})
+	}
+}
+
+func TestHandler_Import_InvalidBody(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want []envelope.ValidationError
+	}{
+		{
+			name: "empty", body: `{}`,
+			want: []envelope.ValidationError{
+				{Pointer: "#/name", Detail: "cannot be blank"},
+				{Pointer: "#/privateKey", Detail: "cannot be blank"},
+			},
+		},
+		{
+			name: "invalid name", body: `{"name":"Releases","privateKey":"key"}`,
+			want: []envelope.ValidationError{{
+				Pointer: "#/name",
+				Detail:  "must consist of lowercase letters and digits, optionally separated by single '.', '_' or '-'",
+			}},
+		},
+		{
+			name: "control character", body: `{"name":"releases","privateKey":"key","description":"a\u0000b"}`,
+			want: []envelope.ValidationError{{
+				Pointer: "#/description", Detail: "must not contain control characters other than tabs and line breaks",
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The mock fails the test if the service is called.
+			api, _ := newTestClient(t, loggertest.Discard())
+
+			api.Post("/signing-keys/import", tt.body).AssertInvalidBody(tt.want...)
+		})
+	}
+}
+
+// TestHandler_Import_UnknownMember checks that a member of a generation isn't taken by an import.
+func TestHandler_Import_UnknownMember(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	api, _ := newTestClient(t, loggertest.Discard())
+
+	res := api.Post("/signing-keys/import", `{"name":"releases","privateKey":"key","userName":"Releases"}`)
+
+	assert.Equal(t, http.StatusBadRequest, res.Code)
+}
+
 func TestHandler_Get(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
@@ -402,6 +492,11 @@ func TestHandler_SettableMembersHaveActions(t *testing.T) {
 		actions []string
 	}{
 		{name: "generate", body: reflect.TypeFor[GenerateSigningKeyRequest](), actions: creatable},
+		// The key and its passphrase aren't fields: only name and description are.
+		{
+			name: "import", body: reflect.TypeFor[ImportSigningKeyRequest](),
+			actions: []string{"name", "description", "privateKey", "passphrase"},
+		},
 		{name: "replace", body: reflect.TypeFor[ReplaceSigningKeyRequest](), actions: updatable},
 		{name: "patch", body: reflect.TypeFor[PatchSigningKeyRequest](), actions: updatable},
 	}
@@ -464,6 +559,12 @@ func TestHandler_ServiceErrors(t *testing.T) {
 				svc.EXPECT().Generate(mock.Anything, mock.Anything, mock.Anything).Return(service.SigningKey{}, err)
 			},
 		}
+		importKey = endpoint{
+			method: http.MethodPost, target: "/signing-keys/import", body: `{"name":"releases","privateKey":"key"}`,
+			expect: func(svc *mocks.MockSigningKeyService, err error) {
+				svc.EXPECT().Import(mock.Anything, mock.Anything, mock.Anything).Return(service.SigningKey{}, err)
+			},
+		}
 		get = endpoint{
 			method: http.MethodGet, target: releasesPath,
 			expect: func(svc *mocks.MockSigningKeyService, err error) {
@@ -501,6 +602,10 @@ func TestHandler_ServiceErrors(t *testing.T) {
 	deniedErr := fmt.Errorf("delete signing key: %w", authz.ErrDenied)
 	userIDErr := fmt.Errorf("generate signing key: %w: invalid user ID: the name is empty", service.ErrInvalidUserID)
 	expiryErr := fmt.Errorf("generate signing key: %w: the expiry isn't in the future", service.ErrInvalidExpiry)
+	existsErr := fmt.Errorf("import signing key: %w", service.ErrSigningKeyExists)
+	invalidKeyErr := fmt.Errorf("import signing key: %w",
+		&service.InvalidSigningKeyError{Reason: "invalid OpenPGP key: revoked key: the key is revoked"})
+	importDeniedErr := fmt.Errorf("import signing key: %w", &authz.FieldsDeniedError{Fields: []string{"name"}})
 	unexpectedErr := errors.New("connection refused")
 
 	tests := []struct {
@@ -518,6 +623,18 @@ func TestHandler_ServiceErrors(t *testing.T) {
 		{name: "generate invalid user ID", endpoint: generate, err: userIDErr, want: invalidUserIDProblem},
 		{name: "generate invalid expiry", endpoint: generate, err: expiryErr, want: invalidExpiryProblem},
 		{name: "generate unexpected", endpoint: generate, err: unexpectedErr, want: internalError},
+		{name: "generate exists", endpoint: generate, err: existsErr, want: signingKeyExistsProblem},
+		{name: "import name taken", endpoint: importKey, err: nameTakenErr, want: signingKeyNameTakenProblem},
+		{name: "import exists", endpoint: importKey, err: existsErr, want: signingKeyExistsProblem},
+		{
+			name: "import invalid key", endpoint: importKey, err: invalidKeyErr,
+			want: invalidSigningKeyProblem("invalid OpenPGP key: revoked key: the key is revoked"),
+		},
+		{
+			name: "import fields denied", endpoint: importKey,
+			err: importDeniedErr, want: request.FieldsDeniedProblem("name"),
+		},
+		{name: "import unexpected", endpoint: importKey, err: unexpectedErr, want: internalError},
 		{name: "get not found", endpoint: get, err: notFoundErr, want: signingKeyNotFoundProblem},
 		{name: "get unexpected", endpoint: get, err: unexpectedErr, want: internalError},
 		{name: "replace not found", endpoint: replace, err: notFoundErr, want: signingKeyNotFoundProblem},
