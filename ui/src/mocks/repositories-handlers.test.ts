@@ -52,6 +52,7 @@ function serveAs(actor: Actor) {
 const everyRepositoryAction = [
   "repository:delete",
   "repository:update:description",
+  "repository:update:signingKeyId",
   "repository:readDistributions",
   "repository:createDistribution",
   "repository:deleteDistribution",

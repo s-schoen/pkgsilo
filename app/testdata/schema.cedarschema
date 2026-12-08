@@ -87,6 +87,7 @@ action "repository:deleteDistribution" appliesTo { principal: Identity, resource
 action "repository:read:name" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:read:format" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:read:description" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };
+action "repository:read:signingKeyId" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:read:createdBy" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:read:updatedBy" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:read:createdAt" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };
@@ -94,7 +95,9 @@ action "repository:read:updatedAt" in ["read", "repository:readFields"] appliesT
 action "repository:create:name" in ["repository:create"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:create:format" in ["repository:create"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:create:description" in ["repository:create"] appliesTo { principal: Identity, resource: Repository, context: {} };
+action "repository:create:signingKeyId" in ["repository:create"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:update:description" in ["repository:update"] appliesTo { principal: Identity, resource: Repository, context: {} };
+action "repository:update:signingKeyId" in ["repository:update"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "package:read" in ["read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:delete" appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:download" in ["read"] appliesTo { principal: Identity, resource: Package, context: {} };

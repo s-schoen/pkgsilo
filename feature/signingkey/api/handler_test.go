@@ -657,6 +657,7 @@ func TestHandler_ServiceErrors(t *testing.T) {
 	invalidKeyErr := fmt.Errorf("import signing key: %w",
 		&service.InvalidSigningKeyError{Reason: "invalid OpenPGP key: revoked key: the key is revoked"})
 	importDeniedErr := fmt.Errorf("import signing key: %w", &authz.FieldsDeniedError{Fields: []string{"name"}})
+	inUseErr := fmt.Errorf("delete signing key: %w", service.ErrSigningKeyInUse)
 	unexpectedErr := errors.New("connection refused")
 
 	tests := []struct {
@@ -705,6 +706,7 @@ func TestHandler_ServiceErrors(t *testing.T) {
 		{name: "patch unexpected", endpoint: patch, err: unexpectedErr, want: internalError},
 		{name: "delete not found", endpoint: del, err: notFoundErr, want: signingKeyNotFoundProblem},
 		{name: "delete denied", endpoint: del, err: deniedErr, want: forbiddenProblem},
+		{name: "delete in use", endpoint: del, err: inUseErr, want: signingKeyInUseProblem},
 		{name: "delete unexpected", endpoint: del, err: unexpectedErr, want: internalError},
 		{name: "export not found", endpoint: export, err: notFoundErr, want: signingKeyNotFoundProblem},
 		{name: "export denied", endpoint: export, err: deniedErr, want: forbiddenProblem},

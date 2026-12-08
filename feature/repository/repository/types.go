@@ -11,27 +11,33 @@ type Record struct {
 	Name        string    `db:"name"`
 	Format      string    `db:"format"`
 	Description string    `db:"description"`
-	CreatedBy   uuid.UUID `db:"created_by"`
-	UpdatedBy   uuid.UUID `db:"updated_by"`
-	CreatedAt   time.Time `db:"created_at"`
-	UpdatedAt   time.Time `db:"updated_at"`
+	// SigningKeyID is the ID of the signing key that signs the repository, nil for an unsigned one.
+	SigningKeyID *uuid.UUID `db:"signing_key_id"`
+	CreatedBy    uuid.UUID  `db:"created_by"`
+	UpdatedBy    uuid.UUID  `db:"updated_by"`
+	CreatedAt    time.Time  `db:"created_at"`
+	UpdatedAt    time.Time  `db:"updated_at"`
 }
 
-// Update overwrites the description of a repository record. The name and the format are fixed at
-// creation.
+// Update overwrites the description and the signing key of a repository record. The name and the format are
+// fixed at creation.
 type Update struct {
 	ID          uuid.UUID
 	Description string
-	UpdatedBy   uuid.UUID
-	UpdatedAt   time.Time
+	// SigningKeyID is nil to unlink the signing key.
+	SigningKeyID *uuid.UUID
+	UpdatedBy    uuid.UUID
+	UpdatedAt    time.Time
 }
 
 // Patch changes some fields of a repository record: a nil field stays as it is.
 type Patch struct {
 	ID          uuid.UUID
 	Description *string
-	UpdatedBy   uuid.UUID
-	UpdatedAt   time.Time
+	// SigningKeyID points to nil to unlink the signing key, and to the ID of the key to link otherwise.
+	SigningKeyID **uuid.UUID
+	UpdatedBy    uuid.UUID
+	UpdatedAt    time.Time
 }
 
 // DistributionRecord is the stored form of a distribution of a repository, one row of the distributions table.

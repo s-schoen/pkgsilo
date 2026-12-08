@@ -16,6 +16,11 @@ var (
 	errSigningKeyNameTaken = mcpserver.DefineError("signing_key_name_taken",
 		"Another signing key already has this name. Nothing was changed. Choose another name, or find the "+
 			"existing signing key with signingkey_list and its name.")
+	// errSigningKeyInUse answers a call that deletes a signing key that a repository links. It names no
+	// repository, since the actor may not be allowed to read them.
+	errSigningKeyInUse = mcpserver.DefineError("signing_key_in_use",
+		"A repository is signed with this signing key, so it can't be deleted. Nothing was deleted. Link the "+
+			"repositories to another key with repository_update, or unlink them, first.")
 	// errInvalidUserID answers a call whose userName and userEmail can't form an OpenPGP user ID.
 	errInvalidUserID = mcpserver.DefineError("invalid_user_id",
 		"userName and userEmail can't form an OpenPGP user ID. Nothing was generated. Check them against the "+
@@ -39,6 +44,8 @@ func translateError(err error) error {
 		return errSigningKeyNotFound
 	case errors.Is(err, service.ErrSigningKeyNameTaken):
 		return errSigningKeyNameTaken
+	case errors.Is(err, service.ErrSigningKeyInUse):
+		return errSigningKeyInUse
 	case errors.Is(err, service.ErrInvalidUserID):
 		return errInvalidUserID
 	case errors.Is(err, service.ErrInvalidExpiry):

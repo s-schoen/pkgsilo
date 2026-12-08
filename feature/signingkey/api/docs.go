@@ -91,10 +91,13 @@ func Docs() openapi.Section {
 			{
 				Method: http.MethodDelete, Pattern: "/{id}", ID: "deleteSigningKey", Summary: "Delete a signing key",
 				Description: "Deletes a signing key with its private key. This can't be undone: what it signed " +
-					"can't be signed by it again.",
+					"can't be signed by it again. A key that a repository links can't be deleted: the problem " +
+					"signing-key-in-use names no repository, since some may be hidden from the caller.",
 				Parameters: []openapi.Parameter{id},
 				Responses:  []openapi.Response{openapi.NoContent("The signing key is deleted.")},
-				Problems:   []envelope.ProblemType{envelope.ForbiddenProblem, signingKeyNotFoundType},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, signingKeyNotFoundType, signingKeyInUseType,
+				},
 			},
 			{
 				Method: http.MethodPost, Pattern: "/{id}/export", ID: "exportSigningKey",

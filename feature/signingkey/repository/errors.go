@@ -17,14 +17,18 @@ var (
 	// ErrInvalidOrigin is returned when a signing key record has an origin that the table doesn't accept, which is
 	// a bug in the caller.
 	ErrInvalidOrigin = errors.New("invalid signing key origin")
+	// ErrInUse is returned when a signing key record to delete is linked by a repository.
+	ErrInUse = errors.New("signing key record in use")
 )
 
 const (
-	uniqueViolation = "23505"
-	checkViolation  = "23514"
+	uniqueViolation   = "23505"
+	checkViolation    = "23514"
+	restrictViolation = "23001"
 )
 
-// constraint is a constraint of the signing_keys table, by the SQLSTATE of its violation and its name.
+// constraint is a constraint of the signing_keys table, or one that references it, by the SQLSTATE of its
+// violation and its name.
 type constraint struct {
 	code, name string
 }
@@ -34,6 +38,8 @@ var constraintErrors = map[constraint]error{
 	{uniqueViolation, "signing_keys_name_key"}:        ErrDuplicateName,
 	{uniqueViolation, "signing_keys_fingerprint_key"}: ErrDuplicateFingerprint,
 	{checkViolation, "signing_keys_origin_check"}:     ErrInvalidOrigin,
+	// The repositories' reference restricts deletes. Deletes are the only writes that violate it here.
+	{restrictViolation, "repositories_signing_key_id_fkey"}: ErrInUse,
 }
 
 // translateError replaces PostgreSQL errors that have a repository meaning with their repository errors.

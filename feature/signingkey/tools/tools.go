@@ -78,7 +78,8 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 		Name: "signingkey_delete",
 		Description: "Deletes a signing key with its private key, so that nothing can sign with it any more. This " +
 			"can't be undone. " + signingKeyTerm + "The output is empty. " + notFound + "Fails with forbidden if " +
-			"the policies allow you to read the key, but not to delete it; nothing is deleted then.",
+			"the policies allow you to read the key, but not to delete it, and with signing_key_in_use while a " +
+			"repository is signed with it; nothing is deleted then.",
 		Kind: mcpserver.Delete,
 	}, t.delete)
 }

@@ -58,12 +58,17 @@ type SigningKeyService interface {
 	// actor may not set any of the fields that the patch sets. A patch that sets no field writes nothing, so that
 	// the signing key is returned as it is. It changes the expiry like Replace.
 	Patch(ctx context.Context, actor, id uuid.UUID, patch SigningKeyPatch) (SigningKey, error)
-	// Delete removes the signing key with the given ID, its private key included. This can't be undone.
+	// Delete removes the signing key with the given ID, its private key included. This can't be undone. It
+	// returns ErrSigningKeyInUse, without removing it, while a repository links it.
 	Delete(ctx context.Context, actor, id uuid.UUID) error
 	// Export returns the armored private key of the signing key with the given ID, unprotected by any passphrase,
 	// as gpg --import reads it. It's the only method that reveals a private key, and it logs every export at warn
 	// level, the only record of it. The caller should clear the returned bytes once they're written.
 	Export(ctx context.Context, actor, id uuid.UUID) ([]byte, error)
+	// CheckUse checks that the actor may make a repository trust the signing key with the given ID, for the
+	// features that link one, such as the repositories: that it may read the key, else ErrSigningKeyNotFound,
+	// that it may use it, else authz.ErrDenied, and that the key hasn't expired, else ErrSigningKeyExpired.
+	CheckUse(ctx context.Context, actor, id uuid.UUID) error
 }
 
 type signingKeyService struct {
@@ -402,6 +407,33 @@ func (s *signingKeyService) Export(ctx context.Context, actor, id uuid.UUID) ([]
 	s.logger.WarnContext(ctx, "exported signing key", logAttrs(actor, rec)...)
 
 	return privateKey, nil
+}
+
+func (s *signingKeyService) CheckUse(ctx context.Context, actor, id uuid.UUID) error {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return fmt.Errorf("check signing key use: %w", err)
+	}
+
+	rec, err := s.getReadable(ctx, decider, id)
+	if err != nil {
+		return fmt.Errorf("check signing key use: %w", err)
+	}
+
+	can, err := decider.Can(actionUse, toResource(id))
+	if err != nil {
+		return fmt.Errorf("check signing key use: check action: %w", err)
+	}
+	if !can {
+		return fmt.Errorf("check signing key use: %w", authz.ErrDenied)
+	}
+
+	// A key that expires right now can't sign anymore either.
+	if rec.ExpiresAt != nil && !rec.ExpiresAt.After(s.now()) {
+		return fmt.Errorf("check signing key use: %w", ErrSigningKeyExpired)
+	}
+
+	return nil
 }
 
 // newRecord returns the record of key under the ID: the fields that come from the key, and its key material.

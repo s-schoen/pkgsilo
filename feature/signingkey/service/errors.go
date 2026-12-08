@@ -15,6 +15,11 @@ var (
 	ErrSigningKeyNameTaken = errors.New("signing key name already taken")
 	// ErrSigningKeyExists is returned when another signing key already has the fingerprint.
 	ErrSigningKeyExists = errors.New("signing key already exists")
+	// ErrSigningKeyInUse is returned when a signing key to delete is linked by a repository. It names no
+	// repository, since the actor may not be allowed to read them.
+	ErrSigningKeyInUse = errors.New("signing key in use")
+	// ErrSigningKeyExpired is returned by CheckUse for a signing key that has expired, and so can't sign.
+	ErrSigningKeyExpired = errors.New("signing key expired")
 	// ErrInvalidUserID is wrapped by the error returned for a user name or email that can't form a user ID. The
 	// error's text says why.
 	ErrInvalidUserID = errors.New("invalid user ID")
@@ -59,6 +64,8 @@ func translateError(err error) error {
 		return ErrSigningKeyNameTaken
 	case errors.Is(err, repository.ErrDuplicateFingerprint):
 		return ErrSigningKeyExists
+	case errors.Is(err, repository.ErrInUse):
+		return ErrSigningKeyInUse
 	default:
 		return err
 	}

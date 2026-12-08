@@ -359,6 +359,26 @@ func TestPostgresRepository_Delete(t *testing.T) {
 	assert.NoError(t, err, "other signing keys must be kept")
 }
 
+func TestPostgresRepository_Delete_InUse(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresRepository(db)
+	rec := insert(t, repo, newRecord("releases", baseTime))
+	// A repository row, which the repository feature owns, linking the key.
+	_, err := db.ExecContext(t.Context(), `
+		INSERT INTO repositories (id, name, format, description, signing_key_id, created_by, updated_by, created_at,
+			updated_at)
+		VALUES ($1, 'internal', 'deb', '', $2, $1, $1, now(), now())`,
+		uuid.NewV4(), rec.ID)
+	require.NoError(t, err)
+
+	err = repo.Delete(t.Context(), rec.ID)
+	require.ErrorIs(t, err, ErrInUse)
+
+	_, err = repo.Get(t.Context(), rec.ID)
+	assert.NoError(t, err, "a linked signing key must be kept")
+}
+
 func TestPostgresRepository_Delete_NotFound(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)

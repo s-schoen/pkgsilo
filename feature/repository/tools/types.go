@@ -44,6 +44,8 @@ type CreateInput struct {
 	Format Format `json:"format" jsonschema:"The package format that the repository holds, which can't be changed later: deb for APT (Debian, Ubuntu), rpm for dnf, yum, zypper and microdnf (Fedora, RHEL, openSUSE)."`
 	// Description is nil if the call leaves it out.
 	Description *string `json:"description,omitempty" jsonschema:"What the repository holds and who it is for. It may span lines, but must not contain control characters other than tabs and line breaks. Leave it out for none."`
+	// SigningKeyID is nil if the call leaves it out.
+	SigningKeyID *uuid.UUID `json:"signingKeyId,omitempty" jsonschema:"The ID of the signing key that signs the repository, as signingkey_list returns it. It needs signingkey:use on the key, which must not have expired. Leave it out for an unsigned repository."`
 }
 
 // Validate reports the invalid members of in as validation.Errors, with the rules of the service.
@@ -56,7 +58,9 @@ func (in CreateInput) Validate() error {
 }
 
 func (in CreateInput) toInput() service.RepositoryInput {
-	return service.RepositoryInput{Name: in.Name, Format: string(in.Format), Description: in.Description}
+	return service.RepositoryInput{
+		Name: in.Name, Format: string(in.Format), Description: in.Description, SigningKeyID: in.SigningKeyID,
+	}
 }
 
 // UpdateInput is the input of repository_update, which changes the members that it sets and keeps the others.
@@ -65,6 +69,8 @@ func (in CreateInput) toInput() service.RepositoryInput {
 type UpdateInput struct {
 	ID          uuid.UUID `json:"id"                    jsonschema:"The ID of the repository to change."`
 	Description *string   `json:"description,omitempty" jsonschema:"The new description, with the rules of repository_create. An empty one removes it. Leave it out to keep the current one."`
+	// SigningKeyID can't unlink the key, since a member can't be null.
+	SigningKeyID *uuid.UUID `json:"signingKeyId,omitempty" jsonschema:"The ID of the signing key to sign the repository with, as signingkey_list returns it. Another key than the current one needs signingkey:use on it, and must not have expired. Clients need the new key's public key before the repository is signed with it. Leave it out to keep the current one. To unlink the key, use the REST API's PATCH /api/v1/repositories/{id} with signingKeyId null."`
 }
 
 // Validate reports the invalid members of in that it sets as validation.Errors, with the rules of the
@@ -76,7 +82,12 @@ func (in UpdateInput) Validate() error {
 }
 
 func (in UpdateInput) toPatch() service.RepositoryPatch {
-	return service.RepositoryPatch{Description: in.Description}
+	patch := service.RepositoryPatch{Description: in.Description}
+	if in.SigningKeyID != nil {
+		patch.SigningKeyID = new(in.SigningKeyID)
+	}
+
+	return patch
 }
 
 // ListInput is the input of repository_list: the page, and an optional name. Its Validate is
@@ -100,6 +111,7 @@ type RepositoryOutput struct {
 	Name           envelope.Field[string]             `json:"name,omitzero" jsonschema:"The unique name it is known by, which can't be changed."`
 	Format         envelope.Field[Format]             `json:"format,omitzero" jsonschema:"The package format that it holds, which can't be changed."`
 	Description    envelope.Field[string]             `json:"description,omitzero" jsonschema:"What it holds and who it is for, which may span lines. Empty if it has none."`
+	SigningKeyID   envelope.Field[*uuid.UUID]         `json:"signingKeyId,omitzero" jsonschema:"The ID of the signing key that signs it, which signingkey_get describes, or null if it is unsigned."`
 	CreatedBy      envelope.Field[uuid.UUID]          `json:"createdBy,omitzero" jsonschema:"The identity that created it."`
 	UpdatedBy      envelope.Field[uuid.UUID]          `json:"updatedBy,omitzero" jsonschema:"The identity that last changed it."`
 	CreatedAt      envelope.Field[time.Time]          `json:"createdAt,omitzero" jsonschema:"When it was created."`
@@ -124,6 +136,7 @@ func toRepositoryOutput(r service.Repository) RepositoryOutput {
 		Name:           envelope.NewField(r.Name.Get()),
 		Format:         envelope.NewField(Format(format), formatVisible),
 		Description:    envelope.NewField(r.Description.Get()),
+		SigningKeyID:   envelope.NewField(r.SigningKeyID.Get()),
 		CreatedBy:      envelope.NewField(r.CreatedBy.Get()),
 		UpdatedBy:      envelope.NewField(r.UpdatedBy.Get()),
 		CreatedAt:      envelope.NewField(r.CreatedAt.Get()),

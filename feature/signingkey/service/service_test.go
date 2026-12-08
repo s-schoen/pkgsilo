@@ -1449,6 +1449,60 @@ func TestSigningKeyService_Export_DoesNotOpen(t *testing.T) {
 	assert.Empty(t, loggertest.Entries(t, logs))
 }
 
+func TestSigningKeyService_CheckUse(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		expiresAt *time.Time
+		wantErr   error
+	}{
+		{name: "expires later", expiresAt: new(now.Add(time.Second))},
+		{name: "never expires"},
+		{name: "expires now", expiresAt: &now, wantErr: ErrSigningKeyExpired},
+		{name: "expired", expiresAt: new(now.Add(-time.Hour)), wantErr: ErrSigningKeyExpired},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on any other decision or on a write.
+			svc := newTestServiceWith(t, authorizer)
+			rec := stored
+			rec.ExpiresAt = tt.expiresAt
+			svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+			decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+			decider.EXPECT().Can(actionUse, storedResource).Return(true, nil)
+
+			err := svc.CheckUse(t.Context(), actor, stored.ID)
+
+			if tt.wantErr == nil {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorIs(t, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestSigningKeyService_CheckUse_Denied checks that a readable key that the actor may not use is denied, before
+// its expiry is looked at.
+func TestSigningKeyService_CheckUse_Denied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	rec := stored
+	rec.ExpiresAt = new(now.Add(-time.Hour))
+	svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+	decider.EXPECT().Can(actionUse, storedResource).Return(false, nil)
+
+	err := svc.CheckUse(t.Context(), actor, stored.ID)
+
+	require.ErrorIs(t, err, authz.ErrDenied)
+	require.NotErrorIs(t, err, ErrSigningKeyExpired)
+	assert.NotErrorIs(t, err, ErrSigningKeyNotFound)
+}
+
 // calls returns a call of each method on stored that checks reading it first, by name.
 func calls(t *testing.T) map[string]func(testService) error {
 	t.Helper()
@@ -1472,6 +1526,9 @@ func calls(t *testing.T) map[string]func(testService) error {
 		"export": func(svc testService) error {
 			_, err := svc.Export(t.Context(), actor, stored.ID)
 			return err
+		},
+		"checkUse": func(svc testService) error {
+			return svc.CheckUse(t.Context(), actor, stored.ID)
 		},
 	}
 }
@@ -1615,12 +1672,18 @@ func TestSigningKeyService_TranslatesRepositoryErrors(t *testing.T) {
 		},
 		{name: "delete get unexpected", call: getFirst("delete"), repoErr: errDB, wantErr: errDB},
 		{name: "delete not found", call: del, repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound},
+		{name: "delete in use", call: del, repoErr: repository.ErrInUse, wantErr: ErrSigningKeyInUse},
 		{name: "delete unexpected", call: del, repoErr: errDB, wantErr: errDB},
 		{
 			name: "export get not found", call: getFirst("export"),
 			repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound,
 		},
 		{name: "export get unexpected", call: getFirst("export"), repoErr: errDB, wantErr: errDB},
+		{
+			name: "check use get not found", call: getFirst("checkUse"),
+			repoErr: repository.ErrNotFound, wantErr: ErrSigningKeyNotFound,
+		},
+		{name: "check use get unexpected", call: getFirst("checkUse"), repoErr: errDB, wantErr: errDB},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

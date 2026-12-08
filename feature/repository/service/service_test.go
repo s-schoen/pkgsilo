@@ -19,27 +19,30 @@ import (
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/repository/repository"
 	"pkgsilo/feature/repository/repository/mocks"
+	signingkeyservice "pkgsilo/feature/signingkey/service"
 	"pkgsilo/test/loggertest"
 	"pkgsilo/test/servicetest"
 )
 
 var (
-	now         = time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC)
-	actor       = uuid.MustParse("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
-	input       = RepositoryInput{Name: "internal", Format: FormatDeb, Description: new("Team\npackages")}
-	replacement = RepositoryReplacement{Description: "Team\npackages"}
+	now   = time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC)
+	actor = uuid.MustParse("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
+	input = RepositoryInput{Name: "internal", Format: FormatDeb, Description: new("Team\npackages")}
+	// replacement keeps the signing key of stored, so that it links no new key.
+	replacement = RepositoryReplacement{Description: "Team\npackages", SigningKeyID: stored.SigningKeyID}
 	patch       = RepositoryPatch{Description: new("Team\npackages")}
 
 	// stored is a record as the repository returns it, with a distinct value in every field.
 	stored = repository.Record{
-		ID:          uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4"),
-		Name:        "public",
-		Format:      FormatRPM,
-		Description: "Released\npackages",
-		CreatedBy:   uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
-		UpdatedBy:   uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"),
-		CreatedAt:   now.Add(-time.Hour),
-		UpdatedAt:   now.Add(-time.Minute),
+		ID:           uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4"),
+		Name:         "public",
+		Format:       FormatRPM,
+		Description:  "Released\npackages",
+		SigningKeyID: new(uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")),
+		CreatedBy:    uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+		UpdatedBy:    uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"),
+		CreatedAt:    now.Add(-time.Hour),
+		UpdatedAt:    now.Add(-time.Minute),
 	}
 	// storedRepository is stored, translated to the domain model, with every field visible.
 	storedRepository = Repository{
@@ -47,6 +50,7 @@ var (
 		Name:           authz.Visible("public"),
 		Format:         authz.Visible(FormatRPM),
 		Description:    authz.Visible("Released\npackages"),
+		SigningKeyID:   authz.Visible(stored.SigningKeyID),
 		CreatedBy:      authz.Visible(stored.CreatedBy),
 		UpdatedBy:      authz.Visible(stored.UpdatedBy),
 		CreatedAt:      authz.Visible(stored.CreatedAt),
@@ -70,11 +74,15 @@ var (
 		CreatedAt: storedDistribution.CreatedAt,
 	}
 
-	createName        = authz.NewAction("repository:create:name", "repository:create")
-	createFormat      = authz.NewAction("repository:create:format", "repository:create")
-	createDescription = authz.NewAction("repository:create:description", "repository:create")
-	updateDescription = authz.NewAction("repository:update:description", "repository:update")
-	readName          = authz.NewAction("repository:read:name", "read", "repository:readFields")
+	createName         = authz.NewAction("repository:create:name", "repository:create")
+	createFormat       = authz.NewAction("repository:create:format", "repository:create")
+	createDescription  = authz.NewAction("repository:create:description", "repository:create")
+	createSigningKeyID = authz.NewAction("repository:create:signingKeyId", "repository:create")
+	updateDescription  = authz.NewAction("repository:update:description", "repository:update")
+	updateSigningKeyID = authz.NewAction("repository:update:signingKeyId", "repository:update")
+	// otherKeyID is a signing key other than the one that stored links.
+	otherKeyID = uuid.MustParse("5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b")
+	readName   = authz.NewAction("repository:read:name", "read", "repository:readFields")
 
 	errDB = errors.New("connection refused")
 )
@@ -104,11 +112,39 @@ func newTestServiceWithFiles(
 ) (*repositoryService, *mocks.MockRepository, *MockFileRemover) {
 	t.Helper()
 
-	repo := mocks.NewMockRepository(t)
-	files := NewMockFileRemover(t)
+	svc, m := newTestServiceWithMocks(t, authorizer)
 
-	return newRepositoryService(repo, files, authorizer, loggertest.Discard(), func() time.Time { return now }),
-		repo, files
+	return svc, m.repo, m.files
+}
+
+// newTestServiceWithKeys returns a service that asks authorizer, on a mock repository and a mock of the signing
+// keys, which fails a test that it isn't expected to be called in.
+func newTestServiceWithKeys(
+	t *testing.T, authorizer authz.Authorizer,
+) (*repositoryService, *mocks.MockRepository, *MockSigningKeys) {
+	t.Helper()
+
+	svc, m := newTestServiceWithMocks(t, authorizer)
+
+	return svc, m.repo, m.keys
+}
+
+// testMocks are the mocks that a service under test is built on.
+type testMocks struct {
+	repo  *mocks.MockRepository
+	files *MockFileRemover
+	keys  *MockSigningKeys
+}
+
+// newTestServiceWithMocks returns a service that asks authorizer, on a mock repository, file remover and signing
+// keys, which fail a test that they aren't expected to be called in.
+func newTestServiceWithMocks(t *testing.T, authorizer authz.Authorizer) (*repositoryService, testMocks) {
+	t.Helper()
+
+	m := testMocks{repo: mocks.NewMockRepository(t), files: NewMockFileRemover(t), keys: NewMockSigningKeys(t)}
+
+	return newRepositoryService(m.repo, m.files, m.keys, authorizer, loggertest.Discard(),
+		func() time.Time { return now }), m
 }
 
 // newDeciding returns an authorizer that answers actor's requests with a mock decider.
@@ -684,13 +720,16 @@ func TestRepositoryService_Replace(t *testing.T) {
 	authorizer, decider := newDeciding(t)
 	svc, repo := newTestServiceWith(t, authorizer)
 	expectAllowed(repo, decider, updateDescription)
+	decider.EXPECT().Can(updateSigningKeyID, storedResource).Return(true, nil)
 	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "name")
 	servicetest.ExpectAllowedActions(decider, actions, storedResource, "repository:delete")
+	// The mock of the signing keys fails the test if the key that stored links is checked again.
 	repo.EXPECT().Update(mock.Anything, repository.Update{
-		ID:          stored.ID,
-		Description: "Team\npackages",
-		UpdatedBy:   actor,
-		UpdatedAt:   now,
+		ID:           stored.ID,
+		Description:  "Team\npackages",
+		SigningKeyID: stored.SigningKeyID,
+		UpdatedBy:    actor,
+		UpdatedAt:    now,
 	}).Return(stored, nil)
 
 	got, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
@@ -711,12 +750,14 @@ func TestRepositoryService_Replace_FieldsDenied(t *testing.T) {
 	svc, repo := newTestServiceWith(t, authorizer)
 	expectReadable(repo, decider)
 	decider.EXPECT().Can(updateDescription, storedResource).Return(false, nil)
+	decider.EXPECT().Can(updateSigningKeyID, storedResource).Return(false, nil)
 
-	_, err := svc.Replace(t.Context(), actor, stored.ID, RepositoryReplacement{Description: stored.Description})
+	_, err := svc.Replace(t.Context(), actor, stored.ID,
+		RepositoryReplacement{Description: stored.Description, SigningKeyID: stored.SigningKeyID})
 
 	var denied *authz.FieldsDeniedError
 	require.ErrorAs(t, err, &denied)
-	assert.Equal(t, []string{"description"}, denied.Fields)
+	assert.Equal(t, []string{"description", "signingKeyId"}, denied.Fields)
 }
 
 func TestRepositoryService_Patch(t *testing.T) {
@@ -771,6 +812,194 @@ func TestRepositoryService_Patch_FieldsDenied(t *testing.T) {
 	var denied *authz.FieldsDeniedError
 	require.ErrorAs(t, err, &denied)
 	assert.Equal(t, []string{"description"}, denied.Fields)
+}
+
+// TestRepositoryService_LinksSigningKey checks that a write that links a signing key other than the current one
+// has the signing keys check it, and that one that keeps the current key or unlinks writes without a check.
+func TestRepositoryService_LinksSigningKey(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// call writes the signing key ID through a method, fails the test on an error, and returns the key ID
+		// that it wrote, captured from the repository mock.
+		call linkCall
+		// wantCheck is the key that the signing keys check, nil for none.
+		wantCheck *uuid.UUID
+		want      *uuid.UUID
+	}{
+		{
+			name:      "create linked",
+			call:      createSigningKey(&otherKeyID),
+			wantCheck: &otherKeyID, want: &otherKeyID,
+		},
+		{
+			name: "create unsigned",
+			call: createSigningKey(nil),
+		},
+		{
+			name:      "replace with another key",
+			call:      replaceSigningKey(&otherKeyID),
+			wantCheck: &otherKeyID, want: &otherKeyID,
+		},
+		{name: "replace with the same key", call: replaceSigningKey(new(*stored.SigningKeyID)), want: stored.SigningKeyID},
+		{name: "replace unlinking", call: replaceSigningKey(nil)},
+		{
+			name:      "patch with another key",
+			call:      patchSigningKey(&otherKeyID),
+			wantCheck: &otherKeyID, want: &otherKeyID,
+		},
+		{name: "patch with the same key", call: patchSigningKey(new(*stored.SigningKeyID)), want: stored.SigningKeyID},
+		{name: "patch unlinking", call: patchSigningKey(nil)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The mock of the signing keys fails the test on a check that it doesn't expect.
+			svc, repo, keys := newTestServiceWithKeys(t, authz.AllowAll())
+			if tt.wantCheck != nil {
+				keys.EXPECT().CheckUse(mock.Anything, actor, *tt.wantCheck).Return(nil)
+			}
+
+			got := tt.call(t, svc, repo)
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// linkCall is a call of TestRepositoryService_LinksSigningKey: it writes a signing key ID through a method, fails
+// the test on an error, and returns the key ID that it wrote, captured from the repository mock.
+type linkCall func(t *testing.T, svc *repositoryService, repo *mocks.MockRepository) *uuid.UUID
+
+// createSigningKey returns a linkCall that creates a repository with id as its signing key.
+func createSigningKey(id *uuid.UUID) linkCall {
+	return func(t *testing.T, svc *repositoryService, repo *mocks.MockRepository) *uuid.UUID {
+		t.Helper()
+		var inserted repository.Record
+		repo.EXPECT().Insert(mock.Anything, servicetest.Capture(&inserted)).Return(stored, nil)
+		_, err := svc.Create(t.Context(), actor, RepositoryInput{Name: "internal", Format: FormatDeb, SigningKeyID: id})
+		require.NoError(t, err)
+
+		return inserted.SigningKeyID
+	}
+}
+
+// replaceSigningKey returns a linkCall that replaces stored with id as its signing key.
+func replaceSigningKey(id *uuid.UUID) linkCall {
+	return func(t *testing.T, svc *repositoryService, repo *mocks.MockRepository) *uuid.UUID {
+		t.Helper()
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		var update repository.Update
+		repo.EXPECT().Update(mock.Anything, servicetest.Capture(&update)).Return(stored, nil)
+		_, err := svc.Replace(t.Context(), actor, stored.ID, RepositoryReplacement{SigningKeyID: id})
+		require.NoError(t, err)
+
+		return update.SigningKeyID
+	}
+}
+
+// patchSigningKey returns a linkCall that patches stored with id as its signing key.
+func patchSigningKey(id *uuid.UUID) linkCall {
+	return func(t *testing.T, svc *repositoryService, repo *mocks.MockRepository) *uuid.UUID {
+		t.Helper()
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		var patch repository.Patch
+		repo.EXPECT().Patch(mock.Anything, servicetest.Capture(&patch)).Return(stored, nil)
+		_, err := svc.Patch(t.Context(), actor, stored.ID, RepositoryPatch{SigningKeyID: &id})
+		require.NoError(t, err)
+		require.NotNil(t, patch.SigningKeyID, "the patch must set the signing key")
+
+		return *patch.SigningKeyID
+	}
+}
+
+// signingKeyCalls returns a call of each method that links stored to otherKeyID, by name.
+func signingKeyCalls(t *testing.T) map[string]func(svc *repositoryService, repo *mocks.MockRepository) error {
+	t.Helper()
+
+	return map[string]func(svc *repositoryService, repo *mocks.MockRepository) error{
+		"create": func(svc *repositoryService, _ *mocks.MockRepository) error {
+			_, err := svc.Create(t.Context(), actor,
+				RepositoryInput{Name: "internal", Format: FormatDeb, SigningKeyID: &otherKeyID})
+			return err
+		},
+		"replace": func(svc *repositoryService, repo *mocks.MockRepository) error {
+			repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+			_, err := svc.Replace(t.Context(), actor, stored.ID, RepositoryReplacement{SigningKeyID: &otherKeyID})
+			return err
+		},
+		"patch": func(svc *repositoryService, repo *mocks.MockRepository) error {
+			repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+			_, err := svc.Patch(t.Context(), actor, stored.ID, RepositoryPatch{SigningKeyID: new(&otherKeyID)})
+			return err
+		},
+	}
+}
+
+// TestRepositoryService_SigningKeyRejected checks that each method answers a signing key that the signing keys
+// reject with its own error, or the denial, without writing anything.
+func TestRepositoryService_SigningKeyRejected(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		keysErr error
+		wantErr error
+	}{
+		{name: "not found", keysErr: signingkeyservice.ErrSigningKeyNotFound, wantErr: ErrSigningKeyNotFound},
+		{name: "expired", keysErr: signingkeyservice.ErrSigningKeyExpired, wantErr: ErrSigningKeyExpired},
+		{name: "unexpected", keysErr: errDB, wantErr: errDB},
+	}
+	for method, call := range signingKeyCalls(t) {
+		for _, tt := range tests {
+			t.Run(method+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				// The repository mock fails the test on a write.
+				svc, repo, keys := newTestServiceWithKeys(t, authz.AllowAll())
+				// The signing key service wraps its errors with context.
+				keys.EXPECT().CheckUse(mock.Anything, actor, otherKeyID).
+					Return(fmt.Errorf("check signing key use: %w", tt.keysErr))
+
+				err := call(svc, repo)
+
+				servicetest.AssertTranslated(t, err, tt.wantErr, tt.keysErr)
+			})
+		}
+		t.Run(method+" denied", func(t *testing.T) {
+			t.Parallel()
+			svc, repo, keys := newTestServiceWithKeys(t, authz.AllowAll())
+			keys.EXPECT().CheckUse(mock.Anything, actor, otherKeyID).
+				Return(fmt.Errorf("check signing key use: %w", authz.ErrDenied))
+
+			err := call(svc, repo)
+
+			require.ErrorIs(t, err, authz.ErrDenied)
+			assert.NotErrorIs(t, err, ErrSigningKeyNotFound)
+		})
+	}
+}
+
+// TestRepositoryService_SigningKeyFieldDenied checks that a write whose signing key field is denied doesn't have
+// the key checked, so that the answer is the field's and reveals nothing about the key.
+func TestRepositoryService_SigningKeyFieldDenied(t *testing.T) {
+	t.Parallel()
+	for method, call := range signingKeyCalls(t) {
+		t.Run(method, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on a check of the key or a write.
+			svc, repo, _ := newTestServiceWithKeys(t, authorizer)
+			decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil).Maybe()
+			decider.EXPECT().Can(createSigningKeyID, mock.Anything).Return(false, nil).Maybe()
+			decider.EXPECT().Can(updateSigningKeyID, storedResource).Return(false, nil).Maybe()
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+			err := call(svc, repo)
+
+			var denied *authz.FieldsDeniedError
+			require.ErrorAs(t, err, &denied)
+			assert.Equal(t, []string{"signingKeyId"}, denied.Fields)
+		})
+	}
 }
 
 // TestRepositoryService_Delete checks that the repository's files are removed after its record.
@@ -1276,6 +1505,19 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 			repoErr: repository.ErrDistributionNotFound, wantErr: ErrDistributionNotFound,
 		},
 		{name: "delete distribution unexpected", call: deleteDistribution, repoErr: errDB, wantErr: errDB},
+		// The signing key was deleted after it was checked.
+		{
+			name: "create signing key not found", call: create,
+			repoErr: repository.ErrSigningKeyNotFound, wantErr: ErrSigningKeyNotFound,
+		},
+		{
+			name: "replace signing key not found", call: replace,
+			repoErr: repository.ErrSigningKeyNotFound, wantErr: ErrSigningKeyNotFound,
+		},
+		{
+			name: "patch signing key not found", call: patchCall,
+			repoErr: repository.ErrSigningKeyNotFound, wantErr: ErrSigningKeyNotFound,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -16,6 +16,11 @@ import (
 
 // RepositoryService manages repositories and their distributions. Changes are attributed to the given actor.
 //
+// Linking a repository to a signing key, at creation or by a change of the field, checks that the actor may
+// read the key, else ErrSigningKeyNotFound, may use it, else authz.ErrDenied, and that the key hasn't expired,
+// else ErrSigningKeyExpired, without writing anything. A key that the repository already links, and unlinking,
+// need only the field action.
+//
 // A repository that the actor may not read is reported like a missing one by every method, its distributions'
 // included. One that it may
 // read, but not do the method's action to, is reported with authz.ErrDenied. Every repository that it returns
@@ -71,6 +76,15 @@ type RepositoryService interface {
 	DistributionNames(ctx context.Context, actor, repositoryID uuid.UUID) ([]string, error)
 }
 
+// SigningKeys are the signing keys that repositories link, as the repository service needs them. The signing key
+// service implements it.
+type SigningKeys interface {
+	// CheckUse checks that the actor may make a repository trust the signing key with the given ID. It returns
+	// signingkeyservice.ErrSigningKeyNotFound for a key that doesn't exist or that the actor may not read,
+	// authz.ErrDenied for one that it may not use, and signingkeyservice.ErrSigningKeyExpired for an expired one.
+	CheckUse(ctx context.Context, actor, id uuid.UUID) error
+}
+
 // FileRemover removes the files that other features keep in a repository, such as its packages'. The repository
 // service owns it, so that the package feature, which needs the repository service, implements it without an
 // import cycle.
@@ -81,27 +95,32 @@ type FileRemover interface {
 }
 
 type repositoryService struct {
-	repo       repository.Repository
-	files      FileRemover
-	authorizer authz.Authorizer
-	logger     *slog.Logger
-	now        func() time.Time
+	repo        repository.Repository
+	files       FileRemover
+	signingKeys SigningKeys
+	authorizer  authz.Authorizer
+	logger      *slog.Logger
+	now         func() time.Time
 }
 
 // NewRepositoryService returns a RepositoryService that stores repositories in repo, removes the files of a
-// deleted repository with files, and asks authorizer what an actor may do. Files that it fails to remove, and so
-// leaves behind, are logged to logger, since the request that left them still succeeds.
+// deleted repository with files, checks the signing keys that repositories link with signingKeys, and asks
+// authorizer what an actor may do. Files that it fails to remove, and so leaves behind, are logged to logger,
+// since the request that left them still succeeds.
 func NewRepositoryService(
-	repo repository.Repository, files FileRemover, authorizer authz.Authorizer, logger *slog.Logger,
+	repo repository.Repository, files FileRemover, signingKeys SigningKeys, authorizer authz.Authorizer,
+	logger *slog.Logger,
 ) RepositoryService {
-	return newRepositoryService(repo, files, authorizer, logger, time.Now)
+	return newRepositoryService(repo, files, signingKeys, authorizer, logger, time.Now)
 }
 
 func newRepositoryService(
-	repo repository.Repository, files FileRemover, authorizer authz.Authorizer, logger *slog.Logger,
-	now func() time.Time,
+	repo repository.Repository, files FileRemover, signingKeys SigningKeys, authorizer authz.Authorizer,
+	logger *slog.Logger, now func() time.Time,
 ) *repositoryService {
-	return &repositoryService{repo: repo, files: files, authorizer: authorizer, logger: logger, now: now}
+	return &repositoryService{
+		repo: repo, files: files, signingKeys: signingKeys, authorizer: authorizer, logger: logger, now: now,
+	}
 }
 
 func (s *repositoryService) Create(ctx context.Context, actor uuid.UUID, in RepositoryInput) (Repository, error) {
@@ -113,6 +132,9 @@ func (s *repositoryService) Create(ctx context.Context, actor uuid.UUID, in Repo
 	id := uuid.NewV4()
 	// A create that leaves out the description sets only the other fields, so only those are checked.
 	if err := actions.CreateFields().Only(authz.SetFields(in)...).Check(decider, toResource(id)); err != nil {
+		return Repository{}, fmt.Errorf("create repository: %w", err)
+	}
+	if err := s.checkSigningKey(ctx, actor, nil, in.SigningKeyID); err != nil {
 		return Repository{}, fmt.Errorf("create repository: %w", err)
 	}
 
@@ -128,14 +150,15 @@ func (s *repositoryService) Create(ctx context.Context, actor uuid.UUID, in Repo
 	}
 	now := s.now()
 	rec, err := s.repo.Insert(ctx, repository.Record{
-		ID:          id,
-		Name:        in.Name,
-		Format:      in.Format,
-		Description: description,
-		CreatedBy:   actor,
-		UpdatedBy:   actor,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:           id,
+		Name:         in.Name,
+		Format:       in.Format,
+		Description:  description,
+		SigningKeyID: in.SigningKeyID,
+		CreatedBy:    actor,
+		UpdatedBy:    actor,
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	})
 	if err != nil {
 		return Repository{}, fmt.Errorf("create repository: %w", translateError(err))
@@ -212,12 +235,16 @@ func (s *repositoryService) Replace(
 		return Repository{}, fmt.Errorf("replace repository: %w", err)
 	}
 
-	if _, err := s.getReadable(ctx, decider, id); err != nil {
+	current, err := s.getReadable(ctx, decider, id)
+	if err != nil {
 		return Repository{}, fmt.Errorf("replace repository: %w", err)
 	}
 
 	// Replacing sets every field, so each one is checked, even if its value doesn't change.
 	if err := actions.UpdateFields().Check(decider, toResource(id)); err != nil {
+		return Repository{}, fmt.Errorf("replace repository: %w", err)
+	}
+	if err := s.checkSigningKey(ctx, actor, current.SigningKeyID, in.SigningKeyID); err != nil {
 		return Repository{}, fmt.Errorf("replace repository: %w", err)
 	}
 
@@ -228,10 +255,11 @@ func (s *repositoryService) Replace(
 	}
 
 	rec, err := s.repo.Update(ctx, repository.Update{
-		ID:          id,
-		Description: in.Description,
-		UpdatedBy:   actor,
-		UpdatedAt:   s.now(),
+		ID:           id,
+		Description:  in.Description,
+		SigningKeyID: in.SigningKeyID,
+		UpdatedBy:    actor,
+		UpdatedAt:    s.now(),
 	})
 	if err != nil {
 		return Repository{}, fmt.Errorf("replace repository: %w", translateError(err))
@@ -257,6 +285,11 @@ func (s *repositoryService) Patch(
 	if err := actions.UpdateFields().Only(authz.SetFields(patch)...).Check(decider, toResource(id)); err != nil {
 		return Repository{}, fmt.Errorf("patch repository: %w", err)
 	}
+	if patch.SigningKeyID != nil {
+		if err := s.checkSigningKey(ctx, actor, rec.SigningKeyID, *patch.SigningKeyID); err != nil {
+			return Repository{}, fmt.Errorf("patch repository: %w", err)
+		}
+	}
 
 	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
 	access, err := actions.Access(decider, toResource(id))
@@ -269,10 +302,11 @@ func (s *repositoryService) Patch(
 	}
 
 	rec, err = s.repo.Patch(ctx, repository.Patch{
-		ID:          id,
-		Description: patch.Description,
-		UpdatedBy:   actor,
-		UpdatedAt:   s.now(),
+		ID:           id,
+		Description:  patch.Description,
+		SigningKeyID: patch.SigningKeyID,
+		UpdatedBy:    actor,
+		UpdatedAt:    s.now(),
 	})
 	if err != nil {
 		return Repository{}, fmt.Errorf("patch repository: %w", translateError(err))
@@ -416,6 +450,20 @@ func (s *repositoryService) DistributionNames(
 	}
 
 	return names, nil
+}
+
+// checkSigningKey checks that the actor may link the repository, which links current, to next: nil unlinks, and
+// keeping current links nothing new, so both need only the field action, which the caller checked. Any other key
+// is checked by the signing key feature.
+func (s *repositoryService) checkSigningKey(ctx context.Context, actor uuid.UUID, current, next *uuid.UUID) error {
+	if next == nil || (current != nil && *current == *next) {
+		return nil
+	}
+	if err := s.signingKeys.CheckUse(ctx, actor, *next); err != nil {
+		return translateError(err)
+	}
+
+	return nil
 }
 
 // checkAction checks that the decider allows reading the repository with the given ID and the action on it.

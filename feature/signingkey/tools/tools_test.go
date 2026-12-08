@@ -517,6 +517,11 @@ func TestTools_ServiceErrors(t *testing.T) {
 			err: denied, assert: func(r *mcptest.Result) { r.AssertToolError(mcpserver.ErrForbidden) },
 		},
 		{
+			name: "delete in use", tool: "signingkey_delete", args: idArgs, expect: expectDelete,
+			err:    fmt.Errorf("delete signing key: %w", service.ErrSigningKeyInUse),
+			assert: func(r *mcptest.Result) { r.AssertToolError(errSigningKeyInUse) },
+		},
+		{
 			name: "delete unexpected", tool: "signingkey_delete", args: idArgs, expect: expectDelete,
 			err: unexpected, assert: wantInternal,
 		},

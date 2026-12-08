@@ -27,11 +27,15 @@ import (
 )
 
 var (
+	// releasesKeyID is the ID of the signing key that signs internal.
+	releasesKeyID = uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")
+
 	internal = service.Repository{
 		ID:             uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4"),
 		Name:           authz.Visible("internal"),
 		Format:         authz.Visible(service.FormatDeb),
 		Description:    authz.Visible("Team packages\n\n* nightly"),
+		SigningKeyID:   authz.Visible(&releasesKeyID),
 		CreatedBy:      authz.Visible(audit.SystemActor()),
 		UpdatedBy:      authz.Visible(uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")),
 		CreatedAt:      authz.Visible(time.Date(2026, time.December, 3, 10, 0, 0, 0, time.UTC)),
@@ -43,6 +47,7 @@ var (
 		"name": "internal",
 		"format": "deb",
 		"description": "Team packages\n\n* nightly",
+		"signingKeyId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
 		"createdBy": "00000000-0000-0000-0000-000000000000",
 		"updatedBy": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
 		"createdAt": "2026-12-03T10:00:00Z",
@@ -151,6 +156,15 @@ func TestHandler_Create(t *testing.T) {
 		{
 			name: "rpm without description", body: `{"name":"internal","format":"rpm"}`,
 			in: service.RepositoryInput{Name: "internal", Format: service.FormatRPM},
+		},
+		{
+			name: "signing key", body: `{"name":"internal","format":"deb","signingKeyId":"` + releasesKeyID.String() + `"}`,
+			in: service.RepositoryInput{Name: "internal", Format: service.FormatDeb, SigningKeyID: &releasesKeyID},
+		},
+		// null is the same as absent: an unsigned repository.
+		{
+			name: "null signing key", body: `{"name":"internal","format":"deb","signingKeyId":null}`,
+			in: service.RepositoryInput{Name: "internal", Format: service.FormatDeb},
 		},
 	}
 	for _, tt := range tests {
@@ -267,8 +281,14 @@ func TestHandler_Replace(t *testing.T) {
 			name: "description", body: `{"description":"Team packages\n\n* nightly"}`,
 			in: service.RepositoryReplacement{Description: "Team packages\n\n* nightly"},
 		},
-		// A replace that leaves out the description sets the empty one.
+		// A replace that leaves out the description sets the empty one, and one that leaves out the signing key
+		// unlinks it.
 		{name: "no description", body: `{}`, in: service.RepositoryReplacement{}},
+		{
+			name: "signing key", body: `{"signingKeyId":"` + releasesKeyID.String() + `"}`,
+			in: service.RepositoryReplacement{SigningKeyID: &releasesKeyID},
+		},
+		{name: "null signing key", body: `{"signingKeyId":null}`, in: service.RepositoryReplacement{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -311,6 +331,15 @@ func TestHandler_Patch(t *testing.T) {
 		},
 		{name: "empty description", body: `{"description":""}`, patch: service.RepositoryPatch{Description: new("")}},
 		{name: "none", body: `{}`, patch: service.RepositoryPatch{}},
+		{
+			name: "signing key", body: `{"signingKeyId":"` + releasesKeyID.String() + `"}`,
+			patch: service.RepositoryPatch{SigningKeyID: new(&releasesKeyID)},
+		},
+		// null unlinks the signing key.
+		{
+			name: "null signing key", body: `{"signingKeyId":null}`,
+			patch: service.RepositoryPatch{SigningKeyID: new((*uuid.UUID)(nil))},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -342,6 +371,28 @@ func TestHandler_Patch_InvalidBody(t *testing.T) {
 
 			api.Patch(internalPath, tt.body).
 				AssertInvalidBody(envelope.ValidationError{Pointer: "#/description", Detail: tt.detail})
+		})
+	}
+}
+
+// TestHandler_InvalidSigningKeyID checks that a signingKeyId that isn't a UUID is rejected by every method that
+// sets it, before the service is called. core/request answers a value that its Go type rejects without naming
+// the member.
+func TestHandler_InvalidSigningKeyID(t *testing.T) {
+	t.Parallel()
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch} {
+		t.Run(method, func(t *testing.T) {
+			t.Parallel()
+			// The mock fails the test if the service is called.
+			api, _ := newTestClient(t, loggertest.Discard())
+			target, body := internalPath, `{"signingKeyId":"releases"}`
+			if method == http.MethodPost {
+				target, body = "/repositories", `{"name":"internal","format":"deb","signingKeyId":"releases"}`
+			}
+
+			res := api.Send(method, target, body)
+
+			assert.Equal(t, http.StatusBadRequest, res.Code)
 		})
 	}
 }
@@ -615,6 +666,8 @@ func TestHandler_ServiceErrors(t *testing.T) {
 	deniedErr := fmt.Errorf("delete repository: %w", authz.ErrDenied)
 	distributionNameTakenErr := fmt.Errorf("create distribution: %w", service.ErrDistributionNameTaken)
 	distributionNotFoundErr := fmt.Errorf("delete distribution: %w", service.ErrDistributionNotFound)
+	keyNotFoundErr := fmt.Errorf("patch repository: %w", service.ErrSigningKeyNotFound)
+	keyExpiredErr := fmt.Errorf("patch repository: %w", service.ErrSigningKeyExpired)
 	unexpectedErr := errors.New("connection refused")
 
 	tests := []struct {
@@ -627,6 +680,15 @@ func TestHandler_ServiceErrors(t *testing.T) {
 		{name: "create name taken", endpoint: create, err: nameTakenErr, want: repositoryNameTakenProblem},
 		{name: "create fields denied", endpoint: create, err: createDeniedErr, want: request.FieldsDeniedProblem("format")},
 		{name: "create unexpected", endpoint: create, err: unexpectedErr, want: internalError},
+		{name: "create signing key not found", endpoint: create, err: keyNotFoundErr, want: signingKeyNotFoundProblem},
+		{name: "create signing key expired", endpoint: create, err: keyExpiredErr, want: signingKeyExpiredProblem},
+		{name: "create denied", endpoint: create, err: deniedErr, want: forbiddenProblem},
+		{name: "replace signing key not found", endpoint: replace, err: keyNotFoundErr, want: signingKeyNotFoundProblem},
+		{name: "replace signing key expired", endpoint: replace, err: keyExpiredErr, want: signingKeyExpiredProblem},
+		{name: "replace denied", endpoint: replace, err: deniedErr, want: forbiddenProblem},
+		{name: "patch signing key not found", endpoint: patch, err: keyNotFoundErr, want: signingKeyNotFoundProblem},
+		{name: "patch signing key expired", endpoint: patch, err: keyExpiredErr, want: signingKeyExpiredProblem},
+		{name: "patch denied", endpoint: patch, err: deniedErr, want: forbiddenProblem},
 		{name: "get not found", endpoint: get, err: notFoundErr, want: repositoryNotFoundProblem},
 		{name: "get unexpected", endpoint: get, err: unexpectedErr, want: internalError},
 		{name: "replace not found", endpoint: replace, err: notFoundErr, want: repositoryNotFoundProblem},

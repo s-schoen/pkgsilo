@@ -25,7 +25,7 @@ const (
 	// repositoryTerm says what a repository is.
 	repositoryTerm = "A repository is a named container for the packages of one format that pkgsilo hosts: deb " +
 		"for APT, rpm for dnf, yum, zypper and microdnf. Its name, which clients use to find it, and its " +
-		"format are fixed at creation; only its description can be changed. "
+		"format are fixed at creation; its description and the signing key that signs it can be changed. "
 	// distributionTerm says what a distribution is.
 	distributionTerm = "A distribution is a named part of a repository with a metadata index of its own: an APT " +
 		"suite such as bookworm or stable under dists/<name>/, or an RPM directory with its own repodata/. A " +
@@ -35,6 +35,10 @@ const (
 	masking = "Fields that the policies do not allow you to read are absent from the output. allowedActions " +
 		"lists what the policies allow you to do to the repository, such as repository:update:description or " +
 		"repository:delete, so that you can skip what would be denied. "
+	// signingKeyErrors says what the errors of linking a signing key mean.
+	signingKeyErrors = "Fails with signing_key_not_found if the signing key that signingKeyId names does not " +
+		"exist or the policies do not allow you to read it, with forbidden if they allow you to read it but not " +
+		"to use it (signingkey:use), and with signing_key_expired if it has expired; nothing is written then. "
 	// notFound says what repository_not_found means.
 	notFound = "Fails with repository_not_found if the repository does not exist, or if the policies do not " +
 		"allow you to read it: the two cases look the same. "
@@ -61,14 +65,15 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 		Description: "Creates an empty repository and returns it. " + repositoryTerm +
 			"The output holds only its id if the policies do not allow you to read it. " + masking +
 			"Fails with repository_name_taken if another repository has the name, even one that you may not " +
-			"read. " + mcpserver.WriteErrorsDescription,
+			"read. " + signingKeyErrors + mcpserver.WriteErrorsDescription,
 		Kind:     mcpserver.Write,
 		Additive: true,
 	}, t.create)
 	reg.Add(mcpserver.Tool{
 		Name: "repository_update",
-		Description: "Changes the description of a repository and returns it. " + repositoryTerm +
-			"Leave description out to change nothing. " + masking + notFound + mcpserver.WriteErrorsDescription,
+		Description: "Changes the description of a repository, or the signing key that signs it, and returns it. " +
+			repositoryTerm + "Leave a member out to keep it. " + masking + notFound + signingKeyErrors +
+			mcpserver.WriteErrorsDescription,
 		Kind:       mcpserver.Write,
 		Idempotent: true,
 	}, t.update)

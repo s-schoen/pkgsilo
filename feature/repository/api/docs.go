@@ -8,12 +8,21 @@ import (
 	"pkgsilo/core/request"
 )
 
+// linkingDescription describes the checks of linking a repository to a signing key, for the operations that do.
+const linkingDescription = " Linking a signing key other than the current one needs signingkey:use on the key " +
+	"(403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 " +
+	"signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the " +
+	"new key's public key before the repository is signed with it."
+
 // Docs describes the repository endpoints of Routes in the OpenAPI document.
 func Docs() openapi.Section {
 	id := openapi.PathID("id", "The ID of the repository.")
 	name := openapi.PathString("name", "The name of the distribution.")
 	// writeProblems are the problems of a request that changes a repository.
-	writeProblems := []envelope.ProblemType{envelope.ForbiddenProblem, request.FieldsDeniedType, repositoryNotFoundType}
+	writeProblems := []envelope.ProblemType{
+		envelope.ForbiddenProblem, request.FieldsDeniedType, repositoryNotFoundType, signingKeyNotFoundType,
+		signingKeyExpiredType,
+	}
 
 	return openapi.Section{
 		Name: "Repositories",
@@ -35,11 +44,13 @@ func Docs() openapi.Section {
 			},
 			{
 				Method: http.MethodPost, Pattern: "/", ID: "createRepository", Summary: "Create a repository",
-				Description: "Creates an empty repository.",
-				Body:        openapi.JSONBody[CreateRepositoryRequest]("The new repository."),
-				Responses:   []openapi.Response{openapi.Created[RepositoryResponse]("The new repository.")},
+				Description: "Creates an empty repository, signed with the signing key that signingKeyId names, if " +
+					"any." + linkingDescription,
+				Body:      openapi.JSONBody[CreateRepositoryRequest]("The new repository."),
+				Responses: []openapi.Response{openapi.Created[RepositoryResponse]("The new repository.")},
 				Problems: []envelope.ProblemType{
 					envelope.ForbiddenProblem, request.FieldsDeniedType, repositoryNameTakenType,
+					signingKeyNotFoundType, signingKeyExpiredType,
 				},
 			},
 			{
@@ -51,19 +62,21 @@ func Docs() openapi.Section {
 			},
 			{
 				Method: http.MethodPut, Pattern: "/{id}", ID: "replaceRepository", Summary: "Replace a repository",
-				Description: "Sets every settable field of a repository: its description.",
-				Parameters:  []openapi.Parameter{id},
-				Body:        openapi.JSONBody[ReplaceRepositoryRequest]("The fields of the repository."),
-				Responses:   []openapi.Response{openapi.Resource[RepositoryResponse]("The changed repository.")},
-				Problems:    writeProblems,
+				Description: "Sets every settable field of a repository: its description and its signing key, which " +
+					"an absent or null signingKeyId unlinks." + linkingDescription,
+				Parameters: []openapi.Parameter{id},
+				Body:       openapi.JSONBody[ReplaceRepositoryRequest]("The fields of the repository."),
+				Responses:  []openapi.Response{openapi.Resource[RepositoryResponse]("The changed repository.")},
+				Problems:   writeProblems,
 			},
 			{
 				Method: http.MethodPatch, Pattern: "/{id}", ID: "patchRepository", Summary: "Change a repository",
-				Description: "Changes the fields of a repository that the JSON Merge Patch sets, and keeps the others.",
-				Parameters:  []openapi.Parameter{id},
-				Body:        openapi.MergePatchBody[PatchRepositoryRequest]("The fields to change."),
-				Responses:   []openapi.Response{openapi.Resource[RepositoryResponse]("The changed repository.")},
-				Problems:    writeProblems,
+				Description: "Changes the fields of a repository that the JSON Merge Patch sets, and keeps the " +
+					"others. A null signingKeyId unlinks the signing key." + linkingDescription,
+				Parameters: []openapi.Parameter{id},
+				Body:       openapi.MergePatchBody[PatchRepositoryRequest]("The fields to change."),
+				Responses:  []openapi.Response{openapi.Resource[RepositoryResponse]("The changed repository.")},
+				Problems:   writeProblems,
 			},
 			{
 				Method: http.MethodDelete, Pattern: "/{id}", ID: "deleteRepository", Summary: "Delete a repository",
