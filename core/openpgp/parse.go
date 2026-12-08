@@ -93,6 +93,11 @@ func parse(armored, passphrase []byte) (*Key, error) {
 	if entity.Revoked(now) {
 		return nil, invalid(ErrRevoked, "the key is revoked")
 	}
+	// The primary user ID's self-signature holds the primary key's flags and expiry. go-crypto keeps a user ID that
+	// only a revocation certifies, and may pick it as the primary one.
+	if selfSignature, _ := entity.PrimarySelfSignature(); selfSignature == nil {
+		return nil, invalid(ErrMalformed, "the primary user ID has no self-signature")
+	}
 	signing, err := findSigningKey(entity, now)
 	if err != nil {
 		return nil, err
@@ -211,8 +216,8 @@ func (c *packetCounts) addKey(p *packet.OpaquePacket) error {
 	return nil
 }
 
-// keptUserIDs returns those of scanned that entity kept, once each, in order: go-crypto drops a user ID without a
-// valid self-signature, and keeps one of the same name only once.
+// keptUserIDs returns those of scanned that entity kept, once each, in order: go-crypto drops a user ID that the
+// primary key neither certifies nor revokes, and keeps one of the same name only once.
 func keptUserIDs(scanned []string, entity *pgp.Entity) []string {
 	kept := make([]string, 0, len(entity.Identities))
 	for _, name := range scanned {
@@ -224,9 +229,10 @@ func keptUserIDs(scanned []string, entity *pgp.Entity) []string {
 	return kept
 }
 
-// findSigningKey returns the key that signs: the newest valid signing subkey with secret material, or else the
-// primary key if it signs and has secret material. Unlike go-crypto's Entity.SigningKey, it ignores expiry, since an
-// expired key parses, and passes over keys without secret material.
+// findSigningKey returns the key that signs: the valid signing subkey with secret material whose binding signature
+// is the newest, the first of a tie, or else the primary key if it signs and has secret material. Unlike
+// go-crypto's Entity.SigningKey, it ignores expiry, since an expired key parses, and passes over keys without secret
+// material.
 func findSigningKey(entity *pgp.Entity, now time.Time) (signingKey, error) {
 	var found *pgp.Subkey
 	for i := range entity.Subkeys {

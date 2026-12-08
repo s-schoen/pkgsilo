@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	pgp "github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -24,20 +26,26 @@ func inAYear() *time.Time {
 func TestKeys_ChangeExpiry(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
-		file      string
+		armored   []byte
 		expiresAt *time.Time
 	}{
-		"an expired key, extended":                 {file: "expired.asc", expiresAt: inAYear()},
-		"an expired key, to never expire":          {file: "expired.asc"},
-		"a key that never expired, to expire":      {file: "rsa2048.asc", expiresAt: inAYear()},
-		"Ed25519, to expire":                       {file: "ed25519.asc", expiresAt: inAYear()},
-		"RSA-4096 with a signing subkey, extended": {file: "rsa4096-subkey.asc", expiresAt: inAYear()},
-		"RSA-4096 with a signing subkey, to never": {file: "rsa4096-subkey.asc"},
+		"an expired key, extended":            {armored: fixture(t, "expired.asc"), expiresAt: inAYear()},
+		"an expired key, to never expire":     {armored: fixture(t, "expired.asc")},
+		"a key that never expired, to expire": {armored: fixture(t, "rsa2048.asc"), expiresAt: inAYear()},
+		"Ed25519, to expire":                  {armored: fixture(t, "ed25519.asc"), expiresAt: inAYear()},
+		"RSA-4096 with a signing subkey, extended": {
+			armored: fixture(t, "rsa4096-subkey.asc"), expiresAt: inAYear(),
+		},
+		"RSA-4096 with a signing subkey, to never": {armored: fixture(t, "rsa4096-subkey.asc")},
+		"a user ID that only a revocation certifies, to expire": {
+			armored: armoredRevocationOnly(t, "Second"), expiresAt: inAYear(),
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			key := parsed(t, tt.file)
+			key, err := newKeys().Parse(t.Context(), tt.armored, nil)
+			require.NoError(t, err)
 			before := key.ExpiresAt()
 
 			changed, err := newKeys().ChangeExpiry(t.Context(), key, tt.expiresAt)
@@ -94,6 +102,45 @@ func TestKeys_ChangeExpiry_SelfSignatures(t *testing.T) {
 			assert.Equal(t, before.KeyLifetimeSecs, subkey.Sig.KeyLifetimeSecs, "encryption subkey untouched")
 		}
 	}
+}
+
+// TestKeys_ChangeExpiry_RetiredSubkey checks that a changed key signs by the subkey that signed before, and that a
+// signing subkey retired by letting it expire keeps its binding signature, so that it stays expired.
+func TestKeys_ChangeExpiry_RetiredSubkey(t *testing.T) {
+	t.Parallel()
+	key, err := newKeys().Parse(t.Context(), armoredRetiredSubkey(t), nil)
+	require.NoError(t, err)
+	require.Equal(t, "ed25519", key.Algorithm())
+	expiresAt := inAYear()
+
+	changed, err := newKeys().ChangeExpiry(t.Context(), key, expiresAt)
+
+	require.NoError(t, err)
+	assert.Equal(t, "ed25519", changed.Algorithm())
+	assert.Equal(t, expiresAt, changed.ExpiresAt())
+	original, entity := keyRing(t, key)[0], keyRing(t, changed)[0]
+	require.Len(t, entity.Subkeys, 2)
+	retired := entity.Subkeys[0]
+	assert.Equal(t, original.Subkeys[0].Sig.CreationTime, retired.Sig.CreationTime, "the retired subkey's binding")
+	assert.True(t, retired.PublicKey.KeyExpired(retired.Sig, time.Now()), "the retired subkey stays expired")
+}
+
+// armoredRetiredSubkey returns an armored Ed25519 private key made three years ago with two signing subkeys: an
+// RSA-2048 one, retired by letting it expire two years ago, and an Ed25519 one bound a year ago, which signs.
+func armoredRetiredSubkey(t *testing.T) []byte {
+	t.Helper()
+	threeYearsAgo, aYearAgo := time.Now().AddDate(-3, 0, 0), time.Now().AddDate(-1, 0, 0)
+	config := &packet.Config{Algorithm: packet.PubKeyAlgoEdDSA, Time: func() time.Time { return threeYearsAgo }}
+
+	return armoredEntity(t, config, func(e *pgp.Entity) {
+		require.NoError(t, e.AddSigningSubkey(&packet.Config{
+			Algorithm: packet.PubKeyAlgoRSA, RSABits: 2048, Time: func() time.Time { return threeYearsAgo },
+			KeyLifetimeSecs: 365 * 24 * 60 * 60,
+		}))
+		require.NoError(t, e.AddSigningSubkey(&packet.Config{
+			Algorithm: packet.PubKeyAlgoEdDSA, Time: func() time.Time { return aYearAgo },
+		}))
+	})
 }
 
 // TestKeys_ChangeExpiry_Refused checks the expiries and keys that ChangeExpiry refuses.

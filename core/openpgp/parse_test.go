@@ -2,6 +2,7 @@ package openpgp_test
 
 import (
 	"bytes"
+	"crypto"
 	"errors"
 	"io"
 	"os"
@@ -155,6 +156,10 @@ func TestKeys_Parse_Refused(t *testing.T) {
 			armored: rearmor(t, fixture(t, "public-only.asc"), pgp.PrivateKeyType), reason: openpgp.ErrNoSecretKey,
 			text: "no secret key material",
 		},
+		"a user ID that only a revocation certifies": {
+			armored: armoredRevocationOnly(t), reason: openpgp.ErrMalformed,
+			text: "the primary user ID has no self-signature",
+		},
 		"two keys in one block": {
 			armored: fixture(t, "two-keys.asc"), reason: openpgp.ErrNotOneKey, text: "more than one key",
 		},
@@ -288,6 +293,28 @@ func TestKey_PrivateKey_KeepsTheKeyAsImported(t *testing.T) {
 	}
 }
 
+// TestKeys_Parse_PublicPrimaryKey checks a private key whose primary key is a public key packet, as RFC 9580 lets
+// a secret key hold one whose secret is kept elsewhere: it parses like the same key with a GnuPG stub, serializes
+// to the packets it was imported from, and can't change its expiry.
+func TestKeys_Parse_PublicPrimaryKey(t *testing.T) {
+	t.Parallel()
+	stub := parsed(t, "subkeys-only.asc")
+	imported := withPublicPrimaryKey(t, fixture(t, "subkeys-only.asc"))
+
+	key, err := newKeys().Parse(t.Context(), imported, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, stub.Fingerprint(), key.Fingerprint())
+	assert.Equal(t, stub.Algorithm(), key.Algorithm())
+	assert.Equal(t, stub.UserIDs(), key.UserIDs())
+	assert.Equal(t, stub.ExpiresAt(), key.ExpiresAt())
+	private, err := key.PrivateKey()
+	require.NoError(t, err)
+	assert.Equal(t, packets(t, imported, pgp.PrivateKeyType), packets(t, private, pgp.PrivateKeyType))
+	_, err = newKeys().ChangeExpiry(t.Context(), key, inAYear())
+	require.ErrorIs(t, err, openpgp.ErrCannotCertify)
+}
+
 // TestKey_PrivateKey_Decrypted checks that a protected key is stored without its passphrase.
 func TestKey_PrivateKey_Decrypted(t *testing.T) {
 	t.Parallel()
@@ -342,6 +369,48 @@ func armoredProtected(t *testing.T, argon2 *s2k.Argon2Config) []byte {
 			S2KConfig:  &s2k.Config{S2KMode: s2k.Argon2S2K, Argon2Config: argon2},
 		}))
 	})
+}
+
+// armoredRevocationOnly returns an armored Ed25519 private key with a signing subkey, made two days ago, whose user
+// ID Test <test@example.org> only a certification revocation certifies, which has expired, and whose user IDs
+// selfSigned each have a self-signature.
+func armoredRevocationOnly(t *testing.T, selfSigned ...string) []byte {
+	t.Helper()
+	twoDaysAgo := time.Now().Add(-48 * time.Hour)
+	config := &packet.Config{Algorithm: packet.PubKeyAlgoEdDSA, Time: func() time.Time { return twoDaysAgo }}
+
+	return armoredEntity(t, config, func(e *pgp.Entity) {
+		require.NoError(t, e.AddSigningSubkey(config))
+		for _, name := range selfSigned {
+			require.NoError(t, e.AddUserId(name, "", "", config))
+		}
+		lifetime := uint32(60)
+		revocation := &packet.Signature{
+			SigType: packet.SigTypeCertificationRevocation, PubKeyAlgo: e.PrimaryKey.PubKeyAlgo,
+			Hash: crypto.SHA512, CreationTime: twoDaysAgo, SigLifetimeSecs: &lifetime,
+			IssuerKeyId: &e.PrimaryKey.KeyId,
+		}
+		identity := e.Identities["Test <test@example.org>"]
+		require.NoError(t, revocation.SignUserId(identity.Name, e.PrimaryKey, e.PrivateKey, config))
+		identity.SelfSignature = nil
+		identity.Signatures = []*packet.Signature{revocation}
+		identity.Revocations = []*packet.Signature{revocation}
+	})
+}
+
+// withPublicPrimaryKey returns the private key block armored with its primary key as a public key packet.
+func withPublicPrimaryKey(t *testing.T, armored []byte) []byte {
+	t.Helper()
+
+	entities, err := pgp.ReadArmoredKeyRing(bytes.NewReader(armored))
+	require.NoError(t, err)
+	var body bytes.Buffer
+	require.NoError(t, entities[0].PrimaryKey.Serialize(&body))
+	for _, p := range packets(t, armored, pgp.PrivateKeyType)[1:] {
+		require.NoError(t, p.Serialize(&body))
+	}
+
+	return armorPackets(t, pgp.PrivateKeyType, body.Bytes())
 }
 
 // armoredV3 returns an armored secret key packet of version 3, which nothing makes any more.

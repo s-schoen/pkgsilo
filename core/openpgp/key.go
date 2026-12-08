@@ -98,12 +98,12 @@ type serializer interface {
 }
 
 // packets returns the key's packets like go-crypto's SerializePrivateWithoutSigning, for private, or Serialize,
-// neither of which re-signs, but with its user IDs in order, and a subkey without private key material as a public
-// subkey, where go-crypto panics.
+// neither of which re-signs, but with its user IDs in order, and a primary key or subkey without private key
+// material as a public key packet, as RFC 9580 lets a secret key hold them, where go-crypto fails or panics.
 func (k *Key) packets(private bool) []serializer {
 	e := k.entity
 	var packets []serializer
-	if private {
+	if private && e.PrivateKey != nil {
 		packets = append(packets, e.PrivateKey)
 	} else {
 		packets = append(packets, e.PrimaryKey)
