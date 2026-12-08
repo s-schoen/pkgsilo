@@ -55,6 +55,16 @@ func TestOptional_Pointer(t *testing.T) {
 	assert.Equal(t, new("Ada"), Optional[string]{Value: "Ada", Set: true}.Pointer())
 }
 
+func TestOptional_Nullable(t *testing.T) {
+	t.Parallel()
+	assert.Nil(t, Optional[*int]{}.Nullable(), "absent")
+	null := Optional[*int]{Set: true, Null: true}.Nullable()
+	if assert.NotNil(t, null, "null") {
+		assert.Nil(t, *null, "null")
+	}
+	assert.Equal(t, new(new(3)), Optional[*int]{Value: new(3), Set: true}.Nullable())
+}
+
 func TestIfSet(t *testing.T) {
 	t.Parallel()
 	rule := IfSet(validation.Required, validation.Length(3, 5))

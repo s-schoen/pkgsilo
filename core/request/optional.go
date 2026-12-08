@@ -49,6 +49,17 @@ func (o Optional[T]) Pointer() *T {
 	return &o.Value
 }
 
+// Nullable returns nil if the member is absent, and a pointer to its value otherwise, which is the zero value
+// of T if the member is null. It suits a member that null clears, an Optional of a pointer: that of an
+// Optional[*time.Time] is a **time.Time, nil to keep a field and a pointer to nil to clear it.
+func (o Optional[T]) Nullable() *T {
+	if !o.Set {
+		return nil
+	}
+
+	return &o.Value
+}
+
 // ValueType returns T, the type of the member's value, for code that describes a request body by its Go
 // type, such as the schema of the OpenAPI document, which is that of T.
 func (Optional[T]) ValueType() reflect.Type {
