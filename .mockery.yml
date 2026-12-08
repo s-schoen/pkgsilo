@@ -111,3 +111,8 @@ packages:
           dir: "{{.InterfaceDir}}"
           pkgname: service
           filename: keys_mock_test.go
+      SecretBox:
+        config:
+          dir: "{{.InterfaceDir}}"
+          pkgname: service
+          filename: secretbox_mock_test.go
