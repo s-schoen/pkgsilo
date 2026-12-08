@@ -14,6 +14,7 @@ func Docs() openapi.Section {
 	// writeProblems are the problems of a request that changes a signing key.
 	writeProblems := []envelope.ProblemType{
 		envelope.ForbiddenProblem, request.FieldsDeniedType, signingKeyNotFoundType, signingKeyNameTakenType,
+		signingKeyExpiryUnchangeableType,
 	}
 
 	return openapi.Section{
@@ -72,8 +73,8 @@ func Docs() openapi.Section {
 				Method: http.MethodPut, Pattern: "/{id}", ID: "replaceSigningKey", Summary: "Replace a signing key",
 				Description: "Sets every settable field of a signing key: its name, description and expiry. A new " +
 					"expiry re-issues the key's self-signatures under the same fingerprint, so clients need the " +
-					"refreshed public key; it's answered with invalid-body if it isn't in the future, or if the key " +
-					"holds no secret key material for its primary key.",
+					"refreshed public key; it's answered with invalid-body if it isn't in the future, and with " +
+					"signing-key-expiry-unchangeable if the key holds no secret key material for its primary key.",
 				Parameters: []openapi.Parameter{id},
 				Body:       openapi.JSONBody[ReplaceSigningKeyRequest]("The fields of the signing key."),
 				Responses:  []openapi.Response{openapi.Resource[SigningKeyResponse]("The changed signing key.")},

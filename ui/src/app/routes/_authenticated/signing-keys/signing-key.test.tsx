@@ -441,6 +441,30 @@ describe("/signing-keys/$id", () => {
     });
   });
 
+  it("shows on the field that the API can't change the expiry of a key without its primary key's private key", async () => {
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      http.patch("/api/v1/signing-keys/:id", () =>
+        problem(422, "https://pkgsilo/problems/signing-key-expiry-unchangeable"),
+      ),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/signing-keys/${releases.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "releases" });
+    await pickAction(user, m.signingKeyChangeExpiry());
+    const dialog = await screen.findByRole("dialog", { name: m.signingKeyChangeExpiry() });
+    await user.click(within(dialog).getByRole("checkbox", { name: m.signingKeyNeverExpires() }));
+    await typeDay(user, today(getLocalTimeZone()).add({ days: 30 }));
+    await user.click(
+      within(dialog).getByRole("button", { name: m.signingKeyChangeExpirySubmit() }),
+    );
+
+    expect(await within(dialog).findByText(m.signingKeyExpiryUnchangeable())).toBeInTheDocument();
+    expect(within(dialog).queryByText(m.signingKeyExpiresOnPast())).not.toBeInTheDocument();
+  });
+
   it("exports the private key as <name>.asc after the warning", async () => {
     server.use(
       ...signedIn(),

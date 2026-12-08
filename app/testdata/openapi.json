@@ -10238,7 +10238,7 @@
             }
           },
           "422": {
-            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`",
+            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`\n- Signing key expiry unchangeable: `https://pkgsilo/problems/signing-key-expiry-unchangeable`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10248,7 +10248,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/invalid-body"
+                        "https://pkgsilo/problems/invalid-body",
+                        "https://pkgsilo/problems/signing-key-expiry-unchangeable"
                       ]
                     }
                   },
@@ -10292,7 +10293,7 @@
           "Signing keys"
         ],
         "summary": "Replace a signing key",
-        "description": "Sets every settable field of a signing key: its name, description and expiry. A new expiry re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key; it's answered with invalid-body if it isn't in the future, or if the key holds no secret key material for its primary key.",
+        "description": "Sets every settable field of a signing key: its name, description and expiry. A new expiry re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key; it's answered with invalid-body if it isn't in the future, and with signing-key-expiry-unchangeable if the key holds no secret key material for its primary key.",
         "operationId": "replaceSigningKey",
         "parameters": [
           {
@@ -10508,7 +10509,7 @@
             }
           },
           "422": {
-            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`",
+            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`\n- Signing key expiry unchangeable: `https://pkgsilo/problems/signing-key-expiry-unchangeable`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10518,7 +10519,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/invalid-body"
+                        "https://pkgsilo/problems/invalid-body",
+                        "https://pkgsilo/problems/signing-key-expiry-unchangeable"
                       ]
                     }
                   },

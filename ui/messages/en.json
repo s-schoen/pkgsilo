@@ -761,6 +761,7 @@
   "signingKeyExpiresOn": "Expires on (optional)",
   "signingKeyExpiresOnHint": "The key stops signing at the start of this day. Leave it empty for a key that never expires.",
   "signingKeyExpiresOnPast": "Pick a day after today.",
+  "signingKeyExpiryUnchangeable": "This key's expiry can't be changed here: pkgsilo holds the private key of its signing subkey only, not that of its primary key. Change the expiry where the primary key is kept.",
   "signingKeyGenerated": "Generated {name}.",
   "signingKeyGenerateForbidden": "You may not generate this signing key.",
   "signingKeyGenerateFailed": "The signing key couldn't be generated. Try again.",
