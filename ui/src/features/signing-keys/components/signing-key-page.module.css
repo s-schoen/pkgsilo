@@ -1,0 +1,6 @@
+/* The description, then the key material, one below the other. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}

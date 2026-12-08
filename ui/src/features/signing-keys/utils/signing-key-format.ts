@@ -32,3 +32,14 @@ export function groupedFingerprint(fingerprint: string): string {
 export function isExpired(expiresAt: string | null, now: number = Date.now()): boolean {
   return expiresAt !== null && new Date(expiresAt).getTime() <= now;
 }
+
+// A key's name, or its id where the actor can't read the name.
+export function signingKeyName(key: { id: string; name?: string }): string {
+  return key.name ?? key.id;
+}
+
+// The name of the file that an export downloads: the key's name, as signingKeyName gives it, with
+// the extension of armored OpenPGP text.
+export function signingKeyFileName(key: { id: string; name?: string }): string {
+  return `${signingKeyName(key)}.asc`;
+}

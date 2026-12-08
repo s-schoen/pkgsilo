@@ -1,4 +1,9 @@
-import { CalendarDate, getLocalTimeZone } from "@internationalized/date";
+import {
+  CalendarDate,
+  getLocalTimeZone,
+  parseAbsoluteToLocal,
+  toCalendarDate,
+} from "@internationalized/date";
 import { z } from "zod/v4";
 
 import {
@@ -82,13 +87,30 @@ export function generateSigningKeyFormSchema(minDay: CalendarDate) {
     description: signingKeyDescriptionSchema,
     userName: signingKeyUserNameSchema,
     userEmail: signingKeyUserEmailSchema,
-    expiresOn: z
-      .instanceof(CalendarDate)
-      .nullable()
-      .refine((day) => day === null || day.compare(minDay) >= 0, {
-        error: () => m.signingKeyExpiresOnPast(),
-      }),
+    expiresOn: signingKeyExpiresOnSchema(minDay),
   });
+}
+
+// The day that a key expires on, at its start in the local time zone: none (null) for never, or a
+// day from minDay on, so that the key expires in the future.
+export function signingKeyExpiresOnSchema(minDay: CalendarDate) {
+  return z
+    .instanceof(CalendarDate)
+    .nullable()
+    .refine((day) => day === null || day.compare(minDay) >= 0, {
+      error: () => m.signingKeyExpiresOnPast(),
+    });
+}
+
+// The API's expiry of a picked day: its start in the local time zone, as an ISO time; null for
+// never.
+export function expiresAtOfDay(day: CalendarDate | null): string | null {
+  return day === null ? null : day.toDate(getLocalTimeZone()).toISOString();
+}
+
+// The day, in the local time zone, of the API's expiry; null for never.
+export function dayOfExpiresAt(expiresAt: string | null): CalendarDate | null {
+  return expiresAt === null ? null : toCalendarDate(parseAbsoluteToLocal(expiresAt));
 }
 
 // What the Generate dialog may set besides the name and the user ID's name: a description and an
@@ -110,7 +132,7 @@ export function generateSigningKeyRequest(
     request.userEmail = values.userEmail;
   }
   if (fields.expiresAt && values.expiresOn !== null) {
-    request.expiresAt = values.expiresOn.toDate(getLocalTimeZone()).toISOString();
+    request.expiresAt = expiresAtOfDay(values.expiresOn);
   }
   return request;
 }

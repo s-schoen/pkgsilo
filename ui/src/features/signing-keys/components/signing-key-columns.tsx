@@ -13,6 +13,7 @@ import {
   groupedFingerprint,
   isExpired,
   shortFingerprint,
+  signingKeyName,
 } from "@/features/signing-keys/utils/signing-key-format.ts";
 import { m } from "@/paraglide/messages.js";
 import { getLocale } from "@/paraglide/runtime.js";
@@ -26,11 +27,6 @@ import styles from "@/features/signing-keys/components/signing-key-columns.modul
 // The select filters that the list keeps in the URL: none, since the search finds a key by its
 // name or fingerprint.
 export const SIGNING_KEY_FILTERS = [] as const;
-
-// A key's name, or its id where the actor can't read the name.
-function signingKeyName(key: SigningKeyRow): string {
-  return key.name ?? key.id;
-}
 
 // The value of a moment that may never come (null), such as a key's expiry: the table shows no chip
 // for a missing value, but "Never" is one.

@@ -1,10 +1,16 @@
-import { queryCollectionOptions } from "@tanstack/query-db-collection";
+import {
+  DeleteOperationItemNotFoundError,
+  queryCollectionOptions,
+} from "@tanstack/query-db-collection";
 import { collectionOptions } from "@tanstack/react-db";
 
 import {
+  deleteSigningKey,
   getListSigningKeysQueryKey,
   listSigningKeys,
+  patchSigningKey,
 } from "@/api/gen/client/signing-keys/signing-keys.ts";
+import { isSigningKeyNotFound } from "@/features/signing-keys/utils/signing-key-problem.ts";
 
 import type { SigningKeyResponse } from "@/api/gen/client/model/signingKeyResponse.ts";
 import type { QueryClient } from "@tanstack/react-query";
@@ -25,8 +31,12 @@ export async function invalidateSigningKeyLists(queryClient: QueryClient) {
 }
 
 // Every signing key that the actor may read, with the fields it may read: the others are absent, as
-// the API leaves them out. The list page's loader preloads it; the page reads it with
-// useLiveQuery. Its query key is the list's, so that invalidateSigningKeyLists and a denied write
+// the API leaves them out. The list's and a key's page's loaders preload it; the pages read it with
+// useLiveQuery and change it through useDbClient().collection(signingKeysCollection): a change of
+// the name, the description or the expiry, and a delete, show at once and are sent to the API. Once
+// the API answers, its answer replaces the change, a changed expiry's refreshed public key too; if
+// it fails, the change rolls back and the caller's transaction rejects with the API's error. Its
+// query key is the list's, so that invalidateSigningKeyLists and a denied write
 // (invalidateOnForbidden) load it again.
 export const signingKeysCollection = collectionOptions("signing-keys", (client) =>
   queryCollectionOptions<SigningKeyRow>({
@@ -45,5 +55,48 @@ export const signingKeysCollection = collectionOptions("signing-keys", (client) 
       return keys.map((key, position) => ({ ...key, position }));
     },
     getKey: (key) => key.id,
+    // Patches only the fields that changed, so that a field the actor may not write, or another
+    // user changed meanwhile, stays as it is. A null expiry is a change too: to never.
+    onUpdate: async ({ transaction, collection }) => {
+      const updated = await Promise.all(
+        transaction.mutations.map(async ({ key, changes, original }) => {
+          const response = await patchSigningKey(String(key), {
+            name: changes.name,
+            description: changes.description,
+            expiresAt: changes.expiresAt,
+          });
+          // The API's answer has no position: the key keeps its place in the list.
+          return { ...response.data.data, position: original.position };
+        }),
+      );
+      await collection.utils.writeUpsert(updated);
+    },
+    onDelete: async ({ transaction, collection }) => {
+      const keys = transaction.mutations.map(({ key }) => String(key));
+      await Promise.all(
+        keys.map(async (id) => {
+          try {
+            await deleteSigningKey(id);
+          } catch (error) {
+            // Deleted already, or hidden from the actor since: either way, it leaves the list.
+            if (!isSigningKeyNotFound(error)) {
+              throw error;
+            }
+          }
+        }),
+      );
+      await Promise.all(
+        keys.map(async (id) => {
+          try {
+            await collection.utils.writeDelete(id);
+          } catch (error) {
+            // A refetch removed it first.
+            if (!(error instanceof DeleteOperationItemNotFoundError)) {
+              throw error;
+            }
+          }
+        }),
+      );
+    },
   }),
 );

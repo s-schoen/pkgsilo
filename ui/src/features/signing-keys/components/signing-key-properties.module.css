@@ -1,0 +1,7 @@
+/* The past expiry, with the Expired badge after it. */
+.expired {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}

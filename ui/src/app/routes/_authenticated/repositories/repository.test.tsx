@@ -107,7 +107,7 @@ function property(label: string) {
 }
 
 function descriptionSection() {
-  return screen.getByRole("region", { name: m.repositoryDescription() });
+  return screen.getByRole("region", { name: m.description() });
 }
 
 // Opens the page's ⋯ menu, picks Delete, and returns the dialog that asks first.
@@ -150,9 +150,7 @@ describe("/repositories/$id", () => {
 
     // The description as written, line breaks and indentation included, not rendered as Markdown.
     const section = descriptionSection();
-    expect(within(section).getByRole("heading", { level: 2 })).toHaveTextContent(
-      m.repositoryDescription(),
-    );
+    expect(within(section).getByRole("heading", { level: 2 })).toHaveTextContent(m.description());
     expect(section.querySelector("p")?.textContent).toBe(description);
     expect(within(section).queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
     // The name and the format are fixed: there's nothing to edit them with.
@@ -164,7 +162,7 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${el9.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "el9" });
-    expect(descriptionSection()).toHaveTextContent(m.repositoryDescriptionEmpty());
+    expect(descriptionSection()).toHaveTextContent(m.descriptionEmpty());
     expect(property(m.repositoryFormat())).toHaveTextContent(m.repositoryFormatRpm());
   });
 
@@ -178,9 +176,7 @@ describe("/repositories/$id", () => {
     ]);
     expect(property(m.repositoryCreatedBy())).toHaveTextContent(m.identityUnknown());
     expect(screen.queryByRole("button", { name: m.repositoryActions() })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("region", { name: m.repositoryDescription() }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: m.description() })).not.toBeInTheDocument();
   });
 
   it("shows the page that doesn't exist for an unknown id", async () => {
@@ -212,19 +208,17 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.repositoryDescription() });
+    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
+    const editor = screen.getByRole("textbox", { name: m.description() });
     expect(editor).toHaveValue(description);
     await user.clear(editor);
     await user.type(editor, "Line one{Enter}{Enter}Line two");
-    await user.click(screen.getByRole("button", { name: m.repositoryDescriptionSave() }));
+    await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
 
     await waitFor(() => {
       expect(descriptionSection().querySelector("p")?.textContent).toBe("Line one\n\nLine two");
     });
-    expect(
-      screen.queryByRole("textbox", { name: m.repositoryDescription() }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: m.description() })).not.toBeInTheDocument();
     expect(bodies).toEqual([{ description: "Line one\n\nLine two" }]);
   });
 
@@ -235,11 +229,11 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    await user.clear(screen.getByRole("textbox", { name: m.repositoryDescription() }));
-    await user.click(screen.getByRole("button", { name: m.repositoryDescriptionSave() }));
+    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
+    await user.clear(screen.getByRole("textbox", { name: m.description() }));
+    await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
 
-    expect(await screen.findByText(m.repositoryDescriptionEmpty())).toBeInTheDocument();
+    expect(await screen.findByText(m.descriptionEmpty())).toBeInTheDocument();
     expect(bodies).toEqual([{ description: "" }]);
   });
 
@@ -255,10 +249,10 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.repositoryDescription() });
+    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
+    const editor = screen.getByRole("textbox", { name: m.description() });
     await user.type(editor, " and more");
-    await user.click(screen.getByRole("button", { name: m.repositoryDescriptionSave() }));
+    await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(m.repositoryDescriptionInvalid());
     expect(editor).toBeInvalid();
@@ -277,10 +271,10 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.repositoryDescription() });
+    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
+    const editor = screen.getByRole("textbox", { name: m.description() });
     await user.type(editor, "!");
-    await user.click(screen.getByRole("button", { name: m.repositoryDescriptionSave() }));
+    await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
 
     expect(await screen.findByText(m.repositorySaveForbidden())).toBeInTheDocument();
     expect(editor).toHaveValue(`${description}!`);
@@ -293,13 +287,11 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    await user.clear(screen.getByRole("textbox", { name: m.repositoryDescription() }));
+    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
+    await user.clear(screen.getByRole("textbox", { name: m.description() }));
     await user.click(screen.getByRole("button", { name: m.cancel() }));
 
-    expect(
-      screen.queryByRole("textbox", { name: m.repositoryDescription() }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: m.description() })).not.toBeInTheDocument();
     expect(descriptionSection().querySelector("p")?.textContent).toBe(description);
     expect(bodies).toEqual([]);
   });
@@ -310,9 +302,7 @@ describe("/repositories/$id", () => {
 
     await screen.findByRole("heading", { level: 1, name: "el9" });
     expect(descriptionSection()).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: m.repositoryDescriptionEdit() }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: m.descriptionEdit() })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: m.repositoryActions() })).not.toBeInTheDocument();
   });
 
