@@ -25,6 +25,15 @@ var (
 	errDistributionNotFound = mcpserver.DefineError("distribution_not_found",
 		"The repository has no distribution with this name. Nothing was deleted. List its distributions with "+
 			"repository_list_distributions.")
+	// errSigningKeyNotFound answers a call that links a signing key that doesn't exist or that the actor may not
+	// read, which the service doesn't tell apart.
+	errSigningKeyNotFound = mcpserver.DefineError("signing_key_not_found",
+		"The signing key that signingKeyId names does not exist, or the policies do not allow you to read it. "+
+			"Nothing was changed. Find the signing keys with signingkey_list.")
+	// errSigningKeyExpired answers a call that links a signing key that has expired.
+	errSigningKeyExpired = mcpserver.DefineError("signing_key_expired",
+		"The signing key that signingKeyId names has expired, so it can't sign the repository. Nothing was "+
+			"changed. Extend its expiry with signingkey_update, or link another key.")
 )
 
 // translateError replaces the service's errors with their tool errors. Denials are left to mcpserver.
@@ -38,6 +47,10 @@ func translateError(err error) error {
 		return errDistributionNameTaken
 	case errors.Is(err, service.ErrDistributionNotFound):
 		return errDistributionNotFound
+	case errors.Is(err, service.ErrSigningKeyNotFound):
+		return errSigningKeyNotFound
+	case errors.Is(err, service.ErrSigningKeyExpired):
+		return errSigningKeyExpired
 	default:
 		return err
 	}

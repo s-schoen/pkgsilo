@@ -6,6 +6,8 @@ package repository_test
 import (
 	"encoding/json/v2"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 	"uuid"
@@ -15,7 +17,9 @@ import (
 
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/mcpserver"
+	policyapi "pkgsilo/feature/policy/api"
 	repositoryapi "pkgsilo/feature/repository/api"
+	signingkeyapi "pkgsilo/feature/signingkey/api"
 	"pkgsilo/test/apitest"
 	"pkgsilo/test/apptest"
 )
@@ -31,6 +35,12 @@ var (
 		"distribution-name-taken", "Distribution name taken", http.StatusConflict)
 	distributionNotFound = envelope.DefineProblemType(
 		"distribution-not-found", "Distribution not found", http.StatusNotFound)
+	signingKeyNotFound = envelope.DefineProblemType(
+		"signing-key-not-found", "Signing key not found", http.StatusNotFound)
+	signingKeyExpired = envelope.DefineProblemType(
+		"signing-key-expired", "Signing key expired", http.StatusUnprocessableEntity)
+	signingKeyInUse = envelope.DefineProblemType(
+		"signing-key-in-use", "Signing key in use", http.StatusConflict)
 	forbidden    = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
 	fieldsDenied = envelope.DefineProblemType("fields-denied", "Fields denied", http.StatusForbidden)
 	invalidBody  = envelope.DefineProblemType("invalid-body", "Invalid request body", http.StatusUnprocessableEntity)
@@ -47,6 +57,9 @@ var (
 	errDistributionNotFound = mcpserver.DefineError("distribution_not_found",
 		"The repository has no distribution with this name. Nothing was deleted. List its distributions with "+
 			"repository_list_distributions.")
+	errSigningKeyExpired = mcpserver.DefineError("signing_key_expired",
+		"The signing key that signingKeyId names has expired, so it can't sign the repository. Nothing was "+
+			"changed. Extend its expiry with signingkey_update, or link another key.")
 )
 
 const repositoriesPath = "/api/v1/repositories"
@@ -59,7 +72,7 @@ type (
 // allActions are the actions that a repository's allowedActions can hold, all of which the administrators
 // group allows, written out independently of the code: clients rely on their names.
 var allActions = []repositoryapi.RepositoryAction{
-	"repository:delete", "repository:update:description",
+	"repository:delete", "repository:update:description", "repository:update:signingKeyId",
 	"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
 }
 
@@ -509,4 +522,109 @@ func TestRepositories_MCP(t *testing.T) {
 	mcp.Call("repository_delete_distribution", distributionArgs).AssertOutput(`{}`)
 	assert.Empty(t, distributionNames(api, publicPath))
 	mcp.Call("repository_delete_distribution", distributionArgs).AssertToolError(errDistributionNotFound)
+}
+
+const signingKeysPath = "/api/v1/signing-keys"
+
+// importSigningKey imports the fixture key of core/openpgp with the given file name under the given name, which
+// is faster than generating one, and returns its ID.
+func importSigningKey(t *testing.T, api *apitest.Client, name, file string) uuid.UUID {
+	t.Helper()
+
+	privateKey, err := os.ReadFile(filepath.Join("..", "..", "core", "openpgp", "testdata", file))
+	require.NoError(t, err)
+	body, err := json.Marshal(map[string]string{"name": name, "privateKey": string(privateKey)})
+	require.NoError(t, err)
+	return api.Post(signingKeysPath+"/import", string(body)).
+		DecodeResource[signingkeyapi.SigningKeyResponse](http.StatusCreated).ID
+}
+
+// TestRepositories_SigningKey links repositories to signing keys, as admin and as an identity outside the
+// administrators group:
+//
+//  1. Import releases, other and expired, an expired key, as admin.
+//  2. Create internal linked to releases: 201 with its signingKeyId. Get it: the same. Create public without a
+//     key: a null signingKeyId.
+//  3. Link public to expired with a patch: 422 signing-key-expired, and with repository_update:
+//     signing_key_expired. public stays unsigned.
+//  4. Delete releases, which internal links: 409 signing-key-in-use. releases remains.
+//  5. As ada, allowed to read repositories with their fields and update them: link internal to other, which ada
+//     may not read: 404 signing-key-not-found. Allowed to read signing keys: 403 forbidden. Allowed to use them
+//     too: 200, linked to other. Replace it with other again and the description changed, after the use was
+//     taken away: 200, since the key doesn't change.
+//  6. Unlink internal with a patch of null: 200 with a null signingKeyId. Link it to releases, then replace it
+//     without a signingKeyId: 200, unlinked.
+//  7. Link public to releases, then delete public: 204, and releases remains. Delete releases: 204, since no
+//     repository links it any more.
+func TestRepositories_SigningKey(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Import.
+	releases := importSigningKey(t, api, "releases", "rsa2048.asc")
+	other := importSigningKey(t, api, "other", "ed25519.asc")
+	expired := importSigningKey(t, api, "expired", "expired.asc")
+	releasesKeyPath := signingKeysPath + "/" + releases.String()
+
+	// 2. Create linked.
+	internal := api.Post(repositoriesPath, `{"name":"internal","format":"deb","signingKeyId":"`+releases.String()+`"}`).
+		DecodeResource[repository](http.StatusCreated)
+	assert.Equal(t, envelope.Visible(&releases), internal.SigningKeyID)
+	internalPath := repositoriesPath + "/" + internal.ID.String()
+	assert.Equal(t, internal, api.Get(internalPath).DecodeResource[repository](http.StatusOK))
+	public, publicPath := createRepository(api, "public", "rpm")
+	assert.Equal(t, envelope.Visible[*uuid.UUID](nil), public.SigningKeyID)
+
+	// 3. Expired.
+	api.Patch(publicPath, `{"signingKeyId":"`+expired.String()+`"}`).AssertProblemType(signingKeyExpired)
+	apptest.MCP(t, api).Call("repository_update", `{"id":"`+public.ID.String()+`","signingKeyId":"`+
+		expired.String()+`"}`).AssertToolError(errSigningKeyExpired)
+	assert.Equal(t, public, api.Get(publicPath).DecodeResource[repository](http.StatusOK))
+
+	// 4. Delete a linked key.
+	api.Delete(releasesKeyPath).AssertProblemType(signingKeyInUse)
+	api.Get(releasesKeyPath).AssertStatus(http.StatusOK)
+
+	// 5. As ada.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	adaPrincipal := `Identity::"` + ada.ID.String() + `"`
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, `+
+		`action in [Action::"repository:read", Action::"repository:readFields", Action::"repository:update"], `+
+		`resource);`)
+	linkOther := `{"signingKeyId":"` + other.String() + `"}`
+	asAda.Patch(internalPath, linkOther).AssertProblemType(signingKeyNotFound)
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"signingkey:read", resource);`)
+	asAda.Patch(internalPath, linkOther).AssertProblemType(forbidden)
+	usePolicy := policyID(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"signingkey:use", resource);`)
+	linked := asAda.Patch(internalPath, linkOther).DecodeResource[repository](http.StatusOK)
+	assert.Equal(t, envelope.Visible(&other), linked.SigningKeyID)
+	api.Delete("/api/v1/policies/" + usePolicy).AssertStatus(http.StatusNoContent)
+	kept := asAda.Put(internalPath, `{"description":"Kept","signingKeyId":"`+other.String()+`"}`).
+		DecodeResource[repository](http.StatusOK)
+	assert.Equal(t, envelope.Visible(&other), kept.SigningKeyID)
+	assert.Equal(t, envelope.Visible("Kept"), kept.Description)
+
+	// 6. Unlink.
+	unlinked := api.Patch(internalPath, `{"signingKeyId":null}`).DecodeResource[repository](http.StatusOK)
+	assert.Equal(t, envelope.Visible[*uuid.UUID](nil), unlinked.SigningKeyID)
+	api.Patch(internalPath, `{"signingKeyId":"`+releases.String()+`"}`).AssertStatus(http.StatusOK)
+	replaced := api.Put(internalPath, `{"description":"Unsigned"}`).DecodeResource[repository](http.StatusOK)
+	assert.Equal(t, envelope.Visible[*uuid.UUID](nil), replaced.SigningKeyID)
+
+	// 7. Delete a linked repository.
+	api.Patch(publicPath, `{"signingKeyId":"`+releases.String()+`"}`).AssertStatus(http.StatusOK)
+	api.Delete(publicPath).AssertStatus(http.StatusNoContent)
+	api.Get(releasesKeyPath).AssertStatus(http.StatusOK)
+	api.Delete(releasesKeyPath).AssertStatus(http.StatusNoContent)
+}
+
+// policyID creates a policy with the given source, like addPolicy, and returns its ID, so that the test can delete
+// it.
+func policyID(t *testing.T, api *apitest.Client, source string) string {
+	t.Helper()
+
+	body, err := json.Marshal(map[string]string{"name": uuid.NewV4().String(), "source": source})
+	require.NoError(t, err)
+	return api.Post("/api/v1/policies", string(body)).
+		DecodeResource[policyapi.PolicyResponse](http.StatusCreated).ID.String()
 }

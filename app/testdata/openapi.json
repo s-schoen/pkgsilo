@@ -5690,7 +5690,7 @@
           "Repositories"
         ],
         "summary": "Create a repository",
-        "description": "Creates an empty repository.",
+        "description": "Creates an empty repository, signed with the signing key that signingKeyId names, if any. Linking a signing key other than the current one needs signingkey:use on the key (403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the new key's public key before the repository is signed with it.",
         "operationId": "createRepository",
         "requestBody": {
           "description": "The new repository.",
@@ -5807,6 +5807,30 @@
               }
             }
           },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Signing key not found: `https://pkgsilo/problems/signing-key-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/signing-key-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "409": {
             "description": "A problem of one of these types:\n\n- Repository name taken: `https://pkgsilo/problems/repository-name-taken`",
             "content": {
@@ -5880,7 +5904,7 @@
             }
           },
           "422": {
-            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`",
+            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`\n- Signing key expired: `https://pkgsilo/problems/signing-key-expired`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5890,7 +5914,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/invalid-body"
+                        "https://pkgsilo/problems/invalid-body",
+                        "https://pkgsilo/problems/signing-key-expired"
                       ]
                     }
                   },
@@ -6171,7 +6196,7 @@
           "Repositories"
         ],
         "summary": "Change a repository",
-        "description": "Changes the fields of a repository that the JSON Merge Patch sets, and keeps the others.",
+        "description": "Changes the fields of a repository that the JSON Merge Patch sets, and keeps the others. A null signingKeyId unlinks the signing key. Linking a signing key other than the current one needs signingkey:use on the key (403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the new key's public key before the repository is signed with it.",
         "operationId": "patchRepository",
         "parameters": [
           {
@@ -6291,7 +6316,7 @@
             }
           },
           "404": {
-            "description": "A problem of one of these types:\n\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "description": "A problem of one of these types:\n\n- Repository not found: `https://pkgsilo/problems/repository-not-found`\n- Signing key not found: `https://pkgsilo/problems/signing-key-not-found`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6301,7 +6326,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/repository-not-found"
+                        "https://pkgsilo/problems/repository-not-found",
+                        "https://pkgsilo/problems/signing-key-not-found"
                       ]
                     }
                   },
@@ -6363,7 +6389,7 @@
             }
           },
           "422": {
-            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`",
+            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`\n- Signing key expired: `https://pkgsilo/problems/signing-key-expired`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6373,7 +6399,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/invalid-body"
+                        "https://pkgsilo/problems/invalid-body",
+                        "https://pkgsilo/problems/signing-key-expired"
                       ]
                     }
                   },
@@ -6417,7 +6444,7 @@
           "Repositories"
         ],
         "summary": "Replace a repository",
-        "description": "Sets every settable field of a repository: its description.",
+        "description": "Sets every settable field of a repository: its description and its signing key, which an absent or null signingKeyId unlinks. Linking a signing key other than the current one needs signingkey:use on the key (403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the new key's public key before the repository is signed with it.",
         "operationId": "replaceRepository",
         "parameters": [
           {
@@ -6537,7 +6564,7 @@
             }
           },
           "404": {
-            "description": "A problem of one of these types:\n\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "description": "A problem of one of these types:\n\n- Repository not found: `https://pkgsilo/problems/repository-not-found`\n- Signing key not found: `https://pkgsilo/problems/signing-key-not-found`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6547,7 +6574,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/repository-not-found"
+                        "https://pkgsilo/problems/repository-not-found",
+                        "https://pkgsilo/problems/signing-key-not-found"
                       ]
                     }
                   },
@@ -6609,7 +6637,7 @@
             }
           },
           "422": {
-            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`",
+            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`\n- Signing key expired: `https://pkgsilo/problems/signing-key-expired`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6619,7 +6647,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/invalid-body"
+                        "https://pkgsilo/problems/invalid-body",
+                        "https://pkgsilo/problems/signing-key-expired"
                       ]
                     }
                   },
@@ -9734,7 +9763,7 @@
           "Signing keys"
         ],
         "summary": "Delete a signing key",
-        "description": "Deletes a signing key with its private key. This can't be undone: what it signed can't be signed by it again.",
+        "description": "Deletes a signing key with its private key. This can't be undone: what it signed can't be signed by it again. A key that a repository links can't be deleted: the problem signing-key-in-use names no repository, since some may be hidden from the caller.",
         "operationId": "deleteSigningKey",
         "parameters": [
           {
@@ -9813,6 +9842,30 @@
                     "type": {
                       "enum": [
                         "https://pkgsilo/problems/signing-key-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A problem of one of these types:\n\n- Signing key in use: `https://pkgsilo/problems/signing-key-in-use`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 409
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/signing-key-in-use"
                       ]
                     }
                   },
@@ -10772,6 +10825,14 @@
               "string"
             ],
             "description": "The description of the repository, which may span lines, without control characters other than tabs and line breaks. Empty when absent."
+          },
+          "signingKeyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The ID of the signing key that signs the repository. Absent or null for an unsigned repository.",
+            "format": "uuid"
           }
         },
         "required": [
@@ -11343,6 +11404,14 @@
           "description": {
             "type": "string",
             "description": "The new description, with the rules of the description of a new repository."
+          },
+          "signingKeyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The ID of the signing key to sign the repository with; null unlinks it.",
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -11530,6 +11599,14 @@
           "description": {
             "type": "string",
             "description": "The description of the repository, which may span lines, without control characters other than tabs and line breaks. Absent sets the empty description."
+          },
+          "signingKeyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The ID of the signing key that signs the repository. Absent or null unlinks it.",
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -11580,6 +11657,14 @@
             "type": "string",
             "description": "The description, which may span lines, empty when not set."
           },
+          "signingKeyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The ID of the signing key that signs the repository, null for an unsigned one. Clients need the key's public key after it changes.",
+            "format": "uuid"
+          },
           "createdBy": {
             "type": "string",
             "format": "uuid"
@@ -11603,6 +11688,7 @@
               "enum": [
                 "repository:delete",
                 "repository:update:description",
+                "repository:update:signingKeyId",
                 "repository:readDistributions",
                 "repository:createDistribution",
                 "repository:deleteDistribution"

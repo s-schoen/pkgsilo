@@ -20,6 +20,8 @@ var (
 	ErrDuplicateDistributionName = errors.New("duplicate distribution name")
 	// ErrDistributionNotFound is returned when the repository has no distribution record with the name.
 	ErrDistributionNotFound = errors.New("distribution record not found")
+	// ErrSigningKeyNotFound is returned when a repository record links a signing key that doesn't exist.
+	ErrSigningKeyNotFound = errors.New("signing key record not found")
 )
 
 const (
@@ -41,6 +43,7 @@ var constraintErrors = map[constraint]error{
 	{checkViolation, "repositories_format_check"}:             ErrInvalidFormat,
 	{uniqueViolation, "distributions_pkey"}:                   ErrDuplicateDistributionName,
 	{foreignKeyViolation, "distributions_repository_id_fkey"}: ErrNotFound,
+	{foreignKeyViolation, "repositories_signing_key_id_fkey"}: ErrSigningKeyNotFound,
 }
 
 // translateError replaces PostgreSQL errors that have a repository meaning with their repository errors.

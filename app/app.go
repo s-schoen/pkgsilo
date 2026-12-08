@@ -123,13 +123,14 @@ func NewHandler(
 	passwords := passwordservice.NewPasswordService(passwordRepo, authorizer, owners, sessions)
 	policies := policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authorizer, schema())
 	packageFiles := packagerepo.NewBlobFileRepository(storage.Files)
+	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),
+		openpgp.NewKeys(tracerProvider), secrets.SigningKeys, authorizer, logger)
+	// The signing keys before the repositories, which check the keys that they link.
 	repositories := repositoryservice.NewRepositoryService(repositoryrepo.NewPostgresRepository(db),
-		packageservice.NewRepositoryFiles(packageFiles), authorizer, logger)
+		packageservice.NewRepositoryFiles(packageFiles), signingKeys, authorizer, logger)
 	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db), packageFiles,
 		repositories, authorizer,
 		packagefile.NewParser(tracerProvider), storage.MaxPackageSize, logger, meterProvider)
-	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),
-		openpgp.NewKeys(tracerProvider), secrets.SigningKeys, authorizer, logger)
 	permissions := permissionservice.NewPermissionService(typeActions(), authorizer, owners)
 
 	opts.UnmeasuredPaths = slices.Concat(opts.UnmeasuredPaths, []string{apiPath + healthPath})

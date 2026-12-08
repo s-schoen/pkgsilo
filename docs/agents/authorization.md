@@ -73,6 +73,16 @@ An endpoint on a child of an object, such as a group's members, checks `read` on
 
 A request that refers to another feature's object checks that feature's read action on it, exported by its service (`identityservice.Actions().Read()`), and answers a denial like a missing object, so that it can't reveal whether a hidden object exists.
 
+### References that grant a privilege: `use`
+
+Some references grant more than a look at the referenced object, such as a repository that links a signing key and so makes clients trust what the key signs.
+Reading such an object can be permitted broadly, so a reference to it needs an action of its own on it, `<type>:use` (`signingkey:use`), declared by the referenced feature.
+
+- The referenced feature's service exports the whole check as one method, such as `CheckUse(ctx, actor, id)`: the read first, answered like a missing object; then `use`, answered with `authz.ErrDenied`; then any rule of the object itself, such as the key not being expired.
+  The referring feature calls it through a narrow interface of its own (`repositoryservice.SigningKeys`) and translates its errors into its own.
+- The referring service checks the field action first, then `CheckUse`, then writes; it calls `CheckUse` only when the reference changes, so that keeping the current object and clearing the reference (`null`) need only the field action.
+- The referring feature imports the referenced one, never the reverse: a foreign key with `ON DELETE RESTRICT` keeps a referenced object from being deleted, and the referenced feature's repository translates the violation (SQLSTATE `23001`) into an in-use error that names no referring object, since the actor may not be allowed to read them.
+
 ## Lists with per-row rules
 
 These replace `limit+1`, because a filtered page would be short and reveal hidden rows.

@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"pkgsilo/feature/repository/repository"
+	signingkeyservice "pkgsilo/feature/signingkey/service"
 )
 
 var (
@@ -15,10 +16,17 @@ var (
 	ErrDistributionNameTaken = errors.New("distribution name already taken")
 	// ErrDistributionNotFound is returned when the repository has no distribution with the name.
 	ErrDistributionNotFound = errors.New("distribution not found")
+	// ErrSigningKeyNotFound is returned when no signing key has the ID that a repository is linked to, or the
+	// actor may not read it.
+	ErrSigningKeyNotFound = errors.New("signing key not found")
+	// ErrSigningKeyExpired is returned when the signing key that a repository is linked to has expired, and so
+	// can't sign.
+	ErrSigningKeyExpired = errors.New("signing key expired")
 )
 
-// translateError replaces repository errors with their domain errors. repository.ErrInvalidFormat stays as it
-// is: the transports validate the format with FormatRules, so it reveals a bug and is answered like one.
+// translateError replaces repository errors, and those of the signing key feature, with their domain errors.
+// repository.ErrInvalidFormat stays as it is: the transports validate the format with FormatRules, so it reveals
+// a bug and is answered like one.
 func translateError(err error) error {
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
@@ -29,6 +37,10 @@ func translateError(err error) error {
 		return ErrDistributionNameTaken
 	case errors.Is(err, repository.ErrDistributionNotFound):
 		return ErrDistributionNotFound
+	case errors.Is(err, repository.ErrSigningKeyNotFound), errors.Is(err, signingkeyservice.ErrSigningKeyNotFound):
+		return ErrSigningKeyNotFound
+	case errors.Is(err, signingkeyservice.ErrSigningKeyExpired):
+		return ErrSigningKeyExpired
 	default:
 		return err
 	}

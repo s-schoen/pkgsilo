@@ -79,6 +79,11 @@ packages:
           dir: "{{.InterfaceDir}}"
           pkgname: service
           filename: files_mock_test.go
+      SigningKeys:
+        config:
+          dir: "{{.InterfaceDir}}"
+          pkgname: service
+          filename: signingkeys_mock_test.go
   pkgsilo/feature/package/repository:
     interfaces:
       FileRepository: {}

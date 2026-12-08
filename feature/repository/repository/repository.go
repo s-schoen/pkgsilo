@@ -13,17 +13,19 @@ import (
 
 // Repository stores repository records and the distribution records of each repository.
 type Repository interface {
-	// Insert stores a new record and returns it as stored.
+	// Insert stores a new record and returns it as stored. It returns ErrSigningKeyNotFound for a signing key
+	// that doesn't exist.
 	Insert(ctx context.Context, rec Record) (Record, error)
 	// Get returns the record with the given ID.
 	Get(ctx context.Context, id uuid.UUID) (Record, error)
 	// ListAll returns all records, ordered by creation time.
 	ListAll(ctx context.Context) ([]Record, error)
-	// Update overwrites the description, UpdatedBy and UpdatedAt of the record with update.ID and returns it
-	// as stored.
+	// Update overwrites the description, the signing key, UpdatedBy and UpdatedAt of the record with update.ID
+	// and returns it as stored. It returns ErrSigningKeyNotFound for a signing key that doesn't exist.
 	Update(ctx context.Context, update Update) (Record, error)
 	// Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and
-	// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept.
+	// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept. It
+	// returns ErrSigningKeyNotFound for a signing key that doesn't exist.
 	Patch(ctx context.Context, patch Patch) (Record, error)
 	// Delete removes the record with the given ID and its distribution records.
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -41,7 +43,8 @@ type Repository interface {
 }
 
 const (
-	repositoryColumns   = "id, name, format, description, created_by, updated_by, created_at, updated_at"
+	repositoryColumns = "id, name, format, description, signing_key_id, created_by, updated_by, created_at, " +
+		"updated_at"
 	distributionColumns = "repository_id, name, created_by, created_at"
 )
 
@@ -63,9 +66,10 @@ func (r *PostgresRepository) Insert(ctx context.Context, rec Record) (Record, er
 	var stored Record
 	err := r.db.GetContext(ctx, &stored, `
 		INSERT INTO repositories (`+repositoryColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING `+repositoryColumns,
-		rec.ID, rec.Name, rec.Format, rec.Description, rec.CreatedBy, rec.UpdatedBy, rec.CreatedAt, rec.UpdatedAt,
+		rec.ID, rec.Name, rec.Format, rec.Description, rec.SigningKeyID, rec.CreatedBy, rec.UpdatedBy, rec.CreatedAt,
+		rec.UpdatedAt,
 	)
 	if err != nil {
 		return Record{}, fmt.Errorf("insert repository: %w", translateError(err))
@@ -99,18 +103,18 @@ func (r *PostgresRepository) ListAll(ctx context.Context) ([]Record, error) {
 	return recs, nil
 }
 
-// Update overwrites the description, UpdatedBy and UpdatedAt of the record with update.ID and returns it
-// as stored.
+// Update overwrites the description, the signing key, UpdatedBy and UpdatedAt of the record with update.ID and
+// returns it as stored. It returns ErrSigningKeyNotFound for a signing key that doesn't exist.
 func (r *PostgresRepository) Update(
 	ctx context.Context, update Update,
 ) (Record, error) {
 	var stored Record
 	err := r.db.GetContext(ctx, &stored, `
 		UPDATE repositories
-		SET description = $2, updated_by = $3, updated_at = $4
+		SET description = $2, signing_key_id = $3, updated_by = $4, updated_at = $5
 		WHERE id = $1
 		RETURNING `+repositoryColumns,
-		update.ID, update.Description, update.UpdatedBy, update.UpdatedAt,
+		update.ID, update.Description, update.SigningKeyID, update.UpdatedBy, update.UpdatedAt,
 	)
 	if err != nil {
 		return Record{}, fmt.Errorf("update repository: %w", translateError(err))
@@ -123,14 +127,20 @@ func (r *PostgresRepository) Update(
 // returns it as stored. It writes no other column, so that concurrent patches of other fields are kept.
 func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, error) {
 	var stored Record
-	// COALESCE keeps a column whose field is nil, which only works while the columns are NOT NULL: a
-	// nullable one needs to tell "unchanged" from "set to NULL" with a parameter of its own.
+	// COALESCE keeps a column whose field is nil, which only works for NOT NULL columns: the nullable
+	// signing_key_id tells "unchanged" from "set to NULL" with the parameter $5 of its own.
+	var setSigningKey bool
+	var signingKeyID *uuid.UUID
+	if patch.SigningKeyID != nil {
+		setSigningKey, signingKeyID = true, *patch.SigningKeyID
+	}
 	err := r.db.GetContext(ctx, &stored, `
 		UPDATE repositories
-		SET description = COALESCE($2::text, description), updated_by = $3, updated_at = $4
+		SET description = COALESCE($2::text, description), updated_by = $3, updated_at = $4,
+			signing_key_id = CASE WHEN $5::boolean THEN $6::uuid ELSE signing_key_id END
 		WHERE id = $1
 		RETURNING `+repositoryColumns,
-		patch.ID, patch.Description, patch.UpdatedBy, patch.UpdatedAt,
+		patch.ID, patch.Description, patch.UpdatedBy, patch.UpdatedAt, setSigningKey, signingKeyID,
 	)
 	if err != nil {
 		return Record{}, fmt.Errorf("patch repository: %w", translateError(err))

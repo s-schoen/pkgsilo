@@ -23,11 +23,15 @@ import (
 )
 
 var (
+	// releasesKeyID is the ID of the signing key that signs internal.
+	releasesKeyID = uuid.MustParse("1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f")
+
 	internal = service.Repository{
 		ID:             uuid.MustParse("3f4a5b6c-7d8e-4f9a-8b0c-1d2e3f4a5b6c"),
 		Name:           authz.Visible("internal"),
 		Format:         authz.Visible(service.FormatDeb),
 		Description:    authz.Visible("Team packages\n\n* nightly"),
+		SigningKeyID:   authz.Visible(&releasesKeyID),
 		CreatedBy:      authz.Visible(audit.SystemActor()),
 		UpdatedBy:      authz.Visible(apitest.Actor),
 		CreatedAt:      authz.Visible(time.Date(2026, time.December, 3, 10, 0, 0, 0, time.UTC)),
@@ -39,6 +43,7 @@ var (
 		"name": "internal",
 		"format": "deb",
 		"description": "Team packages\n\n* nightly",
+		"signingKeyId": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
 		"createdBy": "00000000-0000-0000-0000-000000000000",
 		"updatedBy": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
 		"createdAt": "2026-12-03T10:00:00Z",
@@ -111,7 +116,7 @@ func TestTools_AllowedActions(t *testing.T) {
 		}
 
 		assert.Equal(t, []any{
-			"repository:delete", "repository:update:description",
+			"repository:delete", "repository:update:description", "repository:update:signingKeyId",
 			"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
 		}, schema.Properties["allowedActions"].Items.Enum, name)
 		assert.Equal(t, []any{"deb", "rpm"}, schema.Properties["format"].Enum, name)
@@ -210,6 +215,11 @@ func TestTools_Create(t *testing.T) {
 			repository: public, want: publicJSON,
 		},
 		{
+			name: "signing key", args: `{"name":"internal","format":"deb","signingKeyId":"` + releasesKeyID.String() + `"}`,
+			in:         service.RepositoryInput{Name: "internal", Format: service.FormatDeb, SigningKeyID: &releasesKeyID},
+			repository: internal, want: internalJSON,
+		},
+		{
 			name: "unreadable", args: `{"name":"internal","format":"deb"}`,
 			in:         service.RepositoryInput{Name: "internal", Format: service.FormatDeb},
 			repository: service.Repository{ID: internal.ID},
@@ -248,6 +258,11 @@ func TestTools_Update(t *testing.T) {
 			name:  "nothing",
 			args:  `{"id":"` + internal.ID.String() + `"}`,
 			patch: service.RepositoryPatch{},
+		},
+		{
+			name:  "signing key",
+			args:  `{"id":"` + internal.ID.String() + `","signingKeyId":"` + releasesKeyID.String() + `"}`,
+			patch: service.RepositoryPatch{SigningKeyID: new(&releasesKeyID)},
 		},
 	}
 	for _, tt := range tests {
@@ -572,6 +587,26 @@ func TestTools_ServiceErrors(t *testing.T) {
 		{
 			name: "update unexpected", tool: "repository_update", args: updateArgs, expect: expectPatch,
 			err: unexpected, assert: wantInternal,
+		},
+		{
+			name: "create signing key not found", tool: "repository_create", args: createArgs, expect: expectCreate,
+			err:    fmt.Errorf("create repository: %w", service.ErrSigningKeyNotFound),
+			assert: func(r *mcptest.Result) { r.AssertToolError(errSigningKeyNotFound) },
+		},
+		{
+			name: "create signing key forbidden", tool: "repository_create", args: createArgs, expect: expectCreate,
+			err:    fmt.Errorf("create repository: check signing key use: %w", authz.ErrDenied),
+			assert: wantForbidden,
+		},
+		{
+			name: "update signing key not found", tool: "repository_update", args: updateArgs, expect: expectPatch,
+			err:    fmt.Errorf("patch repository: %w", service.ErrSigningKeyNotFound),
+			assert: func(r *mcptest.Result) { r.AssertToolError(errSigningKeyNotFound) },
+		},
+		{
+			name: "update signing key expired", tool: "repository_update", args: updateArgs, expect: expectPatch,
+			err:    fmt.Errorf("patch repository: %w", service.ErrSigningKeyExpired),
+			assert: func(r *mcptest.Result) { r.AssertToolError(errSigningKeyExpired) },
 		},
 		{
 			name: "list distributions not found", tool: "repository_list_distributions", args: listArgs,

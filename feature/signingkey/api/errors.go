@@ -19,6 +19,8 @@ var (
 		"signing-key-name-taken", "Signing key name taken", http.StatusConflict)
 	signingKeyExistsType = envelope.DefineProblemType(
 		"signing-key-exists", "Signing key exists", http.StatusConflict)
+	signingKeyInUseType = envelope.DefineProblemType(
+		"signing-key-in-use", "Signing key in use", http.StatusConflict)
 	invalidSigningKeyType = envelope.DefineProblemType(
 		"invalid-signing-key", "Invalid signing key", http.StatusUnprocessableEntity)
 )
@@ -32,6 +34,10 @@ var (
 	})
 	signingKeyExistsProblem = signingKeyExistsType.New(envelope.Occurrence{
 		Detail: "A signing key with the same fingerprint already exists.",
+	})
+	// signingKeyInUseProblem names no repository, since the caller may not be allowed to read them.
+	signingKeyInUseProblem = signingKeyInUseType.New(envelope.Occurrence{
+		Detail: "The signing key signs a repository. Link the repositories to another key, or unlink them, first.",
 	})
 	forbiddenProblem = envelope.ForbiddenProblem.New(envelope.Occurrence{
 		Detail: "The policies do not allow this action on the signing key.",
@@ -91,6 +97,8 @@ func problemOf(err error) (envelope.Problem, bool) {
 		return signingKeyNameTakenProblem, true
 	case errors.Is(err, service.ErrSigningKeyExists):
 		return signingKeyExistsProblem, true
+	case errors.Is(err, service.ErrSigningKeyInUse):
+		return signingKeyInUseProblem, true
 	case errors.Is(err, service.ErrInvalidUserID):
 		return invalidUserIDProblem, true
 	case errors.Is(err, service.ErrInvalidExpiry):

@@ -160,6 +160,7 @@ describe("createHandlers", () => {
     expect(asAdmin[0].allowedActions).toEqual([
       "repository:delete",
       "repository:update:description",
+      "repository:update:signingKeyId",
       "repository:readDistributions",
       "repository:createDistribution",
       "repository:deleteDistribution",

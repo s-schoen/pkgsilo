@@ -27,7 +27,8 @@ type Repository interface {
 	// record with patch.ID and returns it as stored. It writes no other column, so that concurrent patches of
 	// other fields are kept.
 	Patch(ctx context.Context, patch Patch) (Record, error)
-	// Delete removes the record with the given ID.
+	// Delete removes the record with the given ID. It returns ErrInUse, without removing it, while a repository
+	// links it.
 	Delete(ctx context.Context, id uuid.UUID) error
 	// ListSecretIDs returns the distinct IDs of the secrets that the records' private keys are sealed under, in
 	// order: none for a table without records.
@@ -186,7 +187,8 @@ func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, er
 	return stored.record(), nil
 }
 
-// Delete removes the record with the given ID.
+// Delete removes the record with the given ID. It returns ErrInUse, without removing it, while a repository links
+// it.
 func (r *PostgresRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	res, err := r.db.ExecContext(ctx, `DELETE FROM signing_keys WHERE id = $1`, id)
 	if err != nil {

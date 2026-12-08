@@ -20,6 +20,10 @@ var (
 		"distribution-name-taken", "Distribution name taken", http.StatusConflict)
 	distributionNotFoundType = envelope.DefineProblemType(
 		"distribution-not-found", "Distribution not found", http.StatusNotFound)
+	signingKeyNotFoundType = envelope.DefineProblemType(
+		"signing-key-not-found", "Signing key not found", http.StatusNotFound)
+	signingKeyExpiredType = envelope.DefineProblemType(
+		"signing-key-expired", "Signing key expired", http.StatusUnprocessableEntity)
 )
 
 var (
@@ -35,8 +39,15 @@ var (
 	distributionNotFoundProblem = distributionNotFoundType.New(envelope.Occurrence{
 		Detail: "The repository has no distribution with this name.",
 	})
+	signingKeyNotFoundProblem = signingKeyNotFoundType.New(envelope.Occurrence{
+		Detail: "The signing key that signingKeyId names does not exist.",
+	})
+	signingKeyExpiredProblem = signingKeyExpiredType.New(envelope.Occurrence{
+		Detail: "The signing key that signingKeyId names has expired, so it can't sign the repository. Extend " +
+			"its expiry, or link another key.",
+	})
 	forbiddenProblem = envelope.ForbiddenProblem.New(envelope.Occurrence{
-		Detail: "The policies do not allow this action on the repository.",
+		Detail: "The policies do not allow this action on the repository, or the use of its signing key.",
 	})
 )
 
@@ -59,6 +70,10 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		envelope.WriteProblem(w, distributionNameTakenProblem)
 	case errors.Is(err, service.ErrDistributionNotFound):
 		envelope.WriteProblem(w, distributionNotFoundProblem)
+	case errors.Is(err, service.ErrSigningKeyNotFound):
+		envelope.WriteProblem(w, signingKeyNotFoundProblem)
+	case errors.Is(err, service.ErrSigningKeyExpired):
+		envelope.WriteProblem(w, signingKeyExpiredProblem)
 	default:
 		h.logger.ErrorContext(r.Context(), "repository request failed", "error", err)
 		envelope.WriteProblem(w, envelope.InternalServerErrorProblem.New(envelope.Occurrence{}))

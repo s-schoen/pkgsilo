@@ -66,6 +66,9 @@ type Repository struct {
 	Format authz.Field[string] `authz:"format"`
 	// Description is stored exactly as sent, and empty when not set.
 	Description authz.Field[string] `authz:"description"`
+	// SigningKeyID is the ID of the signing key that signs the repository, nil for an unsigned one. Clients need
+	// the key's refreshed public key after it changes.
+	SigningKeyID authz.Field[*uuid.UUID] `authz:"signingKeyId"`
 	// CreatedBy and UpdatedBy are the identities, or audit.SystemActor, that made the changes.
 	CreatedBy authz.Field[uuid.UUID] `authz:"createdBy"`
 	UpdatedBy authz.Field[uuid.UUID] `authz:"updatedBy"`
@@ -82,6 +85,8 @@ type RepositoryInput struct {
 	Format string `authz:"format"`
 	// Description is nil for a repository without one, which is stored with the empty description.
 	Description *string `authz:"description"`
+	// SigningKeyID is nil for an unsigned repository, and the ID of the signing key to link otherwise.
+	SigningKeyID *uuid.UUID `authz:"signingKeyId"`
 }
 
 // RepositoryReplacement holds the repository fields set by callers when replacing a repository: the name and
@@ -89,12 +94,16 @@ type RepositoryInput struct {
 // repository:update:description.
 type RepositoryReplacement struct {
 	Description string `authz:"description"`
+	// SigningKeyID is nil to unlink the signing key, and the ID of the signing key to link otherwise.
+	SigningKeyID *uuid.UUID `authz:"signingKeyId"`
 }
 
 // RepositoryPatch holds the repository fields that a caller changes when patching a repository. A nil field
 // stays as it is. Its members are tagged like those of RepositoryReplacement.
 type RepositoryPatch struct {
 	Description *string `authz:"description"`
+	// SigningKeyID points to nil to unlink the signing key, and to the ID of the signing key to link otherwise.
+	SigningKeyID **uuid.UUID `authz:"signingKeyId"`
 }
 
 // ListFilter narrows the repositories that List returns. Its zero value lists every repository that the actor
