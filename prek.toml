@@ -18,7 +18,7 @@ hooks = [
   { id = "check-case-conflict" },
   { id = "check-added-large-files" },
   # Tests and their testdata hold throwaway keys on purpose, such as the signing keys' fixtures.
-  { id = "detect-private-key", exclude = '(_test\.go$|(^|/)testdata/)' },
+  { id = "detect-private-key", exclude = '(_test\.go$|\.test\.ts$|(^|/)testdata/)' },
 ]
 
 [[repos]]
