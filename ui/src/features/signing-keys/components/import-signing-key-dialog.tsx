@@ -15,8 +15,10 @@ import type { ImportSigningKeyFormValues } from "@/features/signing-keys/utils/s
 
 import styles from "@/features/signing-keys/components/signing-key-dialog.module.css";
 
-// The extensions of the files that the picker offers: what gpg --armor writes, by habit.
-const keyFileTypes = [".asc", ".key", ".gpg", ".pgp", ".txt"];
+// The extensions of the files that the picker offers: what gpg --armor writes, by habit. The
+// import reads a file as text, and the API takes armored keys only, so it leaves out .gpg and
+// .pgp, which hold binary keys by habit.
+const keyFileTypes = [".asc", ".key", ".txt"];
 
 type ImportSigningKeyDialogProps = {
   // Whether the actor may set the key's description: without, the field hides.
