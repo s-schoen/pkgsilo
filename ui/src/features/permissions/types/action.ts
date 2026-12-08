@@ -10,6 +10,7 @@ import type { PackageResponseAllowedActionsItem } from "@/api/gen/client/model/p
 import type { PasswordResponseAllowedActionsItem } from "@/api/gen/client/model/passwordResponseAllowedActionsItem.ts";
 import type { PolicyResponseAllowedActionsItem } from "@/api/gen/client/model/policyResponseAllowedActionsItem.ts";
 import type { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
+import type { SigningKeyResponseAllowedActionsItem } from "@/api/gen/client/model/signingKeyResponseAllowedActionsItem.ts";
 
 // The resource types of the API's policies (app/testdata/schema.cedarschema).
 type ResourceType =
@@ -19,7 +20,8 @@ type ResourceType =
   | "password"
   | "policy"
   | "repository"
-  | "package";
+  | "package"
+  | "signingkey";
 
 // The create action of each field of a create request, such as identity:create:username: the API
 // checks one per field that the request sets.
@@ -29,7 +31,9 @@ type CreateActions<Type extends ResourceType, Request> = `${Type}:create:${keyof
 // lists, by name. The API types the list as plain strings, since one endpoint lists the actions of
 // every type; this union holds the ones that the UI checks: every object action (each resource's
 // allowedActions enum), reading each type, and the create of each field, or of the whole object for
-// a package, whose fields come from its file.
+// a package, whose fields come from its file. A signing key's creates are its fields' rather than
+// the requests' members: userName and userEmail set its userIds, and an import's private key and
+// passphrase are no fields at all.
 export type Action =
   | IdentityResponseAllowedActionsItem
   | GroupResponseAllowedActionsItem
@@ -38,10 +42,12 @@ export type Action =
   | PolicyResponseAllowedActionsItem
   | RepositoryResponseAllowedActionsItem
   | PackageResponseAllowedActionsItem
+  | SigningKeyResponseAllowedActionsItem
   | `${ResourceType}:read`
   | CreateActions<"identity", CreateIdentityRequest>
   | CreateActions<"group", CreateGroupRequest>
   | CreateActions<"apikey", CreateKeyRequest>
   | CreateActions<"policy", CreatePolicyRequest>
   | CreateActions<"repository", CreateRepositoryRequest>
-  | "package:create";
+  | "package:create"
+  | `signingkey:create:${"name" | "description" | "userIds" | "expiresAt"}`;

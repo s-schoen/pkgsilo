@@ -1,0 +1,47 @@
+import { apiProblem } from "@/features/identities/utils/api-problem.ts";
+
+// The problem types of the API's signing keys that the UI tells apart (feature/signingkey/api).
+export const signingKeyProblemTypes = {
+  signingKeyNotFound: "https://pkgsilo/problems/signing-key-not-found",
+  signingKeyNameTaken: "https://pkgsilo/problems/signing-key-name-taken",
+  signingKeyExists: "https://pkgsilo/problems/signing-key-exists",
+  signingKeyInUse: "https://pkgsilo/problems/signing-key-in-use",
+  invalidSigningKey: "https://pkgsilo/problems/invalid-signing-key",
+};
+
+// The API's 404 for a signing key that doesn't exist, or that the actor can't read, which it
+// answers alike.
+export function isSigningKeyNotFound(error: unknown): boolean {
+  const { status, info } = apiProblem(error);
+  return status === 404 && info?.type === signingKeyProblemTypes.signingKeyNotFound;
+}
+
+// The API's 409 for a name that another signing key has.
+export function isSigningKeyNameTaken(error: unknown): boolean {
+  const { status, info } = apiProblem(error);
+  return status === 409 && info?.type === signingKeyProblemTypes.signingKeyNameTaken;
+}
+
+// The API's 409 for an import whose fingerprint another signing key has, even one that the actor
+// can't read.
+export function isSigningKeyExists(error: unknown): boolean {
+  const { status, info } = apiProblem(error);
+  return status === 409 && info?.type === signingKeyProblemTypes.signingKeyExists;
+}
+
+// The API's 409 for a delete of a key that a repository links.
+export function isSigningKeyInUse(error: unknown): boolean {
+  const { status, info } = apiProblem(error);
+  return status === 409 && info?.type === signingKeyProblemTypes.signingKeyInUse;
+}
+
+// Why the API's 422 rejects an imported key that can't sign repositories, from its detail, such as
+// "the key is revoked"; undefined for any other failure.
+export function invalidSigningKeyReason(error: unknown): string | undefined {
+  const { status, info } = apiProblem(error);
+  if (status !== 422 || info?.type !== signingKeyProblemTypes.invalidSigningKey) {
+    return undefined;
+  }
+  const detail = (info as { detail?: unknown }).detail;
+  return typeof detail === "string" ? detail : "";
+}

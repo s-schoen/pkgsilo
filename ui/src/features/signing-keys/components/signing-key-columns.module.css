@@ -1,0 +1,10 @@
+/* The fingerprint, in the monospace font, which the badge inherits. */
+.fingerprint {
+  display: contents;
+  font-family: var(--font-mono);
+}
+
+/* The whole fingerprint in its card, in groups of four. */
+.fingerprintPreview {
+  font-family: var(--font-mono);
+}
