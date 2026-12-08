@@ -45,20 +45,34 @@ describe("repositoryDescriptionSchema", () => {
 describe("newRepositoryFormSchema", () => {
   it("accepts a name, a format and an empty description", () => {
     expect(
-      newRepositoryFormSchema.safeParse({ name: "internal", format: "rpm", description: "" })
-        .success,
+      newRepositoryFormSchema.safeParse({
+        name: "internal",
+        format: "rpm",
+        description: "",
+        signingKey: "unsigned",
+      }).success,
     ).toBe(true);
   });
 
   it("requires a format", () => {
     expect(
-      errorOf(newRepositoryFormSchema, { name: "internal", format: null, description: "" }),
+      errorOf(newRepositoryFormSchema, {
+        name: "internal",
+        format: null,
+        description: "",
+        signingKey: "unsigned",
+      }),
     ).toBe(m.repositoryFormatRequired());
   });
 
   it("checks the name's rules", () => {
     expect(
-      errorOf(newRepositoryFormSchema, { name: "Internal", format: "deb", description: "" }),
+      errorOf(newRepositoryFormSchema, {
+        name: "Internal",
+        format: "deb",
+        description: "",
+        signingKey: "unsigned",
+      }),
     ).toBe(m.repositoryNameInvalid());
   });
 });

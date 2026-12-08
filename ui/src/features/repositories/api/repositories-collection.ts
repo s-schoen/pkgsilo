@@ -71,6 +71,8 @@ export const repositoriesCollection = collectionOptions("repositories", (client)
             name: modified.name,
             format: modified.format,
             description: modified.description === "" ? undefined : modified.description,
+            // Absent for an unsigned repository, so that an actor who may not set it can create one.
+            signingKeyId: modified.signingKeyId ?? undefined,
           });
           return response.data.data;
         }),
@@ -85,12 +87,14 @@ export const repositoriesCollection = collectionOptions("repositories", (client)
       });
     },
     // Patches only the fields that changed, so that a field the actor may not write, or another
-    // user changed meanwhile, stays as it is. Only the description can change.
+    // user changed meanwhile, stays as it is. Only the description and the signing key can change; a
+    // null signing key is a change too: it unlinks the key.
     onUpdate: async ({ transaction, collection }) => {
       const updated = await Promise.all(
         transaction.mutations.map(async ({ key, changes }) => {
           const response = await patchRepository(String(key), {
             description: changes.description,
+            signingKeyId: changes.signingKeyId,
           });
           return response.data.data;
         }),

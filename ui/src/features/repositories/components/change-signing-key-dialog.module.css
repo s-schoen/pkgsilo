@@ -1,0 +1,6 @@
+/* The notice, then the select, one below the other. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}

@@ -5,17 +5,21 @@ import { requirePermission } from "@/features/permissions/utils/require-permissi
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import { NewRepositoryPage } from "@/features/repositories/components/new-repository-page.tsx";
 import { repositoryCreateActions } from "@/features/repositories/hooks/use-repository-permissions.ts";
+import { signingKeysCollection } from "@/features/signing-keys/api/signing-keys-collection.ts";
 
 // A static segment wins over $id, so /repositories/new is this page, not a repository's. Without
 // the create of every field that a new repository needs, the rule of useRepositoryPermissions'
 // canCreate, it's a page that doesn't exist, which its own notFoundComponent renders in the app's
-// frame.
+// frame. Its loader loads the signing keys that a new repository may link.
 export const Route = createFileRoute("/_authenticated/repositories/new")({
   beforeLoad: async ({ context }) => {
     await requirePermission(context.queryClient, repositoryCreateActions);
   },
   loader: async ({ context }) => {
-    await context.dbClient.collection(repositoriesCollection).preload();
+    await Promise.all([
+      context.dbClient.collection(repositoriesCollection).preload(),
+      context.dbClient.collection(signingKeysCollection).preload(),
+    ]);
   },
   component: NewRepositoryPage,
   notFoundComponent: NotFound,

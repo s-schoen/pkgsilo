@@ -7,6 +7,7 @@ import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identi
 import { PackageResponseAllowedActionsItem } from "@/api/gen/client/model/packageResponseAllowedActionsItem.ts";
 import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
 import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/repositories.msw.ts";
+import { getListSigningKeysMockHandler } from "@/api/gen/client/signing-keys/signing-keys.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { allActions } from "@/mocks/actions.ts";
 import { m } from "@/paraglide/messages.js";
@@ -83,6 +84,10 @@ function reads(packageRequests: Array<string> = []) {
   return [
     getListRepositoriesMockHandler({
       data: [internal],
+      pagination: { offset: 0, limit: 100, nextOffset: null },
+    }),
+    getListSigningKeysMockHandler({
+      data: [],
       pagination: { offset: 0, limit: 100, nextOffset: null },
     }),
     getListIdentitiesMockHandler({

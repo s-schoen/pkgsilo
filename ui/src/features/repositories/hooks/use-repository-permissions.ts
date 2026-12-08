@@ -25,10 +25,12 @@ export function canReadRepositoryDistributions(repository: RepositoryResponse): 
 }
 
 // What the signed-in identity may do to one repository. Its name and format are fixed at creation,
-// so only the description can be edited.
+// so only the description and the signing key can be edited. Linking a key also needs that key's
+// use, which the keys that the select offers tell (useUsableSigningKeys); unlinking needs only
+// canEdit.signingKeyId.
 export type RepositoryPermissions = {
   canDelete: boolean;
-  canEdit: { description: boolean };
+  canEdit: { description: boolean; signingKeyId: boolean };
   canReadDistributions: boolean;
   canCreateDistribution: boolean;
   canDeleteDistribution: boolean;
@@ -39,7 +41,8 @@ export type RepositoryPermissions = {
 
 // What the signed-in identity may do with repositories, as named booleans for the JSX: canList, to
 // open the repositories list (the action that the navigation's Repositories entry checks too),
-// canCreate, canCreateDescription, whether a new repository may have a description, and
+// canCreate, canCreateDescription and canCreateSigningKey, whether a new repository may have a
+// description or a signing key, whose inputs hide otherwise, and
 // of(repository) for one repository, from its allowedActions. It's the only place with the
 // repository action strings.
 export function useRepositoryPermissions() {
@@ -48,10 +51,14 @@ export function useRepositoryPermissions() {
   const canList = can("repository:read");
   const canCreate = repositoryCreateActions.every((action) => can(action));
   const canCreateDescription = can("repository:create:description");
+  const canCreateSigningKey = can("repository:create:signingKeyId");
   const of = useCallback(
     (repository: RepositoryResponse): RepositoryPermissions => ({
       canDelete: allows(repository, "repository:delete"),
-      canEdit: { description: allows(repository, "repository:update:description") },
+      canEdit: {
+        description: allows(repository, "repository:update:description"),
+        signingKeyId: allows(repository, "repository:update:signingKeyId"),
+      },
       canReadDistributions: canReadRepositoryDistributions(repository),
       canCreateDistribution: allows(repository, "repository:createDistribution"),
       canDeleteDistribution: allows(repository, "repository:deleteDistribution"),
@@ -62,5 +69,5 @@ export function useRepositoryPermissions() {
     [],
   );
 
-  return { canList, canCreate, canCreateDescription, of };
+  return { canList, canCreate, canCreateDescription, canCreateSigningKey, of };
 }

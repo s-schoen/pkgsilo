@@ -8,6 +8,7 @@ import {
 import { m } from "@/paraglide/messages.js";
 
 import type { RepositoryResponseFormat } from "@/api/gen/client/model/repositoryResponseFormat.ts";
+import type { Key } from "react-aria-components/Select";
 
 // The rules of a repository's fields, as the API's service checks them (feature/repository/service:
 // NameRules, FormatRules, DescriptionRules, DistributionNameRules): the generated schemas check only the types, since the
@@ -37,16 +38,19 @@ export const repositoryDescriptionSchema = PatchRepositoryBody.shape.description
     error: () => m.repositoryDescriptionInvalid(),
   });
 
-// The values of the create page's form: the picked format is null while there's none.
+// The values of the create page's form: the picked format is null while there's none; the signing
+// key is the picked option of its select (signingKeyOptions), Unsigned at first.
 export type NewRepositoryFormValues = {
   name: string;
   format: RepositoryResponseFormat | null;
   description: string;
+  signingKey: Key | null;
 };
 
-// The rules of the create page's form: a name, a picked format and a description, which may be
-// empty.
+// The rules of the create page's form: a name, a picked format, a description, which may be
+// empty, and a signing key's option, which the API checks.
 export const newRepositoryFormSchema = z.object({
+  signingKey: z.union([z.string(), z.number()]).nullable(),
   name: repositoryNameSchema,
   format: CreateRepositoryBody.shape.format
     .nullable()

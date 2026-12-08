@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
 import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/repositories.msw.ts";
+import { getListSigningKeysMockHandler } from "@/api/gen/client/signing-keys/signing-keys.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { allActions } from "@/mocks/actions.ts";
 import { m } from "@/paraglide/messages.js";
@@ -75,6 +76,10 @@ function lists(repository: RepositoryResponse, requests: Array<string> = []) {
   return [
     getListRepositoriesMockHandler({
       data: [repository],
+      pagination: { offset: 0, limit: 100, nextOffset: null },
+    }),
+    getListSigningKeysMockHandler({
+      data: [],
       pagination: { offset: 0, limit: 100, nextOffset: null },
     }),
     getListIdentitiesMockHandler({
