@@ -1,0 +1,5 @@
+/* The empty state's two buttons, side by side. */
+.emptyActions {
+  display: flex;
+  gap: var(--space-2);
+}

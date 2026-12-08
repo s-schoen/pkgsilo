@@ -1,0 +1,6 @@
+/* The failure or the notice, then the fields, one below the other. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
