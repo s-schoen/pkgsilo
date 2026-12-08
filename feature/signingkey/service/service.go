@@ -63,7 +63,7 @@ type SigningKeyService interface {
 	Delete(ctx context.Context, actor, id uuid.UUID) error
 	// Export returns the armored private key of the signing key with the given ID, unprotected by any passphrase,
 	// as gpg --import reads it. It's the only method that reveals a private key, and it logs every export at warn
-	// level, the only record of it. The caller should clear the returned bytes once they're written.
+	// level, the only record of it.
 	Export(ctx context.Context, actor, id uuid.UUID) ([]byte, error)
 	// CheckUse checks that the actor may make a repository trust the signing key with the given ID, for the
 	// features that link one, such as the repositories: that it may read the key, else ErrSigningKeyNotFound,

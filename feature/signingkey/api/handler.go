@@ -179,7 +179,6 @@ func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, err)
 		return
 	}
-	defer clear(privateKey)
 
 	// The response holds an unprotected private key, which must not end up in a cache.
 	w.Header().Set("Cache-Control", "no-store")
