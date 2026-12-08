@@ -27,13 +27,16 @@ type Record struct {
 	UpdatedAt        time.Time `db:"updated_at"`
 }
 
-// Update overwrites the name and the description of a signing key record. Everything else comes from the key.
+// Update overwrites the name and the description of a signing key record, and its key material if Key is set.
+// Everything else comes from the key.
 type Update struct {
 	ID          uuid.UUID
 	Name        string
 	Description string
-	UpdatedBy   uuid.UUID
-	UpdatedAt   time.Time
+	// Key is nil to keep the key material as it is.
+	Key       *KeyMaterial
+	UpdatedBy uuid.UUID
+	UpdatedAt time.Time
 }
 
 // Patch changes some fields of a signing key record: a nil field stays as it is.
@@ -41,6 +44,16 @@ type Patch struct {
 	ID          uuid.UUID
 	Name        *string
 	Description *string
+	Key         *KeyMaterial
 	UpdatedBy   uuid.UUID
 	UpdatedAt   time.Time
+}
+
+// KeyMaterial is what changing the expiry of a key rewrites: its self-signatures change, and with them its public
+// key, its sealed private key and its expiry, nil for never. Its fingerprint, algorithm and user IDs stay.
+type KeyMaterial struct {
+	ExpiresAt        *time.Time
+	PublicKey        string
+	SealedPrivateKey []byte
+	SecretID         string
 }

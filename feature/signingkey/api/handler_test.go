@@ -379,8 +379,20 @@ func TestHandler_Replace(t *testing.T) {
 			name: "all", body: `{"name":"nightly","description":"Signs\nnightlies"}`,
 			in: service.SigningKeyReplacement{Name: "nightly", Description: "Signs\nnightlies"},
 		},
-		// A replace that leaves out the description sets the empty one.
+		// A replace that leaves out the description sets the empty one, and the expiry never.
 		{name: "no description", body: `{"name":"nightly"}`, in: service.SigningKeyReplacement{Name: "nightly"}},
+		{
+			name: "expiry", body: `{"name":"nightly","expiresAt":"` + expiresAt.Format(time.RFC3339) + `"}`,
+			in: service.SigningKeyReplacement{Name: "nightly", ExpiresAt: &expiresAt},
+		},
+		// The service decides whether a past expiry is the current one, which it keeps.
+		{
+			name: "past expiry", body: `{"name":"nightly","expiresAt":"2020-01-01T00:00:00Z"}`,
+			in: service.SigningKeyReplacement{
+				Name: "nightly", ExpiresAt: new(time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)),
+			},
+		},
+		{name: "never", body: `{"name":"nightly","expiresAt":null}`, in: service.SigningKeyReplacement{Name: "nightly"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -410,7 +422,7 @@ func TestHandler_Replace_InvalidBody(t *testing.T) {
 // that sends them is rejected, rather than silently ignored.
 func TestHandler_FixedMembers(t *testing.T) {
 	t.Parallel()
-	for _, member := range []string{`"userName":"Other"`, `"fingerprint":"0123"`, `"expiresAt":null`} {
+	for _, member := range []string{`"userName":"Other"`, `"fingerprint":"0123"`, `"algorithm":"ed25519"`} {
 		for _, method := range []string{http.MethodPut, http.MethodPatch} {
 			t.Run(method+" "+member, func(t *testing.T) {
 				t.Parallel()
@@ -435,6 +447,12 @@ func TestHandler_Patch(t *testing.T) {
 		{name: "name", body: `{"name":"nightly"}`, patch: service.SigningKeyPatch{Name: new("nightly")}},
 		{name: "empty description", body: `{"description":""}`, patch: service.SigningKeyPatch{Description: new("")}},
 		{name: "none", body: `{}`, patch: service.SigningKeyPatch{}},
+		{
+			name: "expiry", body: `{"expiresAt":"` + expiresAt.Format(time.RFC3339) + `"}`,
+			patch: service.SigningKeyPatch{ExpiresAt: new(&expiresAt)},
+		},
+		// null makes the key never expire, unlike a member left out.
+		{name: "never", body: `{"expiresAt":null}`, patch: service.SigningKeyPatch{ExpiresAt: new((*time.Time)(nil))}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -633,6 +651,8 @@ func TestHandler_ServiceErrors(t *testing.T) {
 	deniedErr := fmt.Errorf("delete signing key: %w", authz.ErrDenied)
 	userIDErr := fmt.Errorf("generate signing key: %w: invalid user ID: the name is empty", service.ErrInvalidUserID)
 	expiryErr := fmt.Errorf("generate signing key: %w: the expiry isn't in the future", service.ErrInvalidExpiry)
+	unchangeableErr := fmt.Errorf("patch signing key: change expiry: %w: key can't certify",
+		service.ErrExpiryUnchangeable)
 	existsErr := fmt.Errorf("import signing key: %w", service.ErrSigningKeyExists)
 	invalidKeyErr := fmt.Errorf("import signing key: %w",
 		&service.InvalidSigningKeyError{Reason: "invalid OpenPGP key: revoked key: the key is revoked"})
@@ -674,10 +694,14 @@ func TestHandler_ServiceErrors(t *testing.T) {
 			name: "replace fields denied", endpoint: replace,
 			err: updateDeniedErr, want: request.FieldsDeniedProblem("name"),
 		},
+		{name: "replace invalid expiry", endpoint: replace, err: expiryErr, want: invalidExpiryProblem},
+		{name: "replace expiry unchangeable", endpoint: replace, err: unchangeableErr, want: expiryUnchangeableProblem},
 		{name: "replace unexpected", endpoint: replace, err: unexpectedErr, want: internalError},
 		{name: "patch not found", endpoint: patch, err: notFoundErr, want: signingKeyNotFoundProblem},
 		{name: "patch name taken", endpoint: patch, err: nameTakenErr, want: signingKeyNameTakenProblem},
 		{name: "patch fields denied", endpoint: patch, err: updateDeniedErr, want: request.FieldsDeniedProblem("name")},
+		{name: "patch invalid expiry", endpoint: patch, err: expiryErr, want: invalidExpiryProblem},
+		{name: "patch expiry unchangeable", endpoint: patch, err: unchangeableErr, want: expiryUnchangeableProblem},
 		{name: "patch unexpected", endpoint: patch, err: unexpectedErr, want: internalError},
 		{name: "delete not found", endpoint: del, err: notFoundErr, want: signingKeyNotFoundProblem},
 		{name: "delete denied", endpoint: del, err: deniedErr, want: forbiddenProblem},

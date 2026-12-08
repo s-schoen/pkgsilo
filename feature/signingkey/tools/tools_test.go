@@ -102,7 +102,7 @@ func TestTools_AllowedActions(t *testing.T) {
 
 		assert.Equal(t, []any{
 			"signingkey:delete", "signingkey:update:name", "signingkey:update:description",
-			"signingkey:export", "signingkey:use",
+			"signingkey:update:expiresAt", "signingkey:export", "signingkey:use",
 		}, schema.Properties["allowedActions"].Items.Enum, name)
 		assert.Equal(t, []any{"generated", "imported"}, schema.Properties["origin"].Enum, name)
 	}
@@ -237,6 +237,11 @@ func TestTools_Update(t *testing.T) {
 			patch: service.SigningKeyPatch{Name: new("nightly"), Description: new("")},
 		},
 		{name: "nothing", args: idArgs, patch: service.SigningKeyPatch{}},
+		{
+			name:  "expiry",
+			args:  `{"id":"` + releases.ID.String() + `","expiresAt":"2030-01-01T00:00:00Z"}`,
+			patch: service.SigningKeyPatch{ExpiresAt: new(new(time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)))},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -336,13 +341,18 @@ func TestTools_ArgumentsNotMatchingTheSchema(t *testing.T) {
 			want: validation.Errors{"privateKey": errors.New("is not an argument of this tool")},
 		},
 		{
-			name: "fixed expiry", tool: "signingkey_update", args: `{"id":"` + releases.ID.String() + `","expiresAt":null}`,
-			want: validation.Errors{"expiresAt": errors.New("is not an argument of this tool")},
+			name: "fixed member", tool: "signingkey_update", args: `{"id":"` + releases.ID.String() + `","algorithm":"ed25519"}`,
+			want: validation.Errors{"algorithm": errors.New("is not an argument of this tool")},
 		},
 		// A member left out keeps its value, so null, as in the HTTP API's patch, can't clear it.
 		{
 			name: "null", tool: "signingkey_update", args: `{"id":"` + releases.ID.String() + `","description":null}`,
 			want: validation.Errors{"description": errors.New("cannot be null")},
+		},
+		// Nor can it make a key never expire, which only the HTTP API's patch does.
+		{
+			name: "null expiry", tool: "signingkey_update", args: `{"id":"` + releases.ID.String() + `","expiresAt":null}`,
+			want: validation.Errors{"expiresAt": errors.New("cannot be null")},
 		},
 	}
 	for _, tt := range tests {
@@ -364,8 +374,16 @@ func TestTools_DescribedLimits(t *testing.T) {
 		fmt.Sprintf("1 to %d characters", service.MaxUserNameLength))
 }
 
+// TestTools_ExpiryDescription checks that a new expiry tells an agent that clients need the refreshed public key,
+// and where to make a key never expire, which the tool can't.
+func TestTools_ExpiryDescription(t *testing.T) {
+	t.Parallel()
+	mcptest.AssertDescriptionContains(t, reflect.TypeFor[UpdateInput](), "expiresAt",
+		"clients need the refreshed public key", "PATCH /api/v1/signing-keys/{id} with expiresAt null")
+}
+
 // TestTools_Hints checks what the annotations of the tools tell clients: signingkey_generate only adds,
-// signingkey_update overwrites a name or description, and signingkey_delete takes a key away.
+// signingkey_update overwrites a name, a description or an expiry, and signingkey_delete takes a key away.
 func TestTools_Hints(t *testing.T) {
 	t.Parallel()
 	mcp, _ := newTestClient(t)
@@ -401,6 +419,7 @@ func TestTools_ServiceErrors(t *testing.T) {
 		denied       = fmt.Errorf("delete signing key: %w", authz.ErrDenied)
 		userID       = fmt.Errorf("generate signing key: %w: the name is empty", service.ErrInvalidUserID)
 		expiry       = fmt.Errorf("generate signing key: %w: the expiry isn't in the future", service.ErrInvalidExpiry)
+		unchangeable = fmt.Errorf("patch signing key: change expiry: %w: key can't certify", service.ErrExpiryUnchangeable)
 		unexpected   = errors.New("connection refused")
 
 		generateArgs = `{"name":"releases","userName":"Releases"}`
@@ -476,6 +495,14 @@ func TestTools_ServiceErrors(t *testing.T) {
 			name: "update fields denied", tool: "signingkey_update", args: updateArgs, expect: expectPatch,
 			err:    fmt.Errorf("patch signing key: %w", &authz.FieldsDeniedError{Fields: []string{"name"}}),
 			assert: func(r *mcptest.Result) { r.AssertToolError(mcpserver.FieldsDeniedError("name")) },
+		},
+		{
+			name: "update invalid expiry", tool: "signingkey_update", args: updateArgs, expect: expectPatch,
+			err: expiry, assert: func(r *mcptest.Result) { r.AssertToolError(errInvalidExpiry) },
+		},
+		{
+			name: "update expiry unchangeable", tool: "signingkey_update", args: updateArgs, expect: expectPatch,
+			err: unchangeable, assert: func(r *mcptest.Result) { r.AssertToolError(errExpiryUnchangeable) },
 		},
 		{
 			name: "update unexpected", tool: "signingkey_update", args: updateArgs, expect: expectPatch,

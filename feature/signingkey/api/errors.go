@@ -44,6 +44,13 @@ var (
 	invalidExpiryProblem = request.InvalidBodyProblem(envelope.ValidationError{
 		Pointer: "#/expiresAt", Detail: "must be in the future, and within the 136 years that a key can last",
 	})
+	// expiryUnchangeableProblem answers a change of the expiry of a key whose primary key holds no secret
+	// material, which the key can't hold whatever the value.
+	expiryUnchangeableProblem = request.InvalidBodyProblem(envelope.ValidationError{
+		Pointer: "#/expiresAt",
+		Detail: "cannot be changed, since the key holds no secret key material for its primary key, which " +
+			"re-issues the self-signatures",
+	})
 )
 
 // invalidSigningKeyProblem returns the problem of an imported key that can't sign repositories, with the reason.
@@ -63,22 +70,35 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		return
 	}
 
+	if problem, ok := problemOf(err); ok {
+		envelope.WriteProblem(w, problem)
+		return
+	}
+
+	h.logger.ErrorContext(r.Context(), "signing key request failed", "error", err)
+	envelope.WriteProblem(w, envelope.InternalServerErrorProblem.New(envelope.Occurrence{}))
+}
+
+// problemOf returns the problem of a denial or of a service error that has a fixed one, and false for any other
+// error.
+func problemOf(err error) (envelope.Problem, bool) {
 	switch {
 	case errors.Is(err, authz.ErrDenied):
-		envelope.WriteProblem(w, forbiddenProblem)
+		return forbiddenProblem, true
 	case errors.Is(err, service.ErrSigningKeyNotFound):
-		envelope.WriteProblem(w, signingKeyNotFoundProblem)
+		return signingKeyNotFoundProblem, true
 	case errors.Is(err, service.ErrSigningKeyNameTaken):
-		envelope.WriteProblem(w, signingKeyNameTakenProblem)
+		return signingKeyNameTakenProblem, true
 	case errors.Is(err, service.ErrSigningKeyExists):
-		envelope.WriteProblem(w, signingKeyExistsProblem)
+		return signingKeyExistsProblem, true
 	case errors.Is(err, service.ErrInvalidUserID):
-		envelope.WriteProblem(w, invalidUserIDProblem)
+		return invalidUserIDProblem, true
 	case errors.Is(err, service.ErrInvalidExpiry):
-		envelope.WriteProblem(w, invalidExpiryProblem)
+		return invalidExpiryProblem, true
+	case errors.Is(err, service.ErrExpiryUnchangeable):
+		return expiryUnchangeableProblem, true
 	default:
-		h.logger.ErrorContext(r.Context(), "signing key request failed", "error", err)
-		envelope.WriteProblem(w, envelope.InternalServerErrorProblem.New(envelope.Occurrence{}))
+		return envelope.Problem{}, false
 	}
 }
 

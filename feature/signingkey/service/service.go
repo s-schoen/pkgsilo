@@ -46,11 +46,17 @@ type SigningKeyService interface {
 	// Replace overwrites all fields of the signing key with the given ID that callers may change. It returns an
 	// *authz.FieldsDeniedError, without writing anything, if the actor may not set any of the fields, even to
 	// their current values.
+	//
+	// A new expiry re-issues the key's self-signatures under the same fingerprint, so that clients need the
+	// refreshed public key, and is stored with the resealed private key and the new public key in the same write.
+	// It returns an error that wraps ErrInvalidExpiry for a new expiry that isn't in the future, and one that wraps
+	// ErrExpiryUnchangeable for a key whose primary key holds no secret material, without writing anything. The
+	// current expiry, even a past one, re-issues nothing.
 	Replace(ctx context.Context, actor, id uuid.UUID, in SigningKeyReplacement) (SigningKey, error)
 	// Patch overwrites the fields that the patch sets of the signing key with the given ID, and keeps the others,
 	// even if they change concurrently. It returns an *authz.FieldsDeniedError, without writing anything, if the
 	// actor may not set any of the fields that the patch sets. A patch that sets no field writes nothing, so that
-	// the signing key is returned as it is.
+	// the signing key is returned as it is. It changes the expiry like Replace.
 	Patch(ctx context.Context, actor, id uuid.UUID, patch SigningKeyPatch) (SigningKey, error)
 	// Delete removes the signing key with the given ID, its private key included. This can't be undone.
 	Delete(ctx context.Context, actor, id uuid.UUID) error
@@ -69,9 +75,9 @@ type signingKeyService struct {
 	now        func() time.Time
 }
 
-// NewSigningKeyService returns a SigningKeyService that stores signing keys in repo, generates and parses them
-// with keys, seals their private keys with box, and asks authorizer what an actor may do. It logs generated,
-// imported, exported and deleted keys to logger, with the actor and the fingerprint.
+// NewSigningKeyService returns a SigningKeyService that stores signing keys in repo, generates, parses and changes
+// them with keys, seals their private keys with box, and asks authorizer what an actor may do. It logs generated,
+// imported, exported and deleted keys, and changed expiries, to logger, with the actor and the fingerprint.
 func NewSigningKeyService(
 	repo repository.Repository, keys Keys, box SecretBox, authorizer authz.Authorizer, logger *slog.Logger,
 ) SigningKeyService {
@@ -251,7 +257,8 @@ func (s *signingKeyService) Replace(
 		return SigningKey{}, fmt.Errorf("replace signing key: %w", err)
 	}
 
-	if _, err := s.getReadable(ctx, decider, id); err != nil {
+	rec, err := s.getReadable(ctx, decider, id)
+	if err != nil {
 		return SigningKey{}, fmt.Errorf("replace signing key: %w", err)
 	}
 
@@ -266,16 +273,25 @@ func (s *signingKeyService) Replace(
 		return SigningKey{}, fmt.Errorf("replace signing key: %w", err)
 	}
 
-	rec, err := s.repo.Update(ctx, repository.Update{
+	var key *repository.KeyMaterial
+	if !sameExpiry(rec.ExpiresAt, in.ExpiresAt) {
+		if key, err = s.changeExpiry(ctx, rec, in.ExpiresAt); err != nil {
+			return SigningKey{}, fmt.Errorf("replace signing key: %w", err)
+		}
+	}
+
+	rec, err = s.repo.Update(ctx, repository.Update{
 		ID:          id,
 		Name:        in.Name,
 		Description: in.Description,
+		Key:         key,
 		UpdatedBy:   actor,
 		UpdatedAt:   s.now(),
 	})
 	if err != nil {
 		return SigningKey{}, fmt.Errorf("replace signing key: %w", translateError(err))
 	}
+	s.logExpiryChange(ctx, actor, rec, key)
 
 	return toSigningKey.Map(rec, access), nil
 }
@@ -308,16 +324,25 @@ func (s *signingKeyService) Patch(
 		return toSigningKey.Map(rec, access), nil
 	}
 
+	var key *repository.KeyMaterial
+	if patch.ExpiresAt != nil && !sameExpiry(rec.ExpiresAt, *patch.ExpiresAt) {
+		if key, err = s.changeExpiry(ctx, rec, *patch.ExpiresAt); err != nil {
+			return SigningKey{}, fmt.Errorf("patch signing key: %w", err)
+		}
+	}
+
 	rec, err = s.repo.Patch(ctx, repository.Patch{
 		ID:          id,
 		Name:        patch.Name,
 		Description: patch.Description,
+		Key:         key,
 		UpdatedBy:   actor,
 		UpdatedAt:   s.now(),
 	})
 	if err != nil {
 		return SigningKey{}, fmt.Errorf("patch signing key: %w", translateError(err))
 	}
+	s.logExpiryChange(ctx, actor, rec, key)
 
 	return toSigningKey.Map(rec, access), nil
 }
@@ -379,18 +404,11 @@ func (s *signingKeyService) Export(ctx context.Context, actor, id uuid.UUID) ([]
 	return privateKey, nil
 }
 
-// newRecord returns the record of key under the ID: the fields that come from the key, and its private key
-// sealed with the ID as additional data, so that the ciphertext opens in no other row.
+// newRecord returns the record of key under the ID: the fields that come from the key, and its key material.
 func (s *signingKeyService) newRecord(ctx context.Context, id uuid.UUID, key *openpgp.Key) (repository.Record, error) {
-	privateKey, err := key.PrivateKey()
+	material, err := s.keyMaterial(ctx, id, key)
 	if err != nil {
-		return repository.Record{}, fmt.Errorf("serialize private key: %w", err)
-	}
-	// The plaintext lives no longer than it takes to seal it.
-	defer clear(privateKey)
-	publicKey, err := key.PublicKey()
-	if err != nil {
-		return repository.Record{}, fmt.Errorf("serialize public key: %w", err)
+		return repository.Record{}, err
 	}
 
 	return repository.Record{
@@ -398,11 +416,82 @@ func (s *signingKeyService) newRecord(ctx context.Context, id uuid.UUID, key *op
 		Fingerprint:      key.Fingerprint(),
 		Algorithm:        key.Algorithm(),
 		UserIDs:          key.UserIDs(),
+		ExpiresAt:        material.ExpiresAt,
+		PublicKey:        material.PublicKey,
+		SealedPrivateKey: material.SealedPrivateKey,
+		SecretID:         material.SecretID,
+	}, nil
+}
+
+// keyMaterial returns the key material of key in the row with the given ID: its expiry, its public key, and its
+// private key sealed with the ID as additional data, so that the ciphertext opens in no other row.
+func (s *signingKeyService) keyMaterial(
+	ctx context.Context, id uuid.UUID, key *openpgp.Key,
+) (repository.KeyMaterial, error) {
+	privateKey, err := key.PrivateKey()
+	if err != nil {
+		return repository.KeyMaterial{}, fmt.Errorf("serialize private key: %w", err)
+	}
+	// The plaintext lives no longer than it takes to seal it.
+	defer clear(privateKey)
+	publicKey, err := key.PublicKey()
+	if err != nil {
+		return repository.KeyMaterial{}, fmt.Errorf("serialize public key: %w", err)
+	}
+
+	return repository.KeyMaterial{
 		ExpiresAt:        key.ExpiresAt(),
 		PublicKey:        string(publicKey),
 		SealedPrivateKey: s.box.Seal(ctx, privateKey, id[:]),
 		SecretID:         s.box.ID(),
 	}, nil
+}
+
+// changeExpiry returns the key material of the key of rec with its expiry changed to expiresAt, nil for never: its
+// private key opened, its self-signatures re-issued under the same fingerprint, and sealed again. It returns an
+// error that wraps ErrInvalidExpiry for an expiry that isn't in the future, before opening anything, and one that
+// wraps ErrExpiryUnchangeable for a key whose primary key holds no secret material.
+func (s *signingKeyService) changeExpiry(
+	ctx context.Context, rec repository.Record, expiresAt *time.Time,
+) (*repository.KeyMaterial, error) {
+	if expiresAt != nil && !expiresAt.After(s.now()) {
+		return nil, fmt.Errorf("%w: the expiry isn't in the future", ErrInvalidExpiry)
+	}
+
+	// The key was sealed with its row's ID as additional data, so a ciphertext from another row doesn't open.
+	privateKey, err := s.box.Open(ctx, rec.SealedPrivateKey, rec.ID[:])
+	if err != nil {
+		return nil, fmt.Errorf("open private key: %w", err)
+	}
+	// The plaintext lives no longer than it takes to parse it.
+	defer clear(privateKey)
+	// The key was valid when it was stored, so an error here is no answer for the caller, even one about the key.
+	key, err := s.keys.Parse(ctx, privateKey, nil)
+	if err != nil {
+		return nil, fmt.Errorf("parse private key: %w", err)
+	}
+
+	changed, err := s.keys.ChangeExpiry(ctx, key, expiresAt)
+	if err != nil {
+		return nil, fmt.Errorf("change expiry: %w", translateExpiryError(err))
+	}
+
+	material, err := s.keyMaterial(ctx, rec.ID, changed)
+	if err != nil {
+		return nil, err
+	}
+
+	return &material, nil
+}
+
+// sameExpiry reports whether the expiries a and b, nil for never, are the same to the second, the precision of a
+// key's times.
+func sameExpiry(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+
+	return a.Unix() == b.Unix()
 }
 
 // logAttrs returns the attributes of a log line about the key of rec that the actor changed: the fingerprint
@@ -411,6 +500,21 @@ func logAttrs(actor uuid.UUID, rec repository.Record) []any {
 	return []any{
 		"identity_id", actor.String(), "signing_key_id", rec.ID.String(), "fingerprint", rec.Fingerprint,
 	}
+}
+
+// logExpiryChange logs that the actor changed the expiry of the key of rec to that of rec, in RFC 3339 or never,
+// if key, the key material that the write changed, is set: the request log holds no bodies.
+func (s *signingKeyService) logExpiryChange(
+	ctx context.Context, actor uuid.UUID, rec repository.Record, key *repository.KeyMaterial,
+) {
+	if key == nil {
+		return
+	}
+	expiresAt := "never"
+	if rec.ExpiresAt != nil {
+		expiresAt = rec.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	s.logger.InfoContext(ctx, "changed signing key expiry", append(logAttrs(actor, rec), "expires_at", expiresAt)...)
 }
 
 // getReadable returns the record of the signing key with the given ID. It reports a signing key that the decider

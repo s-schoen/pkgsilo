@@ -76,7 +76,7 @@ var (
 		"signingkey:read:updatedBy", "signingkey:read:createdAt", "signingkey:read:updatedAt",
 		"signingkey:create:name", "signingkey:create:description", "signingkey:create:userIds",
 		"signingkey:create:expiresAt",
-		"signingkey:update:name", "signingkey:update:description",
+		"signingkey:update:name", "signingkey:update:description", "signingkey:update:expiresAt",
 	}
 	// ownedActions are the actions for an owner that the administrators group allows: creating its API keys
 	// and every action on its password.

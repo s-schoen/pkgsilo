@@ -39,7 +39,8 @@ var (
 		UserID:      UserIDInput{Name: "Releases", Email: new("releases@example.org")},
 		ExpiresAt:   &expires,
 	}
-	replacement = SigningKeyReplacement{Name: "nightly", Description: "Signs\nnightlies"}
+	// replacement keeps the expiry of stored, so that it changes no key material.
+	replacement = SigningKeyReplacement{Name: "nightly", Description: "Signs\nnightlies", ExpiresAt: stored.ExpiresAt}
 	patch       = SigningKeyPatch{Name: new("nightly"), Description: new("Signs\nnightlies")}
 
 	// stored is a record as the repository returns it, with a distinct value in every field.
@@ -86,6 +87,7 @@ var (
 	createExpiresAt   = authz.NewAction("signingkey:create:expiresAt", "signingkey:create")
 	updateName        = authz.NewAction("signingkey:update:name", "signingkey:update")
 	updateDescription = authz.NewAction("signingkey:update:description", "signingkey:update")
+	updateExpiresAt   = authz.NewAction("signingkey:update:expiresAt", "signingkey:update")
 	readName          = authz.NewAction("signingkey:read:name", "read", "signingkey:readFields")
 	createActions     = []authz.Action{createName, createDescription, createUserIDs, createExpiresAt}
 
@@ -211,9 +213,10 @@ func TestActions(t *testing.T) {
 
 	assert.Equal(t, []string{
 		"signingkey:delete", "signingkey:update:name", "signingkey:update:description",
-		"signingkey:export", "signingkey:use",
+		"signingkey:update:expiresAt", "signingkey:export", "signingkey:use",
 	}, actions.Allowable())
 	assert.Equal(t, []string{"name", "description", "userIds", "expiresAt"}, actions.CreateFields().Fields())
+	assert.Equal(t, []string{"name", "description", "expiresAt"}, actions.UpdateFields().Fields())
 	assert.Equal(t, []string{
 		"name", "description", "fingerprint", "algorithm", "userIds", "expiresAt", "origin", "publicKey",
 		"createdBy", "updatedBy", "createdAt", "updatedAt",
@@ -963,8 +966,10 @@ func TestSigningKeyService_Replace(t *testing.T) {
 	expectReadable(svc.repo, decider)
 	decider.EXPECT().Can(updateName, storedResource).Return(true, nil)
 	decider.EXPECT().Can(updateDescription, storedResource).Return(true, nil)
+	decider.EXPECT().Can(updateExpiresAt, storedResource).Return(true, nil)
 	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "name")
 	servicetest.ExpectAllowedActions(decider, actions, storedResource, "signingkey:delete")
+	// The expiry is the stored one, so the key isn't opened, and its material is kept.
 	svc.repo.EXPECT().Update(mock.Anything, repository.Update{
 		ID: stored.ID, Name: "nightly", Description: "Signs\nnightlies", UpdatedBy: actor, UpdatedAt: now,
 	}).Return(stored, nil)
@@ -988,12 +993,13 @@ func TestSigningKeyService_Replace_FieldsDenied(t *testing.T) {
 	expectReadable(svc.repo, decider)
 	decider.EXPECT().Can(updateName, storedResource).Return(false, nil)
 	decider.EXPECT().Can(updateDescription, storedResource).Return(true, nil)
+	decider.EXPECT().Can(updateExpiresAt, storedResource).Return(false, nil)
 
 	_, err := svc.Replace(t.Context(), actor, stored.ID, SigningKeyReplacement{Name: stored.Name})
 
 	var denied *authz.FieldsDeniedError
 	require.ErrorAs(t, err, &denied)
-	assert.Equal(t, []string{"name"}, denied.Fields)
+	assert.Equal(t, []string{"name", "expiresAt"}, denied.Fields)
 }
 
 func TestSigningKeyService_Patch(t *testing.T) {
@@ -1088,10 +1094,292 @@ func sealedRecord(t *testing.T, svc testService) (rec repository.Record, private
 
 	privateKey, err := fixtureKey(t).PrivateKey()
 	require.NoError(t, err)
-	rec = stored
+
+	return sealed(t, svc, privateKey), privateKey
+}
+
+// sealed returns stored with privateKey sealed by the box of svc, as the service seals it.
+func sealed(t *testing.T, svc testService, privateKey []byte) repository.Record {
+	t.Helper()
+
+	rec := stored
 	rec.SealedPrivateKey = svc.box.Seal(t.Context(), privateKey, stored.ID[:])
 
-	return rec, privateKey
+	return rec
+}
+
+// withKey returns rec with the key material of key, or as it is for nil.
+func withKey(rec repository.Record, key *repository.KeyMaterial) repository.Record {
+	if key == nil {
+		return rec
+	}
+	rec.ExpiresAt, rec.PublicKey = key.ExpiresAt, key.PublicKey
+	rec.SealedPrivateKey, rec.SecretID = key.SealedPrivateKey, key.SecretID
+
+	return rec
+}
+
+// changeExpiry returns a call of Replace or Patch, by its method's name, that changes the expiry of stored to
+// expiresAt, nil for never, and keeps its name and description. It makes the repository return the record that it
+// writes, with written set to the key material written.
+func changeExpiry(
+	t *testing.T, method string, expiresAt *time.Time, written **repository.KeyMaterial,
+) func(svc testService, rec repository.Record) (SigningKey, error) {
+	t.Helper()
+
+	return func(svc testService, rec repository.Record) (SigningKey, error) {
+		if method == "replace" {
+			svc.repo.EXPECT().Update(mock.Anything, mock.Anything).RunAndReturn(
+				func(_ context.Context, update repository.Update) (repository.Record, error) {
+					assert.Equal(t, repository.Update{
+						ID: rec.ID, Name: rec.Name, Description: rec.Description, Key: update.Key,
+						UpdatedBy: actor, UpdatedAt: now,
+					}, update)
+					*written = update.Key
+					return withKey(rec, update.Key), nil
+				})
+			in := SigningKeyReplacement{Name: rec.Name, Description: rec.Description, ExpiresAt: expiresAt}
+			return svc.Replace(t.Context(), actor, rec.ID, in)
+		}
+
+		svc.repo.EXPECT().Patch(mock.Anything, mock.Anything).RunAndReturn(
+			func(_ context.Context, patch repository.Patch) (repository.Record, error) {
+				assert.Equal(t, repository.Patch{ID: rec.ID, Key: patch.Key, UpdatedBy: actor, UpdatedAt: now}, patch)
+				*written = patch.Key
+				return withKey(rec, patch.Key), nil
+			})
+		return svc.Patch(t.Context(), actor, rec.ID, SigningKeyPatch{ExpiresAt: new(expiresAt)})
+	}
+}
+
+// expectChangeExpiry makes the mock of Keys parse and change the expiry with core/openpgp.
+func expectChangeExpiry(keys *MockKeys) {
+	expectParse(keys)
+	keys.EXPECT().ChangeExpiry(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(realKeys.ChangeExpiry)
+}
+
+// TestSigningKeyService_ChangeExpiry checks that replacing or patching the expiry re-issues the self-signatures of
+// the key under the same fingerprint, stores its resealed private key, its new public key and the expiry in the
+// same write, and logs the change.
+func TestSigningKeyService_ChangeExpiry(t *testing.T) {
+	t.Parallel()
+	inAMonth := time.Now().Add(30 * 24 * time.Hour).UTC().Truncate(time.Second)
+	tests := []struct {
+		name      string
+		expiresAt *time.Time
+		wantLog   string
+	}{
+		{name: "expiry", expiresAt: &inAMonth, wantLog: inAMonth.Format(time.RFC3339)},
+		{name: "never", wantLog: "never"},
+	}
+	for _, tt := range tests {
+		for _, method := range []string{"replace", "patch"} {
+			t.Run(method+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				svc := newTestService(t)
+				logger, logs := loggertest.NewJSON()
+				svc.logger = logger
+				rec, _ := sealedRecord(t, svc)
+				svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+				expectChangeExpiry(svc.keys)
+				var written *repository.KeyMaterial
+
+				got, err := changeExpiry(t, method, tt.expiresAt, &written)(svc, rec)
+				require.NoError(t, err)
+
+				require.NotNil(t, written)
+				assert.Equal(t, tt.expiresAt, written.ExpiresAt)
+				assert.Equal(t, svc.box.ID(), written.SecretID)
+				privateKey, err := svc.box.Open(t.Context(), written.SealedPrivateKey, stored.ID[:])
+				require.NoError(t, err, "the private key must be sealed for its row")
+				changed, err := realKeys.Parse(t.Context(), privateKey, nil)
+				require.NoError(t, err)
+				assert.Equal(t, fixtureKey(t).Fingerprint(), changed.Fingerprint())
+				assert.Equal(t, tt.expiresAt, changed.ExpiresAt())
+				publicKey, err := changed.PublicKey()
+				require.NoError(t, err)
+				assert.Equal(t, string(publicKey), written.PublicKey)
+				assert.Equal(t, authz.Visible(tt.expiresAt), got.ExpiresAt)
+				assert.Equal(t, authz.Visible(written.PublicKey), got.PublicKey)
+
+				entries := loggertest.Entries(t, logs)
+				require.Len(t, entries, 1)
+				assert.Equal(t, "INFO", entries[0]["level"])
+				assert.Equal(t, "changed signing key expiry", entries[0]["msg"])
+				assert.Equal(t, actor.String(), entries[0]["identity_id"])
+				assert.Equal(t, stored.ID.String(), entries[0]["signing_key_id"])
+				assert.Equal(t, stored.Fingerprint, entries[0]["fingerprint"])
+				assert.Equal(t, tt.wantLog, entries[0]["expires_at"])
+				assert.NotContains(t, logs.String(), "PRIVATE KEY")
+			})
+		}
+	}
+}
+
+// TestSigningKeyService_UnchangedExpiry checks that the key's current expiry, to the second, even a past one,
+// re-issues nothing: the key isn't opened, its material is kept, and nothing is logged.
+func TestSigningKeyService_UnchangedExpiry(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		stored    *time.Time
+		expiresAt *time.Time
+	}{
+		{name: "same second", stored: new(now.Add(time.Hour)), expiresAt: new(now.Add(time.Hour + 500*time.Millisecond))},
+		{
+			name: "other zone", stored: new(now.Add(time.Hour)),
+			expiresAt: new(now.Add(time.Hour).In(time.FixedZone("", 3600))),
+		},
+		{name: "past", stored: new(now.Add(-time.Hour)), expiresAt: new(now.Add(-time.Hour))},
+		{name: "never", stored: nil, expiresAt: nil},
+	}
+	for _, tt := range tests {
+		for _, method := range []string{"replace", "patch"} {
+			t.Run(method+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				// The mock of Keys fails the test if the key is parsed.
+				svc := newTestService(t)
+				logger, logs := loggertest.NewJSON()
+				svc.logger = logger
+				rec := stored
+				rec.ExpiresAt = tt.stored
+				svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+				written := &repository.KeyMaterial{}
+
+				got, err := changeExpiry(t, method, tt.expiresAt, &written)(svc, rec)
+				require.NoError(t, err)
+
+				assert.Nil(t, written, "the key material must be kept")
+				assert.Equal(t, authz.Visible(tt.stored), got.ExpiresAt)
+				assert.Empty(t, loggertest.Entries(t, logs))
+			})
+		}
+	}
+}
+
+// TestSigningKeyService_ChangeExpiry_Invalid checks that a new expiry that isn't in the future, and one of a key
+// whose primary key holds no secret material, is refused without writing or logging anything, the first without
+// even opening the key.
+func TestSigningKeyService_ChangeExpiry_Invalid(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		file      string
+		expiresAt time.Time
+		wantErr   error
+	}{
+		{name: "past", expiresAt: now.Add(-time.Second), wantErr: ErrInvalidExpiry},
+		{name: "now", expiresAt: now, wantErr: ErrInvalidExpiry},
+		{
+			name: "primary key a stub", file: "subkeys-only.asc",
+			expiresAt: time.Now().Add(24 * time.Hour), wantErr: ErrExpiryUnchangeable,
+		},
+	}
+	for _, tt := range tests {
+		for _, method := range []string{"replace", "patch"} {
+			t.Run(method+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				// The mocks fail the test on a write, and on parsing a key that isn't expected to be.
+				svc := newTestService(t)
+				logger, logs := loggertest.NewJSON()
+				svc.logger = logger
+				rec := stored
+				if tt.file != "" {
+					rec = sealed(t, svc, fixture(t, tt.file))
+					expectChangeExpiry(svc.keys)
+				}
+				svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+
+				var err error
+				if method == "replace" {
+					in := SigningKeyReplacement{Name: "nightly", ExpiresAt: &tt.expiresAt}
+					_, err = svc.Replace(t.Context(), actor, stored.ID, in)
+				} else {
+					_, err = svc.Patch(t.Context(), actor, stored.ID, SigningKeyPatch{ExpiresAt: new(&tt.expiresAt)})
+				}
+
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Empty(t, loggertest.Entries(t, logs))
+			})
+		}
+	}
+}
+
+// TestSigningKeyService_ChangeExpiry_Fails checks that a stored key that doesn't open or parse, or whose expiry
+// fails to change for another reason, fails the request as an unexpected error, without writing anything: the key
+// was valid when it was stored, so no such error answers the caller.
+func TestSigningKeyService_ChangeExpiry_Fails(t *testing.T) {
+	t.Parallel()
+	errChange := errors.New("re-sign user ID: RSA failed")
+	tests := []struct {
+		name    string
+		rec     func(svc testService) repository.Record
+		expect  func(keys *MockKeys)
+		wantErr error
+	}{
+		{
+			name: "sealed in another row",
+			rec: func(svc testService) repository.Record {
+				rec, _ := sealedRecord(t, svc)
+				other := uuid.NewV4()
+				rec.SealedPrivateKey = svc.box.Seal(t.Context(), fixture(t, "rsa2048.asc"), other[:])
+				return rec
+			},
+			expect:  func(*MockKeys) {},
+			wantErr: secretbox.ErrOpen,
+		},
+		{
+			name:    "not a key",
+			rec:     func(svc testService) repository.Record { return sealed(t, svc, fixture(t, "public-only.asc")) },
+			expect:  expectParse,
+			wantErr: openpgp.ErrNoSecretKey,
+		},
+		{
+			name: "change",
+			rec: func(svc testService) repository.Record {
+				rec, _ := sealedRecord(t, svc)
+				return rec
+			},
+			expect: func(keys *MockKeys) {
+				expectParse(keys)
+				keys.EXPECT().ChangeExpiry(mock.Anything, mock.Anything, mock.Anything).Return(nil, errChange)
+			},
+			wantErr: errChange,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The repository mock fails the test on a write.
+			svc := newTestService(t)
+			svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(tt.rec(svc), nil)
+			tt.expect(svc.keys)
+
+			_, err := svc.Patch(t.Context(), actor, stored.ID, SigningKeyPatch{ExpiresAt: new(new(now.Add(time.Hour)))})
+
+			require.ErrorIs(t, err, tt.wantErr)
+			require.NotErrorIs(t, err, ErrInvalidExpiry)
+			require.NotErrorIs(t, err, ErrExpiryUnchangeable)
+			assert.NotErrorIs(t, err, ErrInvalidSigningKey)
+		})
+	}
+}
+
+// TestSigningKeyService_ChangeExpiry_FieldsDenied checks that changing the expiry needs its own action, checked
+// before the key is opened.
+func TestSigningKeyService_ChangeExpiry_FieldsDenied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test on a write, or if the key is parsed.
+	svc := newTestServiceWith(t, authorizer)
+	expectReadable(svc.repo, decider)
+	decider.EXPECT().Can(updateExpiresAt, storedResource).Return(false, nil)
+
+	_, err := svc.Patch(t.Context(), actor, stored.ID, SigningKeyPatch{ExpiresAt: new((*time.Time)(nil))})
+
+	var denied *authz.FieldsDeniedError
+	require.ErrorAs(t, err, &denied)
+	assert.Equal(t, []string{"expiresAt"}, denied.Fields)
 }
 
 func TestSigningKeyService_Export(t *testing.T) {

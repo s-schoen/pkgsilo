@@ -21,6 +21,10 @@ var (
 	// ErrInvalidExpiry is wrapped by the error returned for an expiry that isn't in the future. The error's text
 	// says why.
 	ErrInvalidExpiry = errors.New("invalid expiry")
+	// ErrExpiryUnchangeable is wrapped by the error returned for changing the expiry of a key whose primary key
+	// holds no secret material, only a subkey that signs does, as when the primary key is kept offline: only the
+	// primary key can re-issue the self-signatures.
+	ErrExpiryUnchangeable = errors.New("expiry can't be changed")
 	// ErrInvalidSigningKey is wrapped by an *InvalidSigningKeyError.
 	ErrInvalidSigningKey = errors.New("invalid signing key")
 	// ErrSecretChanged is returned by CheckSecret when stored private keys are sealed under another secret than
@@ -70,6 +74,20 @@ func translateKeyError(err error) error {
 		return fmt.Errorf("%w: %w", ErrInvalidExpiry, err)
 	case errors.Is(err, openpgp.ErrInvalid):
 		return &InvalidSigningKeyError{Reason: err.Error()}
+	default:
+		return err
+	}
+}
+
+// translateExpiryError replaces the errors of changing the expiry of a stored key that answer the caller, about
+// the expiry or what the key holds, with their domain errors, which keep the text that says why. Any other error,
+// even one about the key's content, stays as it is: the key was valid when it was stored.
+func translateExpiryError(err error) error {
+	switch {
+	case errors.Is(err, openpgp.ErrInvalidExpiry):
+		return fmt.Errorf("%w: %w", ErrInvalidExpiry, err)
+	case errors.Is(err, openpgp.ErrCannotCertify):
+		return fmt.Errorf("%w: %w", ErrExpiryUnchangeable, err)
 	default:
 		return err
 	}

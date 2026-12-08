@@ -173,6 +173,9 @@ type UserIDInput struct {
 type SigningKeyReplacement struct {
 	Name        string `authz:"name"`
 	Description string `authz:"description"`
+	// ExpiresAt is nil for a key that never expires. A new expiry must be in the future; the key's current one is
+	// kept, even if it has passed.
+	ExpiresAt *time.Time `authz:"expiresAt"`
 }
 
 // SigningKeyPatch holds the signing key fields that a caller changes when patching a signing key. A nil field
@@ -180,6 +183,9 @@ type SigningKeyReplacement struct {
 type SigningKeyPatch struct {
 	Name        *string `authz:"name"`
 	Description *string `authz:"description"`
+	// ExpiresAt points to nil to make the key never expire, and to an expiry like that of SigningKeyReplacement
+	// otherwise.
+	ExpiresAt **time.Time `authz:"expiresAt"`
 }
 
 // ListFilter narrows the signing keys that List returns. Its zero value lists every signing key that the actor
@@ -189,8 +195,8 @@ type ListFilter struct {
 	Name *string
 }
 
-// Keys generates and parses OpenPGP keys: core/openpgp's Keys, or a mock in tests, which generates fixed keys,
-// since an RSA-4096 key takes seconds.
+// Keys generates, parses and changes OpenPGP keys: core/openpgp's Keys, or a mock in tests, which generates fixed
+// keys, since an RSA-4096 key takes seconds.
 type Keys interface {
 	// Generate makes a key for params, or returns an error that wraps openpgp.ErrInvalidUserID or
 	// openpgp.ErrInvalidExpiry for params it refuses.
@@ -198,6 +204,10 @@ type Keys interface {
 	// Parse reads an armored private key, decrypting it with passphrase if it's protected, or returns an error
 	// that wraps openpgp.ErrInvalid, with a text that says why, for one that can't sign repositories.
 	Parse(ctx context.Context, armored, passphrase []byte) (*openpgp.Key, error)
+	// ChangeExpiry returns a copy of key that expires at expiresAt, or never for nil, under the same fingerprint,
+	// or an error that wraps openpgp.ErrInvalidExpiry for an expiry that isn't in the future, or
+	// openpgp.ErrCannotCertify for a key whose primary key holds no secret material.
+	ChangeExpiry(ctx context.Context, key *openpgp.Key, expiresAt *time.Time) (*openpgp.Key, error)
 }
 
 // SecretBox seals the private keys at rest and opens them again: core/secretbox's Box, or a KMS later.

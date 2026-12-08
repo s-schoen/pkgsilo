@@ -136,3 +136,4 @@ action "signingkey:create:userIds" in ["signingkey:create"] appliesTo { principa
 action "signingkey:create:expiresAt" in ["signingkey:create"] appliesTo { principal: Identity, resource: SigningKey, context: {} };
 action "signingkey:update:name" in ["signingkey:update"] appliesTo { principal: Identity, resource: SigningKey, context: {} };
 action "signingkey:update:description" in ["signingkey:update"] appliesTo { principal: Identity, resource: SigningKey, context: {} };
+action "signingkey:update:expiresAt" in ["signingkey:update"] appliesTo { principal: Identity, resource: SigningKey, context: {} };

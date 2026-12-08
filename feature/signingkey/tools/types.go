@@ -68,11 +68,14 @@ func (in GenerateInput) toInput() service.GenerateInput {
 
 // UpdateInput is the input of signingkey_update, which changes the members that it sets and keeps the others. Its
 // members are named like the members of PatchSigningKeyRequest in the HTTP API and the fields of the
-// signingkey:update actions. Like a member of the patch, a member can't be null.
+// signingkey:update actions. Unlike a member of the patch, a member can't be null, so the tool can't make a key
+// never expire.
 type UpdateInput struct {
 	ID          uuid.UUID `json:"id"                    jsonschema:"The ID of the signing key to change."`
 	Name        *string   `json:"name,omitempty"        jsonschema:"The new name, with the rules of signingkey_generate. Leave it out to keep the current one."`
 	Description *string   `json:"description,omitempty" jsonschema:"The new description, with the rules of signingkey_generate. An empty one removes it. Leave it out to keep the current one."`
+	// ExpiresAt is checked by the service against the current expiry, which it keeps even if it has passed.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty" jsonschema:"The new expiry, when the key can no longer sign, in RFC 3339 and in the future, such as to extend an expired key. It re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key afterwards. The current expiry changes nothing. Leave it out to keep the current one. To make a key never expire, use the REST API's PATCH /api/v1/signing-keys/{id} with expiresAt null."`
 }
 
 // Validate reports the invalid members of in that it sets as validation.Errors, with the rules of the service.
@@ -84,7 +87,12 @@ func (in UpdateInput) Validate() error {
 }
 
 func (in UpdateInput) toPatch() service.SigningKeyPatch {
-	return service.SigningKeyPatch{Name: in.Name, Description: in.Description}
+	patch := service.SigningKeyPatch{Name: in.Name, Description: in.Description}
+	if in.ExpiresAt != nil {
+		patch.ExpiresAt = new(in.ExpiresAt)
+	}
+
+	return patch
 }
 
 // ListInput is the input of signingkey_list: the page, and an optional name. Its Validate is
