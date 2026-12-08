@@ -4,12 +4,14 @@ import { isAllowed, repositoryActions } from "@/mocks/personas.ts";
 import { fieldsDenied, forbiddenWith, problemResponse } from "@/mocks/problems.ts";
 import { repositoryNotFound } from "@/mocks/repositories-store.ts";
 import { parsePage, readBody } from "@/mocks/requests.ts";
+import { createSigningKeysStore } from "@/mocks/signing-keys-store.ts";
 
 import type { Problem } from "@/api/gen/client/model/problem.ts";
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
 import type { Actor } from "@/mocks/personas.ts";
 import type { StoreResult } from "@/mocks/problems.ts";
 import type { RepositoriesStore, RepositoryWrite } from "@/mocks/repositories-store.ts";
+import type { SigningKeysStore } from "@/mocks/signing-keys-store.ts";
 
 const collectionPath = "*/api/v1/repositories";
 const resourcePath = `${collectionPath}/:id`;
@@ -22,12 +24,30 @@ export type RepositoryDeletes = {
   distribution?: (repositoryId: string, name: string) => void;
 };
 
-const forbidden = forbiddenWith("The policies do not allow this action on the repository.");
+const forbidden = forbiddenWith(
+  "The policies do not allow this action on the repository, or the use of its signing key.",
+);
+
+// The problems of a signing key that a write links (feature/repository/api/errors.go).
+const signingKeyNotFound: Problem = {
+  type: "https://pkgsilo/problems/signing-key-not-found",
+  title: "Signing key not found",
+  status: 404,
+  detail: "The signing key that signingKeyId names does not exist.",
+};
+
+const signingKeyExpired: Problem = {
+  type: "https://pkgsilo/problems/signing-key-expired",
+  title: "Signing key expired",
+  status: 422,
+  detail:
+    "The signing key that signingKeyId names has expired, so it can't sign the repository. Extend its expiry, or link another key.",
+};
 
 // The fields that a create sets, and those that a replace or a patch sets: the name and the
 // format are fixed at creation.
-const createFields = ["name", "format", "description"] as const;
-const updateFields = ["description"] as const;
+const createFields = ["name", "format", "description", "signingKeyId"] as const;
+const updateFields = ["description", "signingKeyId"] as const;
 
 // The handlers of the repository and distribution endpoints over repositories, for the mock API of
 // `task ui:dev:mock`, as actor: every repository carries the actions that actor may do to it
@@ -39,10 +59,15 @@ const updateFields = ["description"] as const;
 // then their action on it (repository:readDistributions, repository:createDistribution,
 // repository:deleteDistribution). onDelete hears of each deleted repository and distribution, so
 // that the packages go with them.
+//
+// A write that links a signing key other than the current one checks it after the fields, as the
+// API does: a key in signingKeys that actor may not read answers signing-key-not-found, one that
+// it may not use 403, an expired one signing-key-expired. Unlinking needs only the field action.
 export function createRepositoriesHandlers(
   repositories: RepositoriesStore,
   actor: () => Actor,
   onDelete: RepositoryDeletes = {},
+  signingKeys: SigningKeysStore = createSigningKeysStore({ actorId: () => actor().id }),
 ) {
   const allows = (action: string, id?: string) => isAllowed(actor(), action, id);
   const withActions = (repository: RepositoryResponse): RepositoryResponse => ({
@@ -64,8 +89,8 @@ export function createRepositoriesHandlers(
   };
 
   // The fields-denied of the fields that body sets but actor may not with verb (create or
-  // update), if any. A create sets only the fields its body holds; a replace sets every field,
-  // even those its body lacks.
+  // update), if any. A create sets only the fields its body holds, a patch those too, its null
+  // signing key included; a replace sets every field, even those its body lacks.
   const deniedFields = (
     body: Record<string, unknown>,
     write: RepositoryWrite,
@@ -75,10 +100,35 @@ export function createRepositoriesHandlers(
     const fields = write === "create" ? createFields : updateFields;
     const denied = fields.filter(
       (field) =>
-        (write === "replace" || (body[field] !== undefined && body[field] !== null)) &&
+        (write === "replace" ||
+          (write === "patch" ? body[field] !== undefined : body[field] != null)) &&
         !allows(`repository:${verb}:${field}`, id),
     );
     return denied.length === 0 ? undefined : fieldsDenied(denied);
+  };
+
+  // The problem of linking the signing key next to a repository that links current, if any: none
+  // for unlinking or keeping the current key.
+  const checkSigningKey = (
+    current: string | null | undefined,
+    next: unknown,
+  ): Problem | undefined => {
+    if (typeof next !== "string" || next === current) {
+      return undefined;
+    }
+    if (!signingKeys.get(next).ok || !allows("signingkey:read", next)) {
+      return signingKeyNotFound;
+    }
+    if (!allows("signingkey:use", next)) {
+      return forbidden;
+    }
+    return signingKeys.isExpired(next) ? signingKeyExpired : undefined;
+  };
+
+  // The signing key that the repository id links, null for none.
+  const linkedKey = (id: string) => {
+    const repository = repositories.get(id);
+    return repository.ok ? (repository.value.signingKeyId ?? null) : null;
   };
 
   // Writes body to the repository id with write, unless the body is invalid, the repository isn't
@@ -96,7 +146,8 @@ export function createRepositoriesHandlers(
     const problem =
       repositories.check(body.value, kind) ??
       checkRepository(id) ??
-      deniedFields(body.value, kind, id);
+      deniedFields(body.value, kind, id) ??
+      checkSigningKey(linkedKey(id), body.value.signingKeyId);
     return problem === undefined
       ? repositoryResponse(write(id, body.value))
       : problemResponse(problem);
@@ -123,7 +174,9 @@ export function createRepositoriesHandlers(
         return problemResponse(body.problem);
       }
       const problem =
-        repositories.check(body.value, "create") ?? deniedFields(body.value, "create");
+        repositories.check(body.value, "create") ??
+        deniedFields(body.value, "create") ??
+        checkSigningKey(null, body.value.signingKeyId);
       if (problem !== undefined) {
         return problemResponse(problem);
       }

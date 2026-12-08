@@ -1,17 +1,22 @@
 import { adminId, idOf } from "@/mocks/identities-data.ts";
+import { fixedSigningKeys } from "@/mocks/signing-keys-data.ts";
 
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
 
+// The signing key that signs the repositories internal and public.
+const releasesKeyId = fixedSigningKeys[0].id;
+
 // The repositories that the mock API starts with, on every page load: deb and rpm repositories by
 // the admin or by people among the fixed identities, some described over several lines, one
-// without a description, and some edited since. They're in the order the API lists them: by
-// creation, then by id.
+// without a description, and some edited since. internal and public are signed with the key
+// releases, the others unsigned. They're in the order the API lists them: by creation, then by id.
 export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
   {
     id: "00000000-0000-4000-8000-000000000401",
     name: "internal",
     format: "deb",
     description: "Packages that the team builds for its own servers.\n\nPublished by CI from main.",
+    signingKeyId: releasesKeyId,
     createdBy: adminId,
     updatedBy: adminId,
     createdAt: "2026-01-06T10:00:00Z",
@@ -22,6 +27,7 @@ export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
     name: "internal-el9",
     format: "rpm",
     description: "The internal packages, rebuilt for Enterprise Linux 9.",
+    signingKeyId: null,
     createdBy: adminId,
     updatedBy: idOf("grace.hopper"),
     createdAt: "2026-01-06T10:05:00Z",
@@ -35,6 +41,7 @@ export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
 
 * stable: what we support
 * testing: release candidates`,
+    signingKeyId: releasesKeyId,
     createdBy: idOf("grace.hopper"),
     updatedBy: idOf("grace.hopper"),
     createdAt: "2026-03-02T09:30:00Z",
@@ -45,6 +52,7 @@ export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
     name: "third-party",
     format: "rpm",
     description: "",
+    signingKeyId: null,
     createdBy: idOf("barbara.liskov"),
     updatedBy: idOf("barbara.liskov"),
     createdAt: "2026-09-14T08:15:00Z",

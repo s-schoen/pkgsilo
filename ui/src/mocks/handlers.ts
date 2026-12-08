@@ -16,6 +16,8 @@ import { createRepositoriesHandlers } from "@/mocks/repositories-handlers.ts";
 import { createRepositoriesStore } from "@/mocks/repositories-store.ts";
 import { createSessionHandlers, requireActor } from "@/mocks/session-handlers.ts";
 import { createMockSession } from "@/mocks/session.ts";
+import { createSigningKeysHandlers } from "@/mocks/signing-keys-handlers.ts";
+import { createSigningKeysStore } from "@/mocks/signing-keys-store.ts";
 
 // The handlers of `task ui:dev:mock`. Orval generates the rest from the OpenAPI document, so every
 // route of the API answers a response of its shape with random data: replace it with fixed data in
@@ -25,13 +27,14 @@ import { createMockSession } from "@/mocks/session.ts";
 // The session starts signed in as the admin, so that the UI needs no sign-in; signing in again
 // picks a persona by its username (admin, reader or self, personas.ts), which decides the
 // permissions, the allowedActions of identities, passwords, API keys, groups, policies,
-// repositories and packages, and which of their writes answer 403. The other resources' generated handlers don't check them.
+// repositories, packages and signing keys, and which of their writes answer 403. The other resources' generated handlers don't check them.
 // Setting or deleting the signed-in identity's password signs it out, as the API ends the
 // identity's sessions; deleting an identity drops its group memberships, deleting a repository its
-// packages, and deleting a distribution its publications.
+// packages, and deleting a distribution its publications; a signing key that a repository links
+// can't be deleted.
 //
-// The session, the identities, their credentials, the groups, the policies, the repositories and
-// their packages live in the page: each call starts anew with the fixed data, and browser.ts calls it once per
+// The session, the identities, their credentials, the groups, the policies, the repositories with
+// their packages, and the signing keys live in the page: each call starts anew with the fixed data, and browser.ts calls it once per
 // page load, so the changes last until a reload.
 export function createHandlers() {
   const session = createMockSession();
@@ -40,6 +43,10 @@ export function createHandlers() {
   const groups = createGroupsStore({ actorId: () => actor().id });
   const repositories = createRepositoriesStore({ actorId: () => actor().id });
   const packages = createPackagesStore({ actorId: () => actor().id });
+  const signingKeys = createSigningKeysStore({
+    actorId: () => actor().id,
+    isLinked: repositories.linksSigningKey,
+  });
   return [
     ...createSessionHandlers(session, store),
     ...createPasswordsHandlers(createPasswordsStore(), store, session),
@@ -47,11 +54,17 @@ export function createHandlers() {
     ...createIdentitiesHandlers(store, actor, groups.removeIdentity),
     ...createGroupsHandlers(groups, store, actor),
     ...createPoliciesHandlers(createPoliciesStore({ actorId: () => actor().id }), actor),
-    ...createRepositoriesHandlers(repositories, actor, {
-      repository: packages.removeRepository,
-      distribution: packages.removeDistribution,
-    }),
+    ...createRepositoriesHandlers(
+      repositories,
+      actor,
+      {
+        repository: packages.removeRepository,
+        distribution: packages.removeDistribution,
+      },
+      signingKeys,
+    ),
     ...createPackagesHandlers(repositories, actor, packages),
+    ...createSigningKeysHandlers(signingKeys, actor),
     ...getGroupsMock(),
     ...getHealthMock(),
   ];

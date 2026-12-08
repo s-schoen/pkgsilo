@@ -5,6 +5,7 @@ import { PackageResponseAllowedActionsItem } from "@/api/gen/client/model/packag
 import { PasswordResponseAllowedActionsItem } from "@/api/gen/client/model/passwordResponseAllowedActionsItem.ts";
 import { PolicyResponseAllowedActionsItem } from "@/api/gen/client/model/policyResponseAllowedActionsItem.ts";
 import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
+import { SigningKeyResponseAllowedActionsItem } from "@/api/gen/client/model/signingKeyResponseAllowedActionsItem.ts";
 import { allActions, isOwnedAction } from "@/mocks/actions.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
 
@@ -128,6 +129,17 @@ export function packageActions(
       isAllowed(actor, action, id) &&
       (action !== "package:publish" || distributions.length > 0) &&
       (action !== "package:unpublish" || published.length > 0),
+  );
+}
+
+// The allowedActions of the signing key with this id, as actor reads it: the admin may do
+// everything, the others nothing, as they may only read.
+export function signingKeyActions(
+  actor: Actor,
+  id: string,
+): Array<SigningKeyResponseAllowedActionsItem> {
+  return Object.values(SigningKeyResponseAllowedActionsItem).filter((action) =>
+    isAllowed(actor, action, id),
   );
 }
 
