@@ -1,3 +1,4 @@
+import IconSignature from "@tabler/icons-react/icons/IconSignature";
 import IconStack2 from "@tabler/icons-react/icons/IconStack2";
 import IconTrash from "@tabler/icons-react/icons/IconTrash";
 import { eq, useLiveQuery } from "@tanstack/react-db";
@@ -12,13 +13,18 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ActionMenu } from "@/components/ui/menu";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
+import { ChangeSigningKeyDialog } from "@/features/repositories/components/change-signing-key-dialog.tsx";
 import { DistributionsTab } from "@/features/repositories/components/distributions-tab.tsx";
 import { RepositoryProperties } from "@/features/repositories/components/repository-properties.tsx";
 import { useDeleteRepositories } from "@/features/repositories/hooks/use-delete-repositories.ts";
 import { useRepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
 import { useSaveRepositoryDescription } from "@/features/repositories/hooks/use-save-repository-description.ts";
+import { useSaveRepositorySigningKey } from "@/features/repositories/hooks/use-save-repository-signing-key.ts";
 import { repositoryName } from "@/features/repositories/utils/repository-name.ts";
 import { repositoryDescriptionSchema } from "@/features/repositories/utils/repository-schema.ts";
+import { signingKeyOptions } from "@/features/repositories/utils/repository-signing-key.ts";
+import { signingKeysCollection } from "@/features/signing-keys/api/signing-keys-collection.ts";
+import { useUsableSigningKeys } from "@/features/signing-keys/hooks/use-usable-signing-keys.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
@@ -36,8 +42,9 @@ const route = getRouteApi("/_authenticated/repositories/$id");
 // section out. Below it, the repository's tabs: the extra tabs that the route passes in, such as
 // its packages, then its distributions, where the actor may read or create them; the selected tab
 // is the URL's ?tab=, and without a visible tab there's no tab bar.
-// The header's ⋯ menu deletes the repository with everything in it, where the actor
-// may (useRepositoryPermissions); without it, there's no menu. The breadcrumb "Repositories" links
+// The header's ⋯ menu changes the key that signs the repository and deletes the repository with
+// everything in it, each where the actor may (useRepositoryPermissions); without either, there's
+// no menu. The breadcrumb "Repositories" links
 // to the list only where the actor may open it.
 export function RepositoryPage({
   extraTabs = [],
@@ -82,6 +89,8 @@ function RepositoryDetails({ repository, extraTabs, onDeletingChange }: Reposito
   const permissions = useRepositoryPermissions();
   const repositoryPermissions = permissions.of(repository);
   const { canDelete, canEdit } = repositoryPermissions;
+  // The menu's change of the signing key needs the field to read, as its current value.
+  const canChangeSigningKey = canEdit.signingKeyId && repository.signingKeyId !== undefined;
   const name = repositoryName(repository);
 
   return (
@@ -95,9 +104,14 @@ function RepositoryDetails({ repository, extraTabs, onDeletingChange }: Reposito
           {
             id: "menu",
             element: (
-              <RepositoryActions repository={repository} onDeletingChange={onDeletingChange} />
+              <RepositoryActions
+                repository={repository}
+                canDelete={canDelete}
+                canChangeSigningKey={canChangeSigningKey}
+                onDeletingChange={onDeletingChange}
+              />
             ),
-            isVisible: canDelete,
+            isVisible: canDelete || canChangeSigningKey,
           },
         ]}
       />
@@ -177,16 +191,46 @@ function RepositoryTabs({ repositoryId, permissions, extraTabs }: RepositoryTabs
 
 type RepositoryActionsProps = {
   repository: RepositoryResponse;
+  // Whether the menu has Delete, and Change signing key.
+  canDelete: boolean;
+  canChangeSigningKey: boolean;
   // Gets the repository while its delete runs, and undefined once it failed.
   onDeletingChange: (repository: RepositoryResponse | undefined) => void;
 };
 
-// The ⋯ menu of a repository's page, with Delete, which asks first and says that everything in the
-// repository goes with it. Once the API has deleted the repository, the page goes to the list; if
-// the delete fails, which a toast reports, the dialog and the page stay.
-function RepositoryActions({ repository, onDeletingChange }: RepositoryActionsProps) {
-  const [isDeleteOpen, setDeleteOpen] = useState(false);
+// Which of the menu's dialogs is open, if any.
+type OpenDialog = "signingKey" | "delete" | undefined;
+
+// The ⋯ menu of a repository's page, with Change signing key, which opens its dialog, and Delete,
+// which asks first and says that everything in the repository goes with it. Once the API has
+// deleted the repository, the page goes to the list; if the delete fails, which a toast reports,
+// the dialog and the page stay.
+function RepositoryActions({
+  repository,
+  canDelete,
+  canChangeSigningKey,
+  onDeletingChange,
+}: RepositoryActionsProps) {
+  const [openDialog, setOpenDialog] = useState<OpenDialog>();
   const deleteRepositories = useDeleteRepositories();
+  const saveSigningKey = useSaveRepositorySigningKey(repository.id);
+  const usableKeys = useUsableSigningKeys();
+  const signingKeyId = repository.signingKeyId ?? null;
+  const { data: linkedKey } = useLiveQuery((q) =>
+    signingKeyId === null
+      ? undefined
+      : q
+          .from({ key: signingKeysCollection })
+          .where(({ key }) => eq(key.id, signingKeyId))
+          .findOne(),
+  );
+  const options = signingKeyOptions(
+    usableKeys,
+    signingKeyId === null ? undefined : { id: signingKeyId, key: linkedKey },
+  );
+  const onOpenChange = (dialog: Exclude<OpenDialog, undefined>) => (isOpen: boolean) => {
+    setOpenDialog(isOpen ? dialog : undefined);
+  };
   const navigate = useNavigate();
 
   const confirmDelete = async () => {
@@ -205,19 +249,37 @@ function RepositoryActions({ repository, onDeletingChange }: RepositoryActionsPr
         aria-label={m.repositoryActions()}
         items={[
           {
+            id: "signingKey",
+            label: m.repositoryChangeSigningKey(),
+            icon: IconSignature,
+            isVisible: canChangeSigningKey,
+            onAction: () => {
+              setOpenDialog("signingKey");
+            },
+          },
+          {
             id: "delete",
             label: m.repositoryDelete(),
             icon: IconTrash,
             variant: "danger",
+            isVisible: canDelete,
             onAction: () => {
-              setDeleteOpen(true);
+              setOpenDialog("delete");
             },
           },
         ]}
       />
+      <ChangeSigningKeyDialog
+        name={repositoryName(repository)}
+        signingKeyId={signingKeyId}
+        options={options}
+        onSave={saveSigningKey}
+        isOpen={openDialog === "signingKey"}
+        onOpenChange={onOpenChange("signingKey")}
+      />
       <ConfirmDialog
-        isOpen={isDeleteOpen}
-        onOpenChange={setDeleteOpen}
+        isOpen={openDialog === "delete"}
+        onOpenChange={onOpenChange("delete")}
         title={m.repositoryDeleteTitle({ name: repositoryName(repository) })}
         description={m.repositoryDeleteDescription()}
         confirmLabel={m.repositoryDelete()}

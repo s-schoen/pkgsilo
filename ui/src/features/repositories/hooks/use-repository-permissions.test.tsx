@@ -15,7 +15,7 @@ const internal: RepositoryResponse = {
 
 const nothing = {
   canDelete: false,
-  canEdit: { description: false },
+  canEdit: { description: false, signingKeyId: false },
   canReadDistributions: false,
   canCreateDistribution: false,
   canDeleteDistribution: false,
@@ -58,6 +58,7 @@ describe("useRepositoryPermissions", () => {
 
     expect(result.current.canCreate).toBe(true);
     expect(result.current.canCreateDescription).toBe(false);
+    expect(result.current.canCreateSigningKey).toBe(false);
   });
 
   it.each(["repository:create:name", "repository:create:format"])(
@@ -81,6 +82,15 @@ describe("useRepositoryPermissions", () => {
     expect(result.current.canCreateDescription).toBe(true);
   });
 
+  it("may create a signing key with repository:create:signingKeyId", async () => {
+    server.use(...signedIn());
+    server.use(permissions(["repository:create:signingKeyId"]));
+
+    const result = await render();
+
+    expect(result.current.canCreateSigningKey).toBe(true);
+  });
+
   it("takes a repository's permissions from its allowedActions", async () => {
     server.use(...signedIn());
     const result = await render();
@@ -88,14 +98,15 @@ describe("useRepositoryPermissions", () => {
     expect(result.current.of(internal)).toEqual({
       ...nothing,
       canDelete: true,
-      canEdit: { description: true },
+      canEdit: { description: true, signingKeyId: false },
     });
     expect(result.current.of({ ...internal, allowedActions: [] })).toEqual(nothing);
   });
 
   it.each([
     ["repository:delete", { canDelete: true }],
-    ["repository:update:description", { canEdit: { description: true } }],
+    ["repository:update:description", { canEdit: { description: true, signingKeyId: false } }],
+    ["repository:update:signingKeyId", { canEdit: { description: false, signingKeyId: true } }],
     // Reading or creating distributions shows the Distributions tab.
     ["repository:readDistributions", { canReadDistributions: true, canViewDistributions: true }],
     ["repository:createDistribution", { canCreateDistribution: true, canViewDistributions: true }],

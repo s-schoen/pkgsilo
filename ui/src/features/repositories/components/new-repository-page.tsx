@@ -14,6 +14,12 @@ import {
   newRepositoryFormSchema,
   repositoryFormats,
 } from "@/features/repositories/utils/repository-schema.ts";
+import {
+  signingKeyIdOfOption,
+  signingKeyOptions,
+  unsignedOption,
+} from "@/features/repositories/utils/repository-signing-key.ts";
+import { useUsableSigningKeys } from "@/features/signing-keys/hooks/use-usable-signing-keys.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { NewRepositoryFormValues } from "@/features/repositories/utils/repository-schema.ts";
@@ -23,7 +29,12 @@ import styles from "@/features/repositories/components/new-repository-page.modul
 // The lines that the description's text area starts with; the user can drag it larger.
 const descriptionRows = 6;
 
-const defaultValues: NewRepositoryFormValues = { name: "", format: null, description: "" };
+const defaultValues: NewRepositoryFormValues = {
+  name: "",
+  format: null,
+  description: "",
+  signingKey: unsignedOption,
+};
 
 // The format picker's options, in the locale at the time of the render.
 function formatItems() {
@@ -36,14 +47,17 @@ function formatItems() {
 
 // The page that creates a repository, at /repositories/new: it looks as the repository's page will,
 // with the name as the large title, always editing, then the format, which both can't change once
-// the repository exists, and a plain text area for the description, where the actor may set one
-// (useRepositoryPermissions). Create, or Enter in the name, submits; a taken name shows on the name's
-// field, and any other failure keeps the input after its toast. Once created, the repository's page
+// the repository exists, a plain text area for the description and a select of the key that signs
+// it, Unsigned at first, each where the actor may set it (useRepositoryPermissions); the select
+// offers the keys that the actor may link (useUsableSigningKeys). Create, or Enter in the name,
+// submits; a taken name shows on the name's field, a key that the API rejects on the select, and
+// any other failure keeps the input after its toast. Once created, the repository's page
 // replaces this one.
 export function NewRepositoryPage() {
   const navigate = useNavigate();
   const create = useCreateRepository();
-  const { canCreateDescription } = useRepositoryPermissions();
+  const { canCreateDescription, canCreateSigningKey } = useRepositoryPermissions();
+  const signingKeys = signingKeyOptions(useUsableSigningKeys());
   const form = useAppForm({
     defaultValues,
     validators: { onChange: newRepositoryFormSchema },
@@ -58,11 +72,29 @@ export function NewRepositoryPage() {
         // An empty description is none, which an actor who may not set one sends too.
         description:
           canCreateDescription && value.description !== "" ? value.description : undefined,
+        // Unsigned is none, which an actor who may not set a key sends too.
+        signingKeyId:
+          canCreateSigningKey && value.signingKey !== null
+            ? (signingKeyIdOfOption(String(value.signingKey)) ?? undefined)
+            : undefined,
       });
       if (result.status === "name-taken") {
         // The field's next valid change clears it.
         formApi.setErrorMap({
           onSubmit: { fields: { name: m.repositoryNameTaken() } },
+        });
+        return;
+      }
+      if (result.status === "signing-key-not-found" || result.status === "signing-key-expired") {
+        formApi.setErrorMap({
+          onSubmit: {
+            fields: {
+              signingKey:
+                result.status === "signing-key-expired"
+                  ? m.repositorySigningKeyExpired()
+                  : m.repositorySigningKeyNotFound(),
+            },
+          },
         });
         return;
       }
@@ -142,6 +174,23 @@ export function NewRepositoryPage() {
               <form.AppField name="description">
                 {(field) => (
                   <field.TextArea label={m.repositoryDescription()} rows={descriptionRows} />
+                )}
+              </form.AppField>
+            )}
+            {canCreateSigningKey && (
+              <form.AppField name="signingKey">
+                {(field) => (
+                  <field.Select
+                    label={m.repositorySigningKey()}
+                    description={m.repositorySigningKeyHint()}
+                    items={signingKeys}
+                  >
+                    {(item) => (
+                      <ListBoxItem id={item.id} description={item.description}>
+                        {item.label}
+                      </ListBoxItem>
+                    )}
+                  </field.Select>
                 )}
               </form.AppField>
             )}

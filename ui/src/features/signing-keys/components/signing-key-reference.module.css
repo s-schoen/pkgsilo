@@ -1,0 +1,15 @@
+.reference {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: baseline;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+/* The fingerprint's last 16 hex digits, after the name, in the monospace font. */
+.fingerprint {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}

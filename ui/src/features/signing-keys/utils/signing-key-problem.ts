@@ -7,6 +7,7 @@ export const signingKeyProblemTypes = {
   signingKeyExists: "https://pkgsilo/problems/signing-key-exists",
   signingKeyInUse: "https://pkgsilo/problems/signing-key-in-use",
   invalidSigningKey: "https://pkgsilo/problems/invalid-signing-key",
+  signingKeyExpired: "https://pkgsilo/problems/signing-key-expired",
 };
 
 // The API's 404 for a signing key that doesn't exist, or that the actor can't read, which it
@@ -33,6 +34,12 @@ export function isSigningKeyExists(error: unknown): boolean {
 export function isSigningKeyInUse(error: unknown): boolean {
   const { status, info } = apiProblem(error);
   return status === 409 && info?.type === signingKeyProblemTypes.signingKeyInUse;
+}
+
+// The API's 422 for a repository that would link a key that has expired.
+export function isSigningKeyExpired(error: unknown): boolean {
+  const { status, info } = apiProblem(error);
+  return status === 422 && info?.type === signingKeyProblemTypes.signingKeyExpired;
 }
 
 // Why the API's 422 rejects an imported key that can't sign repositories, from its detail, such as

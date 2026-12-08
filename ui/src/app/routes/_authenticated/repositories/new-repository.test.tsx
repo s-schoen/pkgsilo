@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/repositories.msw.ts";
+import { getListSigningKeysMockHandler } from "@/api/gen/client/signing-keys/signing-keys.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { m } from "@/paraglide/messages.js";
 import { renderRoute } from "@/test/render-route.tsx";
@@ -13,6 +14,7 @@ import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
 import type { CreateRepositoryRequest } from "@/api/gen/client/model/createRepositoryRequest.ts";
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
+import type { SigningKeyResponse } from "@/api/gen/client/model/signingKeyResponse.ts";
 
 const created = "00000000-0000-4000-8000-000000000442";
 
@@ -26,10 +28,37 @@ const internal: RepositoryResponse = {
   createdBy: testIdentity.id,
 };
 
-// The API's lists: the repositories, before the create, and after it the created one too; and the
-// identities that resolve who created a repository.
+// releases, which the actor may link; legacy, which has expired; and audit, which the actor may
+// only read.
+const releases: SigningKeyResponse = {
+  id: "00000000-0000-4000-8000-000000000601",
+  name: "releases",
+  fingerprint: "0123456789ABCDEF0123456789ABCDEF01234567",
+  expiresAt: null,
+  allowedActions: ["signingkey:use"],
+};
+const legacy: SigningKeyResponse = {
+  id: "00000000-0000-4000-8000-000000000602",
+  name: "legacy",
+  fingerprint: "FEDCBA9876543210FEDCBA9876543210FEDCBA98",
+  expiresAt: "2026-06-30T00:00:00Z",
+  allowedActions: ["signingkey:use"],
+};
+const audit: SigningKeyResponse = {
+  id: "00000000-0000-4000-8000-000000000603",
+  name: "audit",
+  expiresAt: null,
+  allowedActions: [],
+};
+
+// The API's lists: the repositories, before the create, and after it the created one too; the
+// identities that resolve who created a repository; and the signing keys that it may link.
 function lists(repositories: Array<RepositoryResponse> = [internal]) {
   return [
+    getListSigningKeysMockHandler({
+      data: [releases, legacy, audit],
+      pagination: { offset: 0, limit: 100, nextOffset: null },
+    }),
     getListRepositoriesMockHandler({
       data: repositories,
       pagination: { offset: 0, limit: 100, nextOffset: null },
@@ -81,6 +110,21 @@ async function pickFormat(user: ReturnType<typeof userEvent.setup>, label: strin
   await user.click(await screen.findByRole("option", { name: new RegExp(`^${label}`) }));
 }
 
+function querySigningKey() {
+  return screen.queryByRole("button", { name: new RegExp(m.repositorySigningKey()) });
+}
+
+// Opens the signing key's select and returns the labels of its options.
+async function openSigningKeys(user: ReturnType<typeof userEvent.setup>) {
+  const select = querySigningKey();
+  if (select === null) {
+    throw new Error("no signing key's select");
+  }
+  await user.click(select);
+  await screen.findByRole("listbox");
+  return screen.getAllByRole("option");
+}
+
 describe("/repositories/new", () => {
   beforeEach(() => {
     toastQueue.clear();
@@ -130,6 +174,7 @@ describe("/repositories/new", () => {
 
     await user.type(await findName(), "public");
     expect(queryDescription()).not.toBeInTheDocument();
+    expect(querySigningKey()).not.toBeInTheDocument();
     await pickFormat(user, m.repositoryFormatRpm());
     await user.click(screen.getByRole("button", { name: m.repositoryCreate() }));
 
@@ -166,6 +211,53 @@ describe("/repositories/new", () => {
       expect(router.state.location.pathname).not.toBe("/repositories/new");
     });
   });
+
+  it("offers the keys that the actor may link, and signs the repository with the picked one", async () => {
+    const bodies: Array<CreateRepositoryRequest> = [];
+    server.use(...signedIn(), ...lists(), createRepository(bodies));
+    const user = userEvent.setup();
+    renderRoute("/repositories/new");
+
+    await user.type(await findName(), "public");
+    await pickFormat(user, m.repositoryFormatDeb());
+    expect(querySigningKey()).toHaveTextContent(m.repositoryUnsigned());
+    // Unsigned, and releases: legacy has expired, and the actor may not use audit.
+    const options = await openSigningKeys(user);
+    expect(options.map((option) => option.textContent)).toEqual([
+      `${m.repositoryUnsigned()}${m.repositoryUnsignedHint()}`,
+      "releases…89ABCDEF01234567",
+    ]);
+    await user.click(options[1]);
+    await user.click(screen.getByRole("button", { name: m.repositoryCreate() }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "public" })).toBeInTheDocument();
+    expect(bodies).toEqual([{ name: "public", format: "deb", signingKeyId: releases.id }]);
+    expect(await screen.findByRole("link", { name: "releases" })).toHaveAttribute(
+      "href",
+      `/signing-keys/${releases.id}`,
+    );
+  });
+
+  it.each([
+    [404, "https://pkgsilo/problems/signing-key-not-found", m.repositorySigningKeyNotFound()],
+    [422, "https://pkgsilo/problems/signing-key-expired", m.repositorySigningKeyExpired()],
+  ])(
+    "shows a signing key that the API rejects with %i on its select",
+    async (status, type, message) => {
+      server.use(...signedIn(), ...lists(), createProblem(status, type, "Rejected"));
+      const user = userEvent.setup();
+      const { router } = renderRoute("/repositories/new");
+
+      await user.type(await findName(), "public");
+      await pickFormat(user, m.repositoryFormatDeb());
+      const options = await openSigningKeys(user);
+      await user.click(options[1]);
+      await user.click(screen.getByRole("button", { name: m.repositoryCreate() }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(router.state.location.pathname).toBe("/repositories/new");
+    },
+  );
 
   it("goes to the repository's page with only its id", async () => {
     const bodies: Array<CreateRepositoryRequest> = [];
