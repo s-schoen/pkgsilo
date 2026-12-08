@@ -20,10 +20,16 @@ var (
 	errInvalidUserID = mcpserver.DefineError("invalid_user_id",
 		"userName and userEmail can't form an OpenPGP user ID. Nothing was generated. Check them against the "+
 			"rules of signingkey_generate.")
-	// errInvalidExpiry answers a call whose expiry the key can't hold, as one that passed while the call was on
-	// its way.
+	// errInvalidExpiry answers a call whose expiry the key can't hold, as one that isn't in the future.
 	errInvalidExpiry = mcpserver.DefineError("invalid_expiry",
-		"expiresAt must be in the future, and within the 136 years that a key can last. Nothing was generated.")
+		"expiresAt must be in the future, and within the 136 years that a key can last. Nothing was generated "+
+			"or changed.")
+	// errExpiryUnchangeable answers a call that changes the expiry of a key whose primary key holds no secret
+	// material.
+	errExpiryUnchangeable = mcpserver.DefineError("expiry_unchangeable",
+		"The expiry of this key can't be changed: it holds the secret key material of its signing subkey only, "+
+			"not of its primary key, which re-issues the self-signatures. Nothing was changed. Change the expiry "+
+			"where the primary key is kept.")
 )
 
 // translateError replaces the service's errors with their tool errors. Denials are left to mcpserver.
@@ -37,6 +43,8 @@ func translateError(err error) error {
 		return errInvalidUserID
 	case errors.Is(err, service.ErrInvalidExpiry):
 		return errInvalidExpiry
+	case errors.Is(err, service.ErrExpiryUnchangeable):
+		return errExpiryUnchangeable
 	default:
 		return err
 	}

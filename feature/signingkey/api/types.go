@@ -84,6 +84,8 @@ func (r ImportSigningKeyRequest) toInput() service.ImportInput {
 type ReplaceSigningKeyRequest struct {
 	Name        string `json:"name" jsonschema:"The unique name of the key, with the rules of the name of a new key."`
 	Description string `json:"description,omitzero" jsonschema:"The description of the key, which may span lines, without control characters other than tabs and line breaks. Absent sets the empty description."`
+	// ExpiresAt is absent or null for a key that never expires. The service checks it against the current one.
+	ExpiresAt *time.Time `json:"expiresAt,omitzero" jsonschema:"When the key expires and can no longer sign. Absent or null makes it never expire. A new expiry must be in the future; the current one, even a past one, changes nothing. Changing it re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key afterwards."`
 }
 
 // Validate reports the invalid members of r as validation.Errors.
@@ -95,7 +97,7 @@ func (r ReplaceSigningKeyRequest) Validate() error {
 }
 
 func (r ReplaceSigningKeyRequest) toInput() service.SigningKeyReplacement {
-	return service.SigningKeyReplacement{Name: r.Name, Description: r.Description}
+	return service.SigningKeyReplacement{Name: r.Name, Description: r.Description, ExpiresAt: r.ExpiresAt}
 }
 
 // PatchSigningKeyRequest is the body of a request that changes some settable fields of a signing key, a JSON
@@ -103,6 +105,8 @@ func (r ReplaceSigningKeyRequest) toInput() service.SigningKeyReplacement {
 type PatchSigningKeyRequest struct {
 	Name        request.Optional[string] `json:"name,omitzero" jsonschema:"The new name, with the rules of the name of a new key."`
 	Description request.Optional[string] `json:"description,omitzero" jsonschema:"The new description, with the rules of the description of a new key."`
+	// ExpiresAt may be null, which makes the key never expire. The service checks it against the current one.
+	ExpiresAt request.Optional[*time.Time] `json:"expiresAt,omitzero" jsonschema:"The new expiry, when the key can no longer sign; null makes it never expire. A new expiry must be in the future; the current one, even a past one, changes nothing. Changing it re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key afterwards."`
 }
 
 // Validate reports the invalid members of r as validation.Errors.
@@ -114,7 +118,9 @@ func (r PatchSigningKeyRequest) Validate() error {
 }
 
 func (r PatchSigningKeyRequest) toPatch() service.SigningKeyPatch {
-	return service.SigningKeyPatch{Name: r.Name.Pointer(), Description: r.Description.Pointer()}
+	return service.SigningKeyPatch{
+		Name: r.Name.Pointer(), Description: r.Description.Pointer(), ExpiresAt: r.ExpiresAt.Nullable(),
+	}
 }
 
 // SigningKeyResponse is the representation of a signing key in responses. A field that the caller may not read is

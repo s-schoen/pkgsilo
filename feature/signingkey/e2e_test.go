@@ -67,7 +67,7 @@ type signingKeyPage struct {
 // allows, written out independently of the code: clients rely on their names.
 var allActions = []signingkeyapi.SigningKeyAction{
 	"signingkey:delete", "signingkey:update:name", "signingkey:update:description",
-	"signingkey:export", "signingkey:use",
+	"signingkey:update:expiresAt", "signingkey:export", "signingkey:use",
 }
 
 // listSigningKeys returns the signing keys at target, the list with its query, that the client may read.
@@ -88,8 +88,8 @@ func listSigningKeys(api *apitest.Client, target string) []signingKey {
 //     invalid-body, before any key is generated.
 //  4. List the keys, and find releases by its name with ?name=: releases. Find a name that no key has: none.
 //  5. Rename releases to nightly with a patch: 200 with the new name, the rest kept, and the update time
-//     advanced. Replace it without a description: 200 with an empty description. Patch a member that comes from
-//     the key: 400.
+//     advanced. Replace it without a description and with its current expiry: 200 with an empty description, and
+//     the same expiry and public key. Patch a member that comes from the key: 400.
 //  6. As ada, outside the administrators group: list the keys, and get, replace, patch, delete and export nightly: an
 //     empty list, and the same 404 signing-key-not-found, to the byte, as for a key that doesn't exist. Generate a
 //     key: 403 fields-denied pointing to name and userName.
@@ -167,9 +167,12 @@ func TestSigningKeys(t *testing.T) {
 	assert.Equal(t, releases.Fingerprint, renamed.Fingerprint)
 	assert.Equal(t, releases.PublicKey, renamed.PublicKey)
 	assert.True(t, renamed.UpdatedAt.Value.After(releases.UpdatedAt.Value), "the update time must advance")
-	nightly := api.Put(releasesPath, `{"name":"nightly"}`).DecodeResource[signingKey](http.StatusOK)
+	nightly := api.Put(releasesPath, `{"name":"nightly","expiresAt":"`+expiresAt.Format(time.RFC3339)+`"}`).
+		DecodeResource[signingKey](http.StatusOK)
 	assert.Equal(t, envelope.Visible(""), nightly.Description)
-	api.Patch(releasesPath, `{"expiresAt":null}`).AssertStatus(http.StatusBadRequest)
+	assert.Equal(t, releases.ExpiresAt, nightly.ExpiresAt)
+	assert.Equal(t, releases.PublicKey, nightly.PublicKey, "the current expiry must re-issue nothing")
+	api.Patch(releasesPath, `{"fingerprint":"`+releases.Fingerprint.Value+`"}`).AssertStatus(http.StatusBadRequest)
 	assert.Equal(t, nightly, api.Get(releasesPath).DecodeResource[signingKey](http.StatusOK))
 
 	// 6. Hidden from ada.
@@ -262,7 +265,12 @@ func importBody(t *testing.T, fields map[string]string) string {
 //     signing-key-name-taken.
 //  4. Import the key without its passphrase, with a wrong one, a public key and a revoked key: 422
 //     invalid-signing-key, each with a detail that says why. Import without a private key: 422 invalid-body.
-//  5. Import an expired key: 201, with its expiry in the past.
+//  5. Import an expired key: 201, with its expiry in the past. Patch its current expiry: 200, with the same public
+//     key. Patch another past expiry: 422 invalid-body. Extend it by a year with a patch: 200 with the new expiry,
+//     the same fingerprint, a new public key, and the update time advanced; its export parses with the new
+//     expiry. Extend it again with signingkey_update: the same as the API returns. Make it never expire with a
+//     patch of null: 200 with a null expiry. Import a key whose primary key is a stub, and change its expiry: 422
+//     invalid-body.
 //  6. As ada, outside the administrators group: import a key: 403 fields-denied pointing to name. Import the key
 //     that releases holds, hidden from ada, after being allowed to create keys: 409 signing-key-exists.
 func TestSigningKeys_Import(t *testing.T) {
@@ -333,6 +341,38 @@ func TestSigningKeys_Import(t *testing.T) {
 	if assert.NotNil(t, expired.ExpiresAt.Value) {
 		assert.True(t, expired.ExpiresAt.Value.Before(time.Now()), "the key must have expired")
 	}
+	expiredPath := signingKeysPath + "/" + expired.ID.String()
+	kept := api.Patch(expiredPath, `{"expiresAt":"`+expired.ExpiresAt.Value.Format(time.RFC3339)+`"}`).
+		DecodeResource[signingKey](http.StatusOK)
+	assert.Equal(t, expired.PublicKey, kept.PublicKey, "the current expiry must re-issue nothing")
+	api.Patch(expiredPath, `{"expiresAt":"2020-01-01T00:00:00Z"}`).AssertProblemType(invalidBody)
+	inAYear := time.Now().Add(365 * 24 * time.Hour).UTC().Truncate(time.Second)
+	extended := api.Patch(expiredPath, `{"expiresAt":"`+inAYear.Format(time.RFC3339)+`"}`).
+		DecodeResource[signingKey](http.StatusOK)
+	assert.Equal(t, envelope.Visible(&inAYear), extended.ExpiresAt)
+	assert.Equal(t, expired.Fingerprint, extended.Fingerprint)
+	assert.NotEqual(t, expired.PublicKey, extended.PublicKey, "the self-signatures must be re-issued")
+	assert.True(t, extended.UpdatedAt.Value.After(expired.UpdatedAt.Value), "the update time must advance")
+	assert.Equal(t, extended, api.Get(expiredPath).DecodeResource[signingKey](http.StatusOK))
+	exported := api.Post(expiredPath+"/export", "").
+		DecodeResource[signingkeyapi.ExportedSigningKeyResponse](http.StatusOK).PrivateKey.Value
+	key, err := openpgp.NewKeys(tracenoop.NewTracerProvider()).Parse(t.Context(), []byte(exported), nil)
+	require.NoError(t, err)
+	assert.Equal(t, expiredFingerprint, key.Fingerprint())
+	assert.Equal(t, &inAYear, key.ExpiresAt())
+	inTwoYears := inAYear.Add(365 * 24 * time.Hour)
+	updated := apptest.MCP(t, api).Call("signingkey_update",
+		`{"id":"`+expired.ID.String()+`","expiresAt":"`+inTwoYears.Format(time.RFC3339)+`"}`).Decode[signingKey]()
+	assert.Equal(t, envelope.Visible(&inTwoYears), updated.ExpiresAt)
+	assert.Equal(t, updated, api.Get(expiredPath).DecodeResource[signingKey](http.StatusOK))
+	never := api.Patch(expiredPath, `{"expiresAt":null}`).DecodeResource[signingKey](http.StatusOK)
+	assert.Equal(t, envelope.Visible[*time.Time](nil), never.ExpiresAt)
+	assert.Equal(t, expired.Fingerprint, never.Fingerprint)
+	stub := api.Post(signingKeysPath+"/import", importBody(t, map[string]string{
+		"name": "stub", "privateKey": fixture(t, "subkeys-only.asc"),
+	})).DecodeResource[signingKey](http.StatusCreated)
+	api.Patch(signingKeysPath+"/"+stub.ID.String(), `{"expiresAt":"`+inAYear.Format(time.RFC3339)+`"}`).
+		AssertProblemType(invalidBody)
 
 	// 6. As ada.
 	ada, asAda := apptest.NewIdentity(api, "ada")

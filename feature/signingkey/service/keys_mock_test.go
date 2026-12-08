@@ -7,6 +7,7 @@ package service
 import (
 	"context"
 	"pkgsilo/core/openpgp"
+	"time"
 
 	mock "github.com/stretchr/testify/mock"
 )
@@ -45,6 +46,80 @@ type MockKeys_Expecter struct {
 
 func (_m *MockKeys) EXPECT() *MockKeys_Expecter {
 	return &MockKeys_Expecter{mock: &_m.Mock}
+}
+
+// ChangeExpiry provides a mock function for the type MockKeys
+func (_mock *MockKeys) ChangeExpiry(ctx context.Context, key *openpgp.Key, expiresAt *time.Time) (*openpgp.Key, error) {
+	ret := _mock.Called(ctx, key, expiresAt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ChangeExpiry")
+	}
+
+	var r0 *openpgp.Key
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *openpgp.Key, *time.Time) (*openpgp.Key, error)); ok {
+		return returnFunc(ctx, key, expiresAt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *openpgp.Key, *time.Time) *openpgp.Key); ok {
+		r0 = returnFunc(ctx, key, expiresAt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*openpgp.Key)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *openpgp.Key, *time.Time) error); ok {
+		r1 = returnFunc(ctx, key, expiresAt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockKeys_ChangeExpiry_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ChangeExpiry'
+type MockKeys_ChangeExpiry_Call struct {
+	*mock.Call
+}
+
+// ChangeExpiry is a helper method to define mock.On call
+//   - ctx context.Context
+//   - key *openpgp.Key
+//   - expiresAt *time.Time
+func (_e *MockKeys_Expecter) ChangeExpiry(ctx any, key any, expiresAt any) *MockKeys_ChangeExpiry_Call {
+	return &MockKeys_ChangeExpiry_Call{Call: _e.mock.On("ChangeExpiry", ctx, key, expiresAt)}
+}
+
+func (_c *MockKeys_ChangeExpiry_Call) Run(run func(ctx context.Context, key *openpgp.Key, expiresAt *time.Time)) *MockKeys_ChangeExpiry_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *openpgp.Key
+		if args[1] != nil {
+			arg1 = args[1].(*openpgp.Key)
+		}
+		var arg2 *time.Time
+		if args[2] != nil {
+			arg2 = args[2].(*time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockKeys_ChangeExpiry_Call) Return(key1 *openpgp.Key, err error) *MockKeys_ChangeExpiry_Call {
+	_c.Call.Return(key1, err)
+	return _c
+}
+
+func (_c *MockKeys_ChangeExpiry_Call) RunAndReturn(run func(ctx context.Context, key *openpgp.Key, expiresAt *time.Time) (*openpgp.Key, error)) *MockKeys_ChangeExpiry_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // Generate provides a mock function for the type MockKeys

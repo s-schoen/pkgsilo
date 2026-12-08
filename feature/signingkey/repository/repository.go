@@ -20,11 +20,12 @@ type Repository interface {
 	Get(ctx context.Context, id uuid.UUID) (Record, error)
 	// ListAll returns all records, ordered by creation time.
 	ListAll(ctx context.Context) ([]Record, error)
-	// Update overwrites the name, the description, UpdatedBy and UpdatedAt of the record with update.ID and
-	// returns it as stored.
+	// Update overwrites the name, the description, the key material if update sets it, UpdatedBy and UpdatedAt
+	// of the record with update.ID and returns it as stored.
 	Update(ctx context.Context, update Update) (Record, error)
-	// Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and
-	// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept.
+	// Patch overwrites the fields that patch sets, the key material among them, UpdatedBy and UpdatedAt of the
+	// record with patch.ID and returns it as stored. It writes no other column, so that concurrent patches of
+	// other fields are kept.
 	Patch(ctx context.Context, patch Patch) (Record, error)
 	// Delete removes the record with the given ID.
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -122,16 +123,36 @@ func (r *PostgresRepository) ListAll(ctx context.Context) ([]Record, error) {
 	return recs, nil
 }
 
-// Update overwrites the name, the description, UpdatedBy and UpdatedAt of the record with update.ID and returns
-// it as stored.
+// setKey sets the columns of a KeyMaterial from the parameters $6 to $10 if $6 is true, and keeps them otherwise:
+// expires_at is nullable, so a NULL can't mean "keep" as it does with COALESCE.
+const setKey = `
+	expires_at = CASE WHEN $6::boolean THEN $7::timestamptz ELSE expires_at END,
+	public_key = CASE WHEN $6 THEN $8::text ELSE public_key END,
+	sealed_private_key = CASE WHEN $6 THEN $9::bytea ELSE sealed_private_key END,
+	secret_id = CASE WHEN $6 THEN $10::text ELSE secret_id END`
+
+// keyArgs returns the parameters $6 to $10 of setKey for key, nil to keep the key material.
+func keyArgs(key *KeyMaterial) []any {
+	if key == nil {
+		return []any{false, nil, nil, nil, nil}
+	}
+
+	return []any{true, key.ExpiresAt, key.PublicKey, key.SealedPrivateKey, key.SecretID}
+}
+
+// Update overwrites the name, the description, the key material if update sets it, UpdatedBy and UpdatedAt of
+// the record with update.ID and returns it as stored.
 func (r *PostgresRepository) Update(ctx context.Context, update Update) (Record, error) {
 	var stored row
+	args := append(
+		[]any{update.ID, update.Name, update.Description, update.UpdatedBy, update.UpdatedAt}, keyArgs(update.Key)...,
+	)
 	err := r.db.GetContext(ctx, &stored, `
 		UPDATE signing_keys
-		SET name = $2, description = $3, updated_by = $4, updated_at = $5
+		SET name = $2, description = $3, updated_by = $4, updated_at = $5,`+setKey+`
 		WHERE id = $1
 		RETURNING `+columns,
-		update.ID, update.Name, update.Description, update.UpdatedBy, update.UpdatedAt,
+		args...,
 	)
 	if err != nil {
 		return Record{}, fmt.Errorf("update signing key: %w", translateError(err))
@@ -140,19 +161,23 @@ func (r *PostgresRepository) Update(ctx context.Context, update Update) (Record,
 	return stored.record(), nil
 }
 
-// Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and returns
-// it as stored. It writes no other column, so that concurrent patches of other fields are kept.
+// Patch overwrites the fields that patch sets, the key material among them, UpdatedBy and UpdatedAt of the record
+// with patch.ID and returns it as stored. It writes no other column, so that concurrent patches of other fields
+// are kept.
 func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, error) {
 	var stored row
-	// COALESCE keeps a column whose field is nil, which only works while the columns are NOT NULL: a nullable
-	// one, such as expires_at, needs to tell "unchanged" from "set to NULL" with a parameter of its own.
+	// COALESCE keeps a column whose field is nil, which only works for NOT NULL columns; setKey keeps the
+	// nullable expires_at with a parameter of its own.
+	args := append(
+		[]any{patch.ID, patch.Name, patch.Description, patch.UpdatedBy, patch.UpdatedAt}, keyArgs(patch.Key)...,
+	)
 	err := r.db.GetContext(ctx, &stored, `
 		UPDATE signing_keys
 		SET name = COALESCE($2::text, name), description = COALESCE($3::text, description),
-			updated_by = $4, updated_at = $5
+			updated_by = $4, updated_at = $5,`+setKey+`
 		WHERE id = $1
 		RETURNING `+columns,
-		patch.ID, patch.Name, patch.Description, patch.UpdatedBy, patch.UpdatedAt,
+		args...,
 	)
 	if err != nil {
 		return Record{}, fmt.Errorf("patch signing key: %w", translateError(err))

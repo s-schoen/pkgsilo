@@ -20,9 +20,10 @@ func Docs() openapi.Section {
 		Name: "Signing keys",
 		Description: "A signing key is an OpenPGP key that signs repositories, so that apt and dnf can verify " +
 			"what they download. pkgsilo generates it, or it's imported, and keeps its private key encrypted at " +
-			"rest: no response but an export holds the private key. Its name and description can be changed; " +
-			"everything else comes from the key. Fields that the policies don't allow the caller to read are " +
-			"absent from a response.",
+			"rest: no response but an export holds the private key. Its name, description and expiry can be " +
+			"changed; everything else comes from the key. Changing the expiry re-issues the key's self-signatures " +
+			"under the same fingerprint, so clients need the refreshed public key. Fields that the policies don't " +
+			"allow the caller to read are absent from a response.",
 		Operations: []openapi.Operation{
 			{
 				Method: http.MethodGet, Pattern: "/", ID: "listSigningKeys", Summary: "List signing keys",
@@ -69,16 +70,19 @@ func Docs() openapi.Section {
 			},
 			{
 				Method: http.MethodPut, Pattern: "/{id}", ID: "replaceSigningKey", Summary: "Replace a signing key",
-				Description: "Sets every settable field of a signing key: its name and description.",
-				Parameters:  []openapi.Parameter{id},
-				Body:        openapi.JSONBody[ReplaceSigningKeyRequest]("The fields of the signing key."),
-				Responses:   []openapi.Response{openapi.Resource[SigningKeyResponse]("The changed signing key.")},
-				Problems:    writeProblems,
+				Description: "Sets every settable field of a signing key: its name, description and expiry. A new " +
+					"expiry re-issues the key's self-signatures under the same fingerprint, so clients need the " +
+					"refreshed public key; it's answered with invalid-body if it isn't in the future, or if the key " +
+					"holds no secret key material for its primary key.",
+				Parameters: []openapi.Parameter{id},
+				Body:       openapi.JSONBody[ReplaceSigningKeyRequest]("The fields of the signing key."),
+				Responses:  []openapi.Response{openapi.Resource[SigningKeyResponse]("The changed signing key.")},
+				Problems:   writeProblems,
 			},
 			{
 				Method: http.MethodPatch, Pattern: "/{id}", ID: "patchSigningKey", Summary: "Change a signing key",
 				Description: "Changes the fields of a signing key that the JSON Merge Patch sets, and keeps the " +
-					"others.",
+					"others. A new expiry is changed as by replacing the key.",
 				Parameters: []openapi.Parameter{id},
 				Body:       openapi.MergePatchBody[PatchSigningKeyRequest]("The fields to change."),
 				Responses:  []openapi.Response{openapi.Resource[SigningKeyResponse]("The changed signing key.")},

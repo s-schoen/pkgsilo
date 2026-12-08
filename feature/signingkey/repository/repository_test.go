@@ -174,6 +174,53 @@ func TestPostgresRepository_Update(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
+// newKeyMaterial returns key material that differs from that of newRecord in every column, expiring at
+// expiresAt.
+func newKeyMaterial(expiresAt *time.Time) *KeyMaterial {
+	return &KeyMaterial{
+		ExpiresAt:        expiresAt,
+		PublicKey:        "-----BEGIN PGP PUBLIC KEY BLOCK-----\nre-signed\n",
+		SealedPrivateKey: []byte{0x80, 0x00, 0xfe},
+		SecretID:         "fedcba9876543210",
+	}
+}
+
+// withKey returns rec with the key material of key.
+func withKey(rec Record, key *KeyMaterial) Record {
+	rec.ExpiresAt, rec.PublicKey = key.ExpiresAt, key.PublicKey
+	rec.SealedPrivateKey, rec.SecretID = key.SealedPrivateKey, key.SecretID
+
+	return rec
+}
+
+// TestPostgresRepository_Update_Key checks that an update with key material rewrites it with the other columns,
+// an expiry of never included.
+func TestPostgresRepository_Update_Key(t *testing.T) {
+	t.Parallel()
+	for name, expiresAt := range map[string]*time.Time{"expiry": new(baseTime.Add(time.Hour)), "never": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo := newTestRepo(t)
+			rec := insert(t, repo, newRecord("releases", baseTime))
+			update := Update{
+				ID: rec.ID, Name: "nightly", Description: "Nightly", Key: newKeyMaterial(expiresAt),
+				UpdatedBy: uuid.NewV4(), UpdatedAt: baseTime.Add(time.Hour),
+			}
+			want := withKey(rec, update.Key)
+			want.Name, want.Description = update.Name, update.Description
+			want.UpdatedBy, want.UpdatedAt = update.UpdatedBy, update.UpdatedAt
+
+			stored, err := repo.Update(t.Context(), update)
+			require.NoError(t, err)
+			assert.Equal(t, want, stored)
+
+			got, err := repo.Get(t.Context(), rec.ID)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
 func TestPostgresRepository_Update_DuplicateName(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)
@@ -226,6 +273,45 @@ func TestPostgresRepository_Patch(t *testing.T) {
 			}
 			want := rec
 			want.Name, want.Description = tt.wantName, tt.wantDescription
+			want.UpdatedBy, want.UpdatedAt = patch.UpdatedBy, patch.UpdatedAt
+
+			stored, err := repo.Patch(t.Context(), patch)
+			require.NoError(t, err)
+			assert.Equal(t, want, stored)
+
+			got, err := repo.Get(t.Context(), rec.ID)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// TestPostgresRepository_Patch_Key checks that a patch with key material rewrites it and keeps the fields that it
+// leaves out, and that one without keeps the key material, an expiry of never included.
+func TestPostgresRepository_Patch_Key(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		expiresAt *time.Time
+		key       *KeyMaterial
+	}{
+		{name: "expiry", expiresAt: new(baseTime), key: newKeyMaterial(new(baseTime.Add(time.Hour)))},
+		{name: "never", expiresAt: new(baseTime), key: newKeyMaterial(nil)},
+		{name: "from never", key: newKeyMaterial(new(baseTime.Add(time.Hour)))},
+		{name: "kept never"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newTestRepo(t)
+			rec := newRecord("releases", baseTime)
+			rec.ExpiresAt = tt.expiresAt
+			rec = insert(t, repo, rec)
+			patch := Patch{ID: rec.ID, Key: tt.key, UpdatedBy: uuid.NewV4(), UpdatedAt: baseTime.Add(time.Hour)}
+			want := rec
+			if tt.key != nil {
+				want = withKey(rec, tt.key)
+			}
 			want.UpdatedBy, want.UpdatedAt = patch.UpdatedBy, patch.UpdatedAt
 
 			stored, err := repo.Patch(t.Context(), patch)

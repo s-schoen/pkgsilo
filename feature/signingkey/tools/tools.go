@@ -24,8 +24,8 @@ func New(svc service.SigningKeyService) *Tools {
 const (
 	// signingKeyTerm says what a signing key is, and what no tool does.
 	signingKeyTerm = "A signing key is an OpenPGP key that signs repositories, so that apt and dnf can verify " +
-		"what they download; clients import its public key. Its name and description can be changed, everything " +
-		"else comes from the key. No tool imports or exports a key, since its private key would pass through " +
+		"what they download; clients import its public key. Its name, description and expiry can be changed, " +
+		"everything else comes from the key. No tool imports or exports a key, since its private key would pass through " +
 		"your context: use the REST API's POST /api/v1/signing-keys/import and " +
 		"POST /api/v1/signing-keys/{id}/export for that. "
 	// masking says what the output holds.
@@ -65,8 +65,12 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 	}, t.generate)
 	reg.Add(mcpserver.Tool{
 		Name: "signingkey_update",
-		Description: "Changes the name or the description of a signing key and returns it. " + signingKeyTerm +
-			"Leave both out to change nothing. " + masking + notFound + nameTaken + mcpserver.WriteErrorsDescription,
+		Description: "Changes the name, the description or the expiry of a signing key and returns it. " +
+			signingKeyTerm + "Leave them all out to change nothing. A new expiry re-issues the key's " +
+			"self-signatures under the same fingerprint, so clients need its refreshed public key afterwards. " +
+			masking + notFound + nameTaken + "Fails with invalid_expiry if expiresAt isn't in the future, and with " +
+			"expiry_unchangeable if the key holds no secret key material for its primary key; nothing is changed " +
+			"then. " + mcpserver.WriteErrorsDescription,
 		Kind:       mcpserver.Write,
 		Idempotent: true,
 	}, t.update)

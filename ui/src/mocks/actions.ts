@@ -112,6 +112,7 @@ export const allActions: ReadonlyArray<string> = [
   "signingkey:create:expiresAt",
   "signingkey:update:name",
   "signingkey:update:description",
+  "signingkey:update:expiresAt",
 ];
 
 // The types whose resources an identity owns: their actions are listed with the permissions

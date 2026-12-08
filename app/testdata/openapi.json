@@ -48,7 +48,7 @@
     },
     {
       "name": "Signing keys",
-      "description": "A signing key is an OpenPGP key that signs repositories, so that apt and dnf can verify what they download. pkgsilo generates it, or it's imported, and keeps its private key encrypted at rest: no response but an export holds the private key. Its name and description can be changed; everything else comes from the key. Fields that the policies don't allow the caller to read are absent from a response."
+      "description": "A signing key is an OpenPGP key that signs repositories, so that apt and dnf can verify what they download. pkgsilo generates it, or it's imported, and keeps its private key encrypted at rest: no response but an export holds the private key. Its name, description and expiry can be changed; everything else comes from the key. Changing the expiry re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key. Fields that the policies don't allow the caller to read are absent from a response."
     }
   ],
   "paths": {
@@ -9969,7 +9969,7 @@
           "Signing keys"
         ],
         "summary": "Change a signing key",
-        "description": "Changes the fields of a signing key that the JSON Merge Patch sets, and keeps the others.",
+        "description": "Changes the fields of a signing key that the JSON Merge Patch sets, and keeps the others. A new expiry is changed as by replacing the key.",
         "operationId": "patchSigningKey",
         "parameters": [
           {
@@ -10239,7 +10239,7 @@
           "Signing keys"
         ],
         "summary": "Replace a signing key",
-        "description": "Sets every settable field of a signing key: its name and description.",
+        "description": "Sets every settable field of a signing key: its name, description and expiry. A new expiry re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key; it's answered with invalid-body if it isn't in the future, or if the key holds no secret key material for its primary key.",
         "operationId": "replaceSigningKey",
         "parameters": [
           {
@@ -11357,6 +11357,14 @@
           "description": {
             "type": "string",
             "description": "The new description, with the rules of the description of a new key."
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The new expiry, when the key can no longer sign; null makes it never expire. A new expiry must be in the future; the current one, even a past one, changes nothing. Changing it re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key afterwards.",
+            "format": "date-time"
           }
         },
         "additionalProperties": false
@@ -11536,6 +11544,14 @@
           "description": {
             "type": "string",
             "description": "The description of the key, which may span lines, without control characters other than tabs and line breaks. Absent sets the empty description."
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When the key expires and can no longer sign. Absent or null makes it never expire. A new expiry must be in the future; the current one, even a past one, changes nothing. Changing it re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key afterwards.",
+            "format": "date-time"
           }
         },
         "required": [
@@ -11722,6 +11738,7 @@
                 "signingkey:delete",
                 "signingkey:update:name",
                 "signingkey:update:description",
+                "signingkey:update:expiresAt",
                 "signingkey:export",
                 "signingkey:use"
               ]
