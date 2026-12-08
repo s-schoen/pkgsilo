@@ -19,8 +19,9 @@ export type DistributionPage = { data: Array<DistributionResponse>; pagination: 
 // them: the store checks them, as the API does, so they may be of any type.
 type RepositoryBody = Record<string, unknown>;
 
-// The kind of a write's body: a create sets every field, a replace only the description, which it
-// empties when the body leaves it out, and a merge patch only the description, if it sets it.
+// The kind of a write's body: a create sets every field; a replace the description and the
+// signing key, emptying the description and unlinking the key that it leaves out; a merge patch
+// only those it holds.
 export type RepositoryWrite = "create" | "replace" | "patch";
 
 // The repositories and their distributions, as the API stores them, in the order of creation. Who
@@ -42,6 +43,8 @@ export type RepositoriesStore = {
   patch: (id: string, body: RepositoryBody) => StoreResult<RepositoryResponse>;
   // Deletes the repository with this id and its distributions.
   remove: (id: string) => StoreResult<undefined>;
+  // Whether a repository links the signing key with this id, which the key's delete refuses.
+  linksSigningKey: (signingKeyId: string) => boolean;
   // A page of the repository's distributions, in the order they were created.
   listDistributions: (repositoryId: string, page: PageRequest) => StoreResult<DistributionPage>;
   // The problem of an invalid body of a distribution's create, which it would answer, if any.
@@ -105,6 +108,8 @@ export const distributionNotFound: Problem = {
 const namePattern = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
 const maxNameLength = 64;
 const formats: ReadonlyArray<string> = ["deb", "rpm"];
+// A UUID, as the API decodes a signing key's id.
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // A control character other than a tab or a line break.
 const controlCharacter = /[^\P{Cc}\t\n\r]/u;
 
@@ -129,6 +134,8 @@ const fieldRules = {
     controlCharacter.test(value)
       ? "must not contain control characters other than tabs and line breaks"
       : undefined,
+  // An id that isn't a UUID is a body that the API can't decode, which validate answers.
+  signingKeyId: () => undefined,
 };
 
 type Field = keyof typeof fieldRules;
@@ -136,9 +143,9 @@ type Field = keyof typeof fieldRules;
 // The fields of each write's body: the name and the format are fixed at creation, so a replace or a
 // patch that sends them is a body that the API can't decode, as it rejects unknown members.
 const writeFields: Record<RepositoryWrite, ReadonlyArray<Field>> = {
-  create: ["name", "format", "description"],
-  replace: ["description"],
-  patch: ["description"],
+  create: ["name", "format", "description", "signingKeyId"],
+  replace: ["description", "signingKeyId"],
+  patch: ["description", "signingKeyId"],
 };
 
 // The fields that a write's body must hold: a create's name and format.
@@ -146,8 +153,9 @@ const requiredFields: ReadonlyArray<Field> = ["name", "format"];
 
 // The problem of body's fields, if any. A member that the write doesn't take, or a field of the
 // wrong type, is a 400, as the API can't decode it; a missing name or format of a create is blank;
-// a merge patch's null, which would remove the description, can't be. A create's null description
-// is one left out, as the API's optional member reads it.
+// a merge patch's null, which would remove the description, can't be, while its null signing key
+// unlinks it. A create's null member is one left out, as the API's optional member reads it. A
+// signing key's id that isn't a UUID is a 400 too.
 function validate(body: RepositoryBody, write: RepositoryWrite): Problem | undefined {
   const fields = writeFields[write];
   if (Object.keys(body).some((member) => !fields.includes(member as Field))) {
@@ -159,12 +167,15 @@ function validate(body: RepositoryBody, write: RepositoryWrite): Problem | undef
     if (value !== undefined && value !== null && typeof value !== "string") {
       return badRequest;
     }
+    if (field === "signingKeyId" && typeof value === "string" && !uuidPattern.test(value)) {
+      return badRequest;
+    }
     let detail: string | undefined;
     if (typeof value === "string") {
       detail = fieldRules[field](value);
     } else if (requiredFields.includes(field) && write === "create") {
       detail = "cannot be blank";
-    } else if (value === null && write === "patch") {
+    } else if (value === null && write === "patch" && field !== "signingKeyId") {
       detail = "cannot be null";
     }
     if (detail !== undefined) {
@@ -187,6 +198,11 @@ function validateDistribution(body: RepositoryBody): Problem | undefined {
   return detail === undefined
     ? undefined
     : invalidBody([{ pointer: memberPointer("name"), detail }]);
+}
+
+// The signing key that body links, null for none.
+function signingKeyIdOf(body: RepositoryBody): string | null {
+  return typeof body.signingKeyId === "string" ? body.signingKeyId : null;
 }
 
 // An in-memory store of repositories that answers as the API's repositories do, for the mock API
@@ -212,8 +228,9 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
   const isTaken = (name: string) =>
     [...repositories.values()].some((repository) => repository.name === name);
 
-  // Writes the description of the repository id, as actorId at now. A patch that leaves the
-  // description out changes nothing, as the API's doesn't; a replace that leaves it out empties it.
+  // Writes the description and the signing key of the repository id, as actorId at now. A patch
+  // that leaves both out changes nothing, as the API's doesn't; a replace that leaves the
+  // description out empties it, and one that leaves the signing key out unlinks it.
   const write = (
     id: string,
     body: RepositoryBody,
@@ -227,13 +244,18 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
     if (current === undefined) {
       return { ok: false, problem: repositoryNotFound };
     }
-    const description = typeof body.description === "string" ? body.description : undefined;
-    if (kind === "patch" && description === undefined) {
+    const sets = (field: Field) => kind === "replace" || body[field] !== undefined;
+    if (!sets("description") && !sets("signingKeyId")) {
       return { ok: true, value: { ...current } };
     }
     const changed: RepositoryResponse = {
       ...current,
-      description: description ?? "",
+      description: sets("description")
+        ? typeof body.description === "string"
+          ? body.description
+          : ""
+        : current.description,
+      signingKeyId: sets("signingKeyId") ? signingKeyIdOf(body) : current.signingKeyId,
       updatedBy: actorId(),
       updatedAt: now().toISOString(),
     };
@@ -279,6 +301,7 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
         name,
         format,
         description: typeof body.description === "string" ? body.description : "",
+        signingKeyId: signingKeyIdOf(body),
         createdBy: actorId(),
         updatedBy: actorId(),
         createdAt: at,
@@ -299,6 +322,9 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
       distributions = distributions.filter((distribution) => distribution.repositoryId !== id);
       return { ok: true, value: undefined };
     },
+
+    linksSigningKey: (signingKeyId) =>
+      [...repositories.values()].some((repository) => repository.signingKeyId === signingKeyId),
 
     listDistributions: (repositoryId, page) => {
       if (!repositories.has(repositoryId)) {

@@ -10,12 +10,13 @@ import {
 import { getPassword, setPassword } from "@/api/gen/client/passwords/passwords.ts";
 import { listPermissions } from "@/api/gen/client/permissions/permissions.ts";
 import { listPolicies } from "@/api/gen/client/policies/policies.ts";
-import { listRepositories } from "@/api/gen/client/repositories/repositories.ts";
+import { listRepositories, patchRepository } from "@/api/gen/client/repositories/repositories.ts";
 import {
   createSession,
   deleteCurrentSession,
   getCurrentSession,
 } from "@/api/gen/client/sessions/sessions.ts";
+import { deleteSigningKey, listSigningKeys } from "@/api/gen/client/signing-keys/signing-keys.ts";
 import { allActions } from "@/mocks/actions.ts";
 import { fixedPassword } from "@/mocks/credentials-data.ts";
 import { fixedGroups } from "@/mocks/groups-data.ts";
@@ -23,6 +24,7 @@ import { createHandlers } from "@/mocks/handlers.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
 import { fixedPolicies } from "@/mocks/policies-data.ts";
 import { fixedRepositories } from "@/mocks/repositories-data.ts";
+import { fixedSigningKeys } from "@/mocks/signing-keys-data.ts";
 import { errorOf } from "@/test/api-error.ts";
 import { server } from "@/test/server.ts";
 
@@ -52,6 +54,14 @@ describe("createHandlers", () => {
 
     expect(session.data.data.identityId).toBe(adminId);
     expect(await permissions()).toEqual(allActions);
+    expect(await permissions()).toEqual(
+      expect.arrayContaining([
+        "signingkey:create:name",
+        "signingkey:create:description",
+        "signingkey:create:userIds",
+        "signingkey:create:expiresAt",
+      ]),
+    );
     expect(await permissions("me")).toEqual(
       allActions.filter(
         (action) => action.startsWith("apikey:create:") || action.startsWith("password:"),
@@ -170,6 +180,45 @@ describe("createHandlers", () => {
     expect((await listRepositories()).data.data[0].allowedActions).toEqual([
       "repository:readDistributions",
     ]);
+  });
+
+  it("serves the fixed signing keys, with the actions of the persona", async () => {
+    const asAdmin = (await listSigningKeys()).data.data;
+
+    expect(asAdmin.map(({ id }) => id)).toEqual(fixedSigningKeys.map(({ id }) => id));
+    expect(asAdmin[0].allowedActions).toEqual([
+      "signingkey:delete",
+      "signingkey:update:name",
+      "signingkey:update:description",
+      "signingkey:update:expiresAt",
+      "signingkey:export",
+      "signingkey:use",
+    ]);
+    await signInAs("reader");
+
+    expect((await listSigningKeys()).data.data[0].allowedActions).toEqual([]);
+    expect(await permissions()).not.toContain("signingkey:create:name");
+  });
+
+  it("deletes a signing key only once no repository links it", async () => {
+    const [releases] = fixedSigningKeys;
+    const linking = fixedRepositories.filter(({ signingKeyId }) => signingKeyId === releases.id);
+
+    expect(await errorOf(deleteSigningKey(releases.id))).toMatchObject({
+      status: 409,
+      info: { type: "https://pkgsilo/problems/signing-key-in-use" },
+    });
+    for (const { id } of linking) {
+      await patchRepository(id, { signingKeyId: null });
+    }
+
+    expect((await deleteSigningKey(releases.id)).status).toBe(204);
+    expect(
+      await errorOf(patchRepository(linking[0].id, { signingKeyId: releases.id })),
+    ).toMatchObject({
+      status: 404,
+      info: { type: "https://pkgsilo/problems/signing-key-not-found" },
+    });
   });
 
   it("lists only the actor's own permissions", async () => {

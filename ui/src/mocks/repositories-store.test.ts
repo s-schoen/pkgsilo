@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { adminId } from "@/mocks/identities-data.ts";
+import { badRequest } from "@/mocks/problems.ts";
 import { fixedDistributions, fixedRepositories } from "@/mocks/repositories-data.ts";
 import { createRepositoriesStore } from "@/mocks/repositories-store.ts";
 
@@ -13,6 +14,7 @@ const newId = "00000000-0000-4000-8000-0000000000bb";
 const unknownId = "00000000-0000-4000-8000-0000000000ff";
 const at = new Date("2026-12-03T12:00:00Z");
 const page = { offset: 0, limit: 10 };
+const keyId = "00000000-0000-4000-8000-0000000000cc";
 
 const internal: RepositoryResponse = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -132,6 +134,7 @@ describe("createRepositoriesStore", () => {
       name: "public",
       format: "rpm",
       description: "",
+      signingKeyId: null,
       createdBy: actorId,
       updatedBy: actorId,
       createdAt: at.toISOString(),
@@ -214,6 +217,44 @@ describe("createRepositoriesStore", () => {
     expect(valueOf(store.replace(internal.id, { description: "New" })).description).toBe("New");
     expect(valueOf(store.replace(internal.id, {})).description).toBe("");
     expect(problemOf(store.replace(unknownId, {}))).toMatchObject({ status: 404 });
+  });
+
+  it("links, keeps and unlinks a signing key", () => {
+    const store = storeOf();
+
+    const created = valueOf(store.create({ name: "signed", format: "deb", signingKeyId: keyId }));
+    expect(created.signingKeyId).toBe(keyId);
+    expect(store.linksSigningKey(keyId)).toBe(true);
+    expect(
+      valueOf(storeOf().create({ name: "plain", format: "deb", signingKeyId: null })),
+    ).toMatchObject({ signingKeyId: null });
+
+    expect(valueOf(store.patch(created.id, { description: "Kept" })).signingKeyId).toBe(keyId);
+    expect(valueOf(store.patch(created.id, { signingKeyId: null })).signingKeyId).toBeNull();
+    expect(store.linksSigningKey(keyId)).toBe(false);
+
+    expect(valueOf(store.replace(created.id, { signingKeyId: keyId })).signingKeyId).toBe(keyId);
+    expect(valueOf(store.replace(created.id, { description: "Unlinked" }))).toMatchObject({
+      description: "Unlinked",
+      signingKeyId: null,
+    });
+  });
+
+  it("answers a signing key's id that isn't a UUID with 400", () => {
+    const store = storeOf();
+
+    expect(problemOf(store.create({ name: "x", format: "deb", signingKeyId: "key" }))).toEqual(
+      badRequest,
+    );
+    expect(problemOf(store.patch(internal.id, { signingKeyId: 1 }))).toEqual(badRequest);
+  });
+
+  it("drops the link of a removed repository", () => {
+    const store = storeOf([{ ...internal, signingKeyId: keyId }], []);
+
+    expect(store.linksSigningKey(keyId)).toBe(true);
+    valueOf(store.remove(internal.id));
+    expect(store.linksSigningKey(keyId)).toBe(false);
   });
 
   it("removes a repository", () => {

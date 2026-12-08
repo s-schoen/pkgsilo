@@ -16,6 +16,8 @@ import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
 import { fixedRepositories } from "@/mocks/repositories-data.ts";
 import { createRepositoriesHandlers } from "@/mocks/repositories-handlers.ts";
 import { createRepositoriesStore } from "@/mocks/repositories-store.ts";
+import { fixedSigningKeys } from "@/mocks/signing-keys-data.ts";
+import { createSigningKeysStore } from "@/mocks/signing-keys-store.ts";
 import { errorOf } from "@/test/api-error.ts";
 import { server } from "@/test/server.ts";
 
@@ -38,6 +40,9 @@ function fixedRepository(name: string): RepositoryResponse {
 }
 
 const internal = fixedRepository("internal");
+const thirdParty = fixedRepository("third-party");
+// releases never expires, so linking it never fails on the clock; nightly-2025 expired.
+const [releases, , expired] = fixedSigningKeys;
 
 // Serves the fixed repositories to actor.
 function serveAs(actor: Actor) {
@@ -125,6 +130,53 @@ describe("createRepositoriesHandlers", () => {
     const replaced = await replaceRepository(internal.id, {});
     expect(replaced.data.data.description).toBe("");
     expect((await getRepository(internal.id)).data.data.description).toBe("");
+  });
+
+  it("links a signing key, and keeps or unlinks the current one with the field action alone", async () => {
+    const created = await createRepository({
+      name: "qa",
+      format: "deb",
+      signingKeyId: releases.id,
+    });
+    expect(created.data.data.signingKeyId).toBe(releases.id);
+
+    const linked = await patchRepository(thirdParty.id, { signingKeyId: releases.id });
+    expect(linked.data.data.signingKeyId).toBe(releases.id);
+    expect((await getRepository(thirdParty.id)).data.data.signingKeyId).toBe(releases.id);
+
+    const unlinked = await replaceRepository(thirdParty.id, { description: "Unsigned" });
+    expect(unlinked.data.data.signingKeyId).toBeNull();
+  });
+
+  it("answers a missing signing key with 404 and an expired one with 422", async () => {
+    for (const request of [
+      createRepository({ name: "qa", format: "deb", signingKeyId: unknownId }),
+      patchRepository(internal.id, { signingKeyId: unknownId }),
+    ]) {
+      expect(await errorOf(request)).toMatchObject({
+        status: 404,
+        info: { type: "https://pkgsilo/problems/signing-key-not-found" },
+      });
+    }
+    expect(
+      await errorOf(replaceRepository(internal.id, { signingKeyId: expired.id })),
+    ).toMatchObject({
+      status: 422,
+      info: { type: "https://pkgsilo/problems/signing-key-expired" },
+    });
+  });
+
+  it("keeps a current signing key that expired since", async () => {
+    const keys = createSigningKeysStore({ actorId: () => adminId });
+    const repositories = createRepositoriesStore({
+      actorId: () => adminId,
+      repositories: [{ ...internal, signingKeyId: expired.id }],
+    });
+    server.use(...createRepositoriesHandlers(repositories, () => admin, {}, keys));
+
+    const kept = await replaceRepository(internal.id, { signingKeyId: expired.id });
+
+    expect(kept.data.data.signingKeyId).toBe(expired.id);
   });
 
   it("answers a missing repository with 404", async () => {
@@ -237,6 +289,13 @@ describe("createRepositoriesHandlers for the reader and self", () => {
       info: {
         type: "https://pkgsilo/problems/fields-denied",
         errors: [{ pointer: "#/name" }, { pointer: "#/format" }, { pointer: "#/description" }],
+      },
+    });
+    expect(await errorOf(patchRepository(internal.id, { signingKeyId: null }))).toMatchObject({
+      status: 403,
+      info: {
+        type: "https://pkgsilo/problems/fields-denied",
+        errors: [{ pointer: "#/signingKeyId" }],
       },
     });
     expect(await errorOf(patchRepository(internal.id, { description: "x" }))).toMatchObject({
