@@ -182,6 +182,8 @@
      the column of a property's icon and label in it. */
   --size-detail-sidebar: 20rem;
   --size-property-label: 8rem;
+  /* The armored public key on a signing key's page, which scrolls past it. */
+  --size-public-key-max: 24rem;
 
   /* The widths of a dialog, an alert dialog and a toast. */
   --size-dialog-sm: 36rem;

@@ -4,19 +4,22 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { InlineEditError } from "@/components/ui/inline-edit";
 import { TextArea } from "@/components/ui/text-field";
-import { repositoryDescriptionSchema } from "@/features/repositories/utils/repository-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
-import styles from "@/features/repositories/components/repository-description.module.css";
+import type { z } from "zod/v4";
 
-type RepositoryDescriptionProps = {
-  // The repository's description, as the API holds it: empty when it has none.
+import styles from "@/components/description/description-section.module.css";
+
+type DescriptionSectionProps = {
+  // The object's description, as the API holds it: empty when it has none.
   description: string;
+  // The rules of a description of this kind of object, whose messages show under the editor.
+  schema: z.ZodType<string>;
   // Whether the actor may change the description: without it, there's no Edit button.
   canEdit?: boolean;
-  // Saves the changed description, as useSaveRepositoryDescription does. It rejects with
-  // InlineEditError to show its message under the field; any other rejection is the caller's to
-  // report, as with a toast. Either way the editor keeps the draft.
+  // Saves the changed description, as useSaveRepositoryDescription does for a repository. It
+  // rejects with InlineEditError to show its message under the field; any other rejection is the
+  // caller's to report, as with a toast. Either way the editor keeps the draft.
   onSave?: (description: string) => Promise<void>;
 };
 
@@ -24,18 +27,18 @@ type RepositoryDescriptionProps = {
 const minRows = 4;
 const maxRows = 20;
 
-// A repository's description on its page, under a section heading: the raw text, with its line
-// breaks and indentation as written, since it may hold Markdown that the UI doesn't render yet; a
-// note where it's empty.
+// An object's description on its details page, as a repository's or a signing key's, under a
+// section heading: the raw text, with its line breaks and indentation as written, since it may hold
+// Markdown that the UI doesn't render yet; a note where it's empty.
 //
 // Where the actor may change it, Edit swaps the text for a plain text area with Save and Cancel:
-// Cancel discards the draft, Save checks it (repositoryDescriptionSchema) and saves it through
-// onSave. A failed save keeps the draft and the edit mode, so that nothing the user wrote is lost.
-export function RepositoryDescription({
+// Cancel discards the draft, Save checks it (schema) and saves it through onSave. A failed save keeps the draft and the edit mode, so that nothing the user wrote is lost.
+export function DescriptionSection({
   description,
+  schema,
   canEdit = false,
   onSave,
-}: RepositoryDescriptionProps) {
+}: DescriptionSectionProps) {
   const headingId = useId();
   // The description that the user is writing, or undefined outside the edit mode.
   const [draft, setDraft] = useState<string>();
@@ -66,7 +69,7 @@ export function RepositoryDescription({
     if (draft === undefined) {
       return;
     }
-    const checked = repositoryDescriptionSchema.safeParse(draft);
+    const checked = schema.safeParse(draft);
     if (!checked.success) {
       setError(checked.error.issues[0]?.message);
       return;
@@ -93,7 +96,7 @@ export function RepositoryDescription({
     <section className={styles.section} aria-labelledby={headingId}>
       <div className={styles.header}>
         <h2 id={headingId} className={styles.heading}>
-          {m.repositoryDescription()}
+          {m.description()}
         </h2>
         {canEdit && !isEditing && (
           <Button
@@ -105,7 +108,7 @@ export function RepositoryDescription({
               setDraft(description);
             }}
           >
-            {m.repositoryDescriptionEdit()}
+            {m.descriptionEdit()}
           </Button>
         )}
       </div>
@@ -113,7 +116,7 @@ export function RepositoryDescription({
         <>
           <TextArea
             ref={textArea}
-            label={m.repositoryDescription()}
+            label={m.description()}
             isLabelHidden
             rows={Math.min(Math.max(description.split("\n").length + 1, minRows), maxRows)}
             value={draft}
@@ -130,12 +133,12 @@ export function RepositoryDescription({
               {m.cancel()}
             </Button>
             <Button isPending={isSaving} onPress={() => void save()}>
-              {m.repositoryDescriptionSave()}
+              {m.descriptionSave()}
             </Button>
           </div>
         </>
       ) : description === "" ? (
-        <p className={styles.empty}>{m.repositoryDescriptionEmpty()}</p>
+        <p className={styles.empty}>{m.descriptionEmpty()}</p>
       ) : (
         <p className={styles.text}>{description}</p>
       )}

@@ -1,0 +1,73 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.heading {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+/* The rows, one below the other: each its label above its value. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.value {
+  min-inline-size: 0;
+  margin: 0;
+  color: var(--color-text);
+}
+
+/* A value or a label with its copy button at its end. */
+.inline {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.fingerprint {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.userIds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+/* The armored text as it is, in a block that scrolls once it's taller than its token. */
+.publicKey {
+  max-block-size: var(--size-public-key-max);
+  padding: var(--space-3);
+  margin: 0;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  white-space: pre;
+  background: var(--color-layer-1);
+  border: var(--border-width) solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+}

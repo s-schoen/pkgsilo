@@ -4,6 +4,7 @@ import { eq, useLiveQuery } from "@tanstack/react-db";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { DescriptionSection } from "@/components/description/description-section.tsx";
 import { NotFound } from "@/components/errors/not-found.tsx";
 import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
@@ -12,12 +13,12 @@ import { ActionMenu } from "@/components/ui/menu";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import { DistributionsTab } from "@/features/repositories/components/distributions-tab.tsx";
-import { RepositoryDescription } from "@/features/repositories/components/repository-description.tsx";
 import { RepositoryProperties } from "@/features/repositories/components/repository-properties.tsx";
 import { useDeleteRepositories } from "@/features/repositories/hooks/use-delete-repositories.ts";
 import { useRepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
 import { useSaveRepositoryDescription } from "@/features/repositories/hooks/use-save-repository-description.ts";
 import { repositoryName } from "@/features/repositories/utils/repository-name.ts";
+import { repositoryDescriptionSchema } from "@/features/repositories/utils/repository-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
@@ -105,8 +106,9 @@ function RepositoryDetails({ repository, extraTabs, onDeletingChange }: Reposito
         sidebar={<RepositoryProperties repository={repository} />}
       >
         {repository.description !== undefined && (
-          <RepositoryDescription
+          <DescriptionSection
             description={repository.description}
+            schema={repositoryDescriptionSchema}
             canEdit={canEdit.description}
             onSave={save}
           />

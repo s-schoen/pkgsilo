@@ -1,8 +1,9 @@
 import { expect, fn, waitFor } from "storybook/test";
+import { z } from "zod/v4";
 
 import preview from "#.storybook/preview";
+import { DescriptionSection } from "@/components/description/description-section.tsx";
 import { InlineEditError } from "@/components/ui/inline-edit";
-import { RepositoryDescription } from "@/features/repositories/components/repository-description.tsx";
 import { m } from "@/paraglide/messages.js";
 
 const description = `# Internal
@@ -15,35 +16,40 @@ Packages that the team builds for its own servers:
 // What the stories type into the editor, and the server's reason for rejecting it.
 const text = {
   added: "\n\nPublished by CI.",
-  serverError: m.repositoryDescriptionInvalid(),
+  serverError: "The server rejects this description.",
+  invalid: "Use no control characters.",
 };
 
+// The rules of a description in the stories: no control characters other than tabs and line
+// breaks, as the API's descriptions.
+const schema = z.string().refine((value) => !/[^\P{Cc}\t\n\r]/u.test(value), {
+  error: () => text.invalid,
+});
+
 const meta = preview.meta({
-  component: RepositoryDescription,
-  args: { description, canEdit: false, onSave: fn(async () => {}) },
+  component: DescriptionSection,
+  args: { description, schema, canEdit: false, onSave: fn(async () => {}) },
 });
 
 // The description under its heading, as raw text with its line breaks and indentation: Markdown
 // isn't rendered.
 export const ReadOnly = meta.story({
   play: async ({ canvas }) => {
-    await expect(
-      canvas.getByRole("heading", { name: m.repositoryDescription() }),
-    ).toBeInTheDocument();
-    const section = canvas.getByRole("region", { name: m.repositoryDescription() });
+    await expect(canvas.getByRole("heading", { name: m.description() })).toBeInTheDocument();
+    const section = canvas.getByRole("region", { name: m.description() });
     await expect(section.querySelector("p")?.textContent).toBe(description);
     await expect(canvas.queryByRole("heading", { name: "Internal" })).not.toBeInTheDocument();
     await expect(
-      canvas.queryByRole("button", { name: m.repositoryDescriptionEdit() }),
+      canvas.queryByRole("button", { name: m.descriptionEdit() }),
     ).not.toBeInTheDocument();
   },
 });
 
-// A repository without a description says so.
+// An object without a description says so.
 export const NoDescription = meta.story({
   args: { description: "" },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText(m.repositoryDescriptionEmpty())).toBeInTheDocument();
+    await expect(canvas.getByText(m.descriptionEmpty())).toBeInTheDocument();
   },
 });
 
@@ -51,9 +57,7 @@ export const NoDescription = meta.story({
 export const Editable = meta.story({
   args: { canEdit: true },
   play: async ({ canvas }) => {
-    await expect(
-      canvas.getByRole("button", { name: m.repositoryDescriptionEdit() }),
-    ).toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: m.descriptionEdit() })).toBeInTheDocument();
   },
 });
 
@@ -62,8 +66,8 @@ export const Editable = meta.story({
 export const Editing = meta.story({
   args: { canEdit: true },
   play: async ({ args, canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    const editor = canvas.getByRole("textbox", { name: m.repositoryDescription() });
+    await userEvent.click(canvas.getByRole("button", { name: m.descriptionEdit() }));
+    const editor = canvas.getByRole("textbox", { name: m.description() });
     await expect(editor).toHaveValue(description);
     await expect(editor).toHaveFocus();
 
@@ -71,14 +75,12 @@ export const Editing = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: m.cancel() }));
 
     await expect(canvas.queryByRole("textbox")).not.toBeInTheDocument();
-    const edit = canvas.getByRole("button", { name: m.repositoryDescriptionEdit() });
+    const edit = canvas.getByRole("button", { name: m.descriptionEdit() });
     await waitFor(() => expect(edit).toHaveFocus());
     await expect(args.onSave).not.toHaveBeenCalled();
     // Edit again starts from the description, not the discarded draft.
     await userEvent.click(edit);
-    await expect(canvas.getByRole("textbox", { name: m.repositoryDescription() })).toHaveValue(
-      description,
-    );
+    await expect(canvas.getByRole("textbox", { name: m.description() })).toHaveValue(description);
   },
 });
 
@@ -86,12 +88,9 @@ export const Editing = meta.story({
 export const Saving = meta.story({
   args: { canEdit: true },
   play: async ({ args, canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    await userEvent.type(
-      canvas.getByRole("textbox", { name: m.repositoryDescription() }),
-      text.added,
-    );
-    await userEvent.click(canvas.getByRole("button", { name: m.repositoryDescriptionSave() }));
+    await userEvent.click(canvas.getByRole("button", { name: m.descriptionEdit() }));
+    await userEvent.type(canvas.getByRole("textbox", { name: m.description() }), text.added);
+    await userEvent.click(canvas.getByRole("button", { name: m.descriptionSave() }));
 
     await expect(args.onSave).toHaveBeenCalledWith(description + text.added);
     await waitFor(() => expect(canvas.queryByRole("textbox")).not.toBeInTheDocument());
@@ -102,8 +101,8 @@ export const Saving = meta.story({
 export const Unchanged = meta.story({
   args: { canEdit: true },
   play: async ({ args, canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    await userEvent.click(canvas.getByRole("button", { name: m.repositoryDescriptionSave() }));
+    await userEvent.click(canvas.getByRole("button", { name: m.descriptionEdit() }));
+    await userEvent.click(canvas.getByRole("button", { name: m.descriptionSave() }));
 
     await expect(canvas.queryByRole("textbox")).not.toBeInTheDocument();
     await expect(args.onSave).not.toHaveBeenCalled();
@@ -114,14 +113,15 @@ export const Unchanged = meta.story({
 export const Pending = meta.story({
   args: { canEdit: true, onSave: fn(async () => new Promise<void>(() => {})) },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    const editor = canvas.getByRole("textbox", { name: m.repositoryDescription() });
+    await userEvent.click(canvas.getByRole("button", { name: m.descriptionEdit() }));
+    const editor = canvas.getByRole("textbox", { name: m.description() });
     await userEvent.type(editor, text.added);
-    await userEvent.click(canvas.getByRole("button", { name: m.repositoryDescriptionSave() }));
+    await userEvent.click(canvas.getByRole("button", { name: m.descriptionSave() }));
 
-    await expect(
-      canvas.getByRole("button", { name: m.repositoryDescriptionSave() }),
-    ).toHaveAttribute("aria-disabled", "true");
+    await expect(canvas.getByRole("button", { name: m.descriptionSave() })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await expect(editor).toHaveAttribute("readonly");
     await expect(canvas.getByRole("button", { name: m.cancel() })).toBeDisabled();
   },
@@ -136,10 +136,10 @@ export const ServerError = meta.story({
     }),
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.repositoryDescriptionEdit() }));
-    const editor = canvas.getByRole("textbox", { name: m.repositoryDescription() });
+    await userEvent.click(canvas.getByRole("button", { name: m.descriptionEdit() }));
+    const editor = canvas.getByRole("textbox", { name: m.description() });
     await userEvent.type(editor, text.added);
-    await userEvent.click(canvas.getByRole("button", { name: m.repositoryDescriptionSave() }));
+    await userEvent.click(canvas.getByRole("button", { name: m.descriptionSave() }));
 
     await expect(await canvas.findByRole("alert")).toHaveTextContent(text.serverError);
     await expect(editor).toBeInvalid();

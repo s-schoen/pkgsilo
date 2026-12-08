@@ -17,6 +17,7 @@ import {
 } from "@/features/signing-keys/components/signing-key-columns.tsx";
 import { useSigningKeyPermissions } from "@/features/signing-keys/hooks/use-signing-key-permissions.ts";
 import { m } from "@/paraglide/messages.js";
+import { routeHref } from "@/utils/route-href.ts";
 
 import styles from "@/features/signing-keys/components/signing-keys-page.module.css";
 
@@ -26,7 +27,7 @@ const route = getRouteApi("/_authenticated/signing-keys/");
 type OpenDialog = "generate" | "import" | undefined;
 
 // The list of signing keys, at /signing-keys: every key the actor may read, which the route's
-// loader has loaded into signingKeysCollection, in the API's order, by creation time. Its search
+// loader has loaded into signingKeysCollection, in the API's order, by creation time, each row linking to its key's page. Its search
 // and order live in the URL. The user generates a key or imports one, each in its dialog, as far
 // as the actor may (useSigningKeyPermissions); the list shows the new key once the API has made it.
 export function SigningKeysPage() {
@@ -82,6 +83,7 @@ export function SigningKeysPage() {
         rows={signingKeys}
         isLoading={isLoading}
         getRowId={(key) => key.id}
+        getRowHref={(key) => routeHref("/signing-keys/$id", { id: key.id })}
         emptyState={
           <DataTableEmptyState icon={IconSignature} message={m.signingKeysEmpty()}>
             <div className={styles.emptyActions}>
