@@ -23,6 +23,8 @@ var (
 		"signing-key-in-use", "Signing key in use", http.StatusConflict)
 	invalidSigningKeyType = envelope.DefineProblemType(
 		"invalid-signing-key", "Invalid signing key", http.StatusUnprocessableEntity)
+	signingKeyExpiryUnchangeableType = envelope.DefineProblemType(
+		"signing-key-expiry-unchangeable", "Signing key expiry unchangeable", http.StatusUnprocessableEntity)
 )
 
 var (
@@ -51,11 +53,12 @@ var (
 		Pointer: "#/expiresAt", Detail: "must be in the future, and within the 136 years that a key can last",
 	})
 	// expiryUnchangeableProblem answers a change of the expiry of a key whose primary key holds no secret
-	// material, which the key can't hold whatever the value.
-	expiryUnchangeableProblem = request.InvalidBodyProblem(envelope.ValidationError{
-		Pointer: "#/expiresAt",
-		Detail: "cannot be changed, since the key holds no secret key material for its primary key, which " +
-			"re-issues the self-signatures",
+	// material, whatever the value: a problem of the key, not of the body, so that clients tell it apart from an
+	// invalid expiry.
+	expiryUnchangeableProblem = signingKeyExpiryUnchangeableType.New(envelope.Occurrence{
+		Detail: "The expiry of this key can't be changed: it holds the secret key material of its signing " +
+			"subkey only, not of its primary key, which re-issues the self-signatures. Change the expiry where " +
+			"the primary key is kept.",
 	})
 )
 

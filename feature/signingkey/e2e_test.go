@@ -39,6 +39,8 @@ var (
 		"signing-key-exists", "Signing key exists", http.StatusConflict)
 	invalidSigningKey = envelope.DefineProblemType(
 		"invalid-signing-key", "Invalid signing key", http.StatusUnprocessableEntity)
+	expiryUnchangeable = envelope.DefineProblemType(
+		"signing-key-expiry-unchangeable", "Signing key expiry unchangeable", http.StatusUnprocessableEntity)
 	fieldsDenied = envelope.DefineProblemType("fields-denied", "Fields denied", http.StatusForbidden)
 	invalidBody  = envelope.DefineProblemType("invalid-body", "Invalid request body", http.StatusUnprocessableEntity)
 	forbidden    = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
@@ -270,7 +272,7 @@ func importBody(t *testing.T, fields map[string]string) string {
 //     the same fingerprint, a new public key, and the update time advanced; its export parses with the new
 //     expiry. Extend it again with signingkey_update: the same as the API returns. Make it never expire with a
 //     patch of null: 200 with a null expiry. Import a key whose primary key is a stub, and change its expiry: 422
-//     invalid-body.
+//     signing-key-expiry-unchangeable.
 //  6. As ada, outside the administrators group: import a key: 403 fields-denied pointing to name. Import the key
 //     that releases holds, hidden from ada, after being allowed to create keys: 409 signing-key-exists.
 func TestSigningKeys_Import(t *testing.T) {
@@ -372,7 +374,7 @@ func TestSigningKeys_Import(t *testing.T) {
 		"name": "stub", "privateKey": fixture(t, "subkeys-only.asc"),
 	})).DecodeResource[signingKey](http.StatusCreated)
 	api.Patch(signingKeysPath+"/"+stub.ID.String(), `{"expiresAt":"`+inAYear.Format(time.RFC3339)+`"}`).
-		AssertProblemType(invalidBody)
+		AssertProblemType(expiryUnchangeable)
 
 	// 6. As ada.
 	ada, asAda := apptest.NewIdentity(api, "ada")

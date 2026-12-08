@@ -761,6 +761,7 @@
   "signingKeyExpiresOn": "Läuft ab am (optional)",
   "signingKeyExpiresOnHint": "Der Schlüssel signiert ab Beginn dieses Tages nicht mehr. Lass das Feld leer für einen Schlüssel, der nie abläuft.",
   "signingKeyExpiresOnPast": "Wähle einen Tag nach heute.",
+  "signingKeyExpiryUnchangeable": "Der Ablauf dieses Schlüssels lässt sich hier nicht ändern: pkgsilo hat nur den privaten Schlüssel seines signierenden Unterschlüssels, nicht den seines Hauptschlüssels. Ändere den Ablauf dort, wo der Hauptschlüssel liegt.",
   "signingKeyGenerated": "{name} erzeugt.",
   "signingKeyGenerateForbidden": "Du darfst diesen Signaturschlüssel nicht erzeugen.",
   "signingKeyGenerateFailed": "Der Signaturschlüssel konnte nicht erzeugt werden. Versuche es noch einmal.",
