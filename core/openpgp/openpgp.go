@@ -6,8 +6,9 @@
 //   - Generate makes a v4 RSA-4096 key whose primary key certifies and signs, with SHA-512 self-signatures and no
 //     subkeys, under one user ID.
 //   - Parse reads an armored private key, decrypts it with an optional passphrase, and validates it as a key that
-//     can sign repositories: exactly one v4 key, not revoked, with secret material for a signing key of RSA of at
-//     least 2048 bits or Ed25519. Expired keys parse. A key is kept as it was given, with every user ID and subkey.
+//     can sign repositories: exactly one v4 key, not revoked, with a self-signed primary user ID and secret material
+//     for a signing key of RSA of at least 2048 bits or Ed25519. Expired keys parse. A key is kept as it was given,
+//     with every user ID and subkey.
 //
 // A Key exposes the fields that tell keys apart (fingerprint, algorithm, user IDs, expiry) and serializes itself as
 // armored text: its private key unencrypted, for storing and exporting, and its public key. Parse reads a stored
@@ -19,7 +20,7 @@
 //     --clearsign and gpg --armor --detach-sign do: what InRelease, Release.gpg and repomd.xml.asc hold. An expired
 //     key signs nothing.
 //   - ChangeExpiry returns a copy of a key with a new expiry under the same fingerprint, re-issuing the
-//     self-signatures of its user IDs and signing subkeys. Clients need the refreshed public key.
+//     self-signatures of its user IDs and of its signing subkey. Clients need the refreshed public key.
 //
 // Every error about the content of an import wraps ErrInvalid and one sentinel that tells why, with a text for a
 // client to read. Exported constants cap what Parse reads, against hostile input.
@@ -135,8 +136,8 @@ func (k *Keys) DetachSign(ctx context.Context, key *Key, message []byte) ([]byte
 }
 
 // ChangeExpiry returns a copy of key that expires at expiresAt, or never for nil, under the same fingerprint, in the
-// span pkgsilo.openpgp.change_expiry. It re-issues the self-signature of every user ID and the binding signature of
-// every subkey that signs; encryption subkeys are untouched. It returns an error that wraps ErrInvalidExpiry for an
+// span pkgsilo.openpgp.change_expiry. It re-issues the self-signature of every user ID and, if a subkey signs, that
+// subkey's binding signature; other subkeys are untouched. It returns an error that wraps ErrInvalidExpiry for an
 // expiry that isn't in the future, or ErrCannotCertify for a key whose primary key holds no secret material.
 func (k *Keys) ChangeExpiry(ctx context.Context, key *Key, expiresAt *time.Time) (*Key, error) {
 	expires := "never"

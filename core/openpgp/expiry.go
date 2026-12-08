@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	pgp "github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 )
 
@@ -16,8 +15,8 @@ import (
 var ErrCannotCertify = errors.New("key can't certify")
 
 // changeExpiry returns a copy of key that expires at expiresAt, or never for nil. It re-issues, at now, the
-// self-signature of every unrevoked user ID and the binding signature of every unrevoked subkey that signs, with
-// the new expiry and SHA-512; older self-signatures stay. Encryption subkeys are untouched, and so is the
+// self-signature of every unrevoked user ID that has one and, if a subkey signs, that subkey's binding signature,
+// with the new expiry and SHA-512; older self-signatures stay. Every other subkey is untouched, and so is the
 // fingerprint. It returns an error that wraps ErrInvalidExpiry for an expiry that isn't in the future, or
 // ErrCannotCertify.
 func changeExpiry(key *Key, expiresAt *time.Time, now time.Time) (*Key, error) {
@@ -62,10 +61,11 @@ func reissue(key *Key, expiresAt *time.Time, now time.Time) error {
 		return err
 	}
 
-	return reissueSubkeys(key.entity, expiresAt, now)
+	return reissueSigningSubkey(key, expiresAt, now)
 }
 
-// reissueUserIDs re-issues the self-signature of every unrevoked user ID of key.
+// reissueUserIDs re-issues the self-signature of every unrevoked user ID of key that has one: go-crypto also keeps a
+// user ID that only a revocation certifies, which stays as it is.
 func reissueUserIDs(key *Key, expiresAt *time.Time, now time.Time) error {
 	entity := key.entity
 	primaryLifetime, err := lifetime(entity.PrimaryKey.CreationTime, expiresAt)
@@ -74,7 +74,7 @@ func reissueUserIDs(key *Key, expiresAt *time.Time, now time.Time) error {
 	}
 	for _, name := range key.userIDs {
 		identity := entity.Identities[name]
-		if identity.Revoked(now) {
+		if identity.SelfSignature == nil || identity.Revoked(now) {
 			continue
 		}
 		signature := renewed(identity.SelfSignature, primaryLifetime, now)
@@ -88,11 +88,14 @@ func reissueUserIDs(key *Key, expiresAt *time.Time, now time.Time) error {
 	return nil
 }
 
-// reissueSubkeys re-issues the binding signature of every unrevoked subkey of entity that signs.
-func reissueSubkeys(entity *pgp.Entity, expiresAt *time.Time, now time.Time) error {
+// reissueSigningSubkey re-issues the binding signature of key's signing key if it's a subkey. Other subkeys keep
+// theirs, so that one retired by letting it expire stays expired. The new binding is the newest of a subkey that
+// can sign, as findSigningKey picks it, so the same subkey signs after the change.
+func reissueSigningSubkey(key *Key, expiresAt *time.Time, now time.Time) error {
+	entity := key.entity
 	for i := range entity.Subkeys {
 		subkey := &entity.Subkeys[i]
-		if !signs(subkey.Sig, subkey.PublicKey) || subkey.Revoked(now) {
+		if subkey.PublicKey != key.signing.public {
 			continue
 		}
 		subkeyLifetime, err := lifetime(subkey.PublicKey.CreationTime, expiresAt)
