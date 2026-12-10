@@ -1,0 +1,15 @@
+Origin: acme
+Label: acme
+Suite: stable
+Codename: stable
+Date: Thu, 10 Dec 2026 12:30:45 UTC
+Acquire-By-Hash: yes
+Architectures: all amd64 arm64 armel armhf i386 ppc64el riscv64 s390x
+Components: main
+SHA256:
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0 main/binary-all/Packages
+ 9ceffb7310338057cfe71a4ae1e2c98d2c485d81cdef906532a801f457a38d64 20 main/binary-all/Packages.gz
+ 1c186d9838382d626afe58507d25289da06a84f598b1269daf9ace381d6d873c 56 main/binary-all/Packages.xz
+ 3f4c74385bf743460b1222d59443cd2b9258c911d3679a0c039ef3dae15b2929 1674 main/binary-amd64/Packages
+ cdd04213805315af05c24ac082026c2b387648ccdaa8c77c9ddfb676093217cd 521 main/binary-amd64/Packages.gz
+ b31241732bacf1c8ab6669e0012fc05413f3af4609a03f469c06e22ada15c31b 592 main/binary-amd64/Packages.xz

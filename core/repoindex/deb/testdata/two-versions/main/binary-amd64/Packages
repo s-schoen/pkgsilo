@@ -1,0 +1,64 @@
+Package: aardvark
+Version: 1.0~rc1
+Architecture: amd64
+Maintainer: Jane Doe <jane@example.org>
+Depends: libc6 (>= 2.34)
+Section: devel
+Priority: optional
+Homepage: https://example.org/hello
+Description: greets the world
+ The hello program prints a friendly greeting.
+ .
+ It is a test fixture.
+Filename: pool/p4/aardvark_1.0~rc1_amd64.deb
+Size: 2000
+SHA256: ab71fc4c8a1c4d62b9202b36ee7c07dd398a0907a37037bd8c3959d6af573608
+
+Package: hello
+Version: 1:2.10-10
+Architecture: amd64
+Maintainer: Jane Doe <jane@example.org>
+Depends: libc6 (>= 2.34)
+Section: devel
+Priority: optional
+Homepage: https://example.org/hello
+Description: greets the world
+ The hello program prints a friendly greeting.
+ .
+ It is a test fixture.
+Filename: pool/p2/hello_2.10-10_amd64.deb
+Size: 2000
+SHA256: 3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693
+
+Package: hello
+Version: 1:2.10-3
+Architecture: amd64
+Maintainer: Jane Doe <jane@example.org>
+Depends: libc6 (>= 2.34)
+Section: devel
+Priority: optional
+Homepage: https://example.org/hello
+Description: greets the world
+ The hello program prints a friendly greeting.
+ .
+ It is a test fixture.
+Filename: pool/p1/hello_2.10-3_amd64.deb
+Size: 2000
+SHA256: f64551fcd6f07823cb87971cfb91446425da18286b3ab1ef935e0cbd7a69f68a
+
+Package: hello
+Version: 2.11-1
+Architecture: amd64
+Maintainer: Jane Doe <jane@example.org>
+Depends: libc6 (>= 2.34)
+Section: devel
+Priority: optional
+Homepage: https://example.org/hello
+Description: greets the world
+ The hello program prints a friendly greeting.
+ .
+ It is a test fixture.
+Filename: pool/p3/hello_2.11-1_amd64.deb
+Size: 2000
+SHA256: 43bb00d0ce7790a53b91256b370c887b24791a5539a6fbfb70c5870e8c91ae5d
+

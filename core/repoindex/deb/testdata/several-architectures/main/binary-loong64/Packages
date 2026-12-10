@@ -1,0 +1,16 @@
+Package: hello
+Version: 1:2.10-3
+Architecture: loong64
+Maintainer: Jane Doe <jane@example.org>
+Depends: libc6 (>= 2.34)
+Section: devel
+Priority: optional
+Homepage: https://example.org/hello
+Description: greets the world
+ The hello program prints a friendly greeting.
+ .
+ It is a test fixture.
+Filename: pool/p2/hello_2.10-3_loong64.deb
+Size: 2000
+SHA256: 3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693
+

@@ -1,0 +1,16 @@
+Package: hello
+Version: 1:2.10-3
+Architecture: amd64
+Maintainer: Jane Doe <jane@example.org>
+Depends: libc6 (>= 2.34)
+Section: devel
+Priority: optional
+Homepage: https://example.org/hello
+Description: greets the world
+ The hello program prints a friendly greeting.
+ .
+ It is a test fixture.
+Filename: pool/p1/hello_2.10-3_amd64.deb
+Size: 2000
+SHA256: f64551fcd6f07823cb87971cfb91446425da18286b3ab1ef935e0cbd7a69f68a
+

@@ -1,0 +1,21 @@
+Origin: acme
+Label: acme
+Suite: stable
+Codename: stable
+Date: Thu, 10 Dec 2026 12:30:45 UTC
+Acquire-By-Hash: yes
+Architectures: all amd64 arm64 armel armhf i386 loong64 ppc64el riscv64 s390x
+Components: main
+SHA256:
+ b585d3ec1cb3a44e93076f66585f3930b807575fc8c7e4126685ae1927d9f8e7 421 main/binary-all/Packages
+ 3eb455add43ca0f4216d707a58960793a41f614fa2aec6cca7f2dc4a7bd20486 327 main/binary-all/Packages.gz
+ 918e2800a09fed38ee8bec7d1d45c0ea667183764a9dfa272464ff69ba01682d 396 main/binary-all/Packages.xz
+ 02b8329e0ebd0e4b81e9566253c86ed0329046e1df9e3447568bb76b0ef02f02 417 main/binary-amd64/Packages
+ 44e7738892eea8b8e9db92b446ccec0092d7f66bc6cdd60e907fdfd826081250 322 main/binary-amd64/Packages.gz
+ 2f3c0224d952e14c721fe5ee237a49565b0dfbd569477098d90c1c17634139b2 392 main/binary-amd64/Packages.xz
+ 981c4b8e3b936d942af9122614b6f2ea5bd7cb9eaf4aa170284e8f123794d0b2 417 main/binary-arm64/Packages
+ 46547885f6dce3b9cf1ad40957f72f49501c6c0017f70f9d002f43bf928cad07 322 main/binary-arm64/Packages.gz
+ 956500a85e76ca8f01fed1a3f878d68017952c821e7c99bb54e6d3e151541809 396 main/binary-arm64/Packages.xz
+ 60f15a1b5e3dcc5c6fd246b09cb987e3191ff1d756f0dc4dd7f071009181856a 421 main/binary-loong64/Packages
+ 000c0da792e12cf61dd3f7d9a1c0554bcfc348e620591f8adea42048bc01a437 325 main/binary-loong64/Packages.gz
+ 4310130d4b4553f1b1432e8841d598607b9988a90309e4730bebbaa0433d6bec 396 main/binary-loong64/Packages.xz
