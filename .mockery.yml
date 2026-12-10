@@ -12,6 +12,9 @@ packages:
       Authorizer: {}
       Decider: {}
       OwnerLoader: {}
+  pkgsilo/core/database:
+    interfaces:
+      Transactor: {}
   pkgsilo/feature/identity/repository:
     interfaces:
       IdentityRepository: {}
