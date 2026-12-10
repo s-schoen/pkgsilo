@@ -1,0 +1,16 @@
+Package: hello-doc
+Version: 1:2.10-3
+Architecture: all
+Maintainer: Jane Doe <jane@example.org>
+Depends: libc6 (>= 2.34)
+Section: devel
+Priority: optional
+Homepage: https://example.org/hello
+Description: greets the world
+ The hello program prints a friendly greeting.
+ .
+ It is a test fixture.
+Filename: pool/p4/hello-doc_2.10-3_all.deb
+Size: 2000
+SHA256: ab71fc4c8a1c4d62b9202b36ee7c07dd398a0907a37037bd8c3959d6af573608
+
