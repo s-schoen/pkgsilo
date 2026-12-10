@@ -10,7 +10,8 @@ default_stages = ["pre-commit"]
 repo = "builtin"
 hooks = [
   { id = "trailing-whitespace" },
-  { id = "end-of-file-fixer" },
+  # The golden Packages files end with the blank line that each stanza's end writes, which the test compares byte for byte.
+  { id = "end-of-file-fixer", exclude = '^core/repoindex/deb/testdata/' },
   { id = "mixed-line-ending", args = ["--fix=lf"] },
   { id = "check-yaml" },
   { id = "check-toml" },
