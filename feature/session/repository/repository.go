@@ -66,7 +66,7 @@ func (r *PostgresSessionRepository) Insert(
 	ctx context.Context, rec SessionRecord, passwordHash string,
 ) (SessionRecord, error) {
 	var stored SessionRecord
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO sessions (`+sessionColumns+`)
 		SELECT $1, $2, $3, $4, $5, $6, $7, $8 FROM passwords
 		WHERE identity_id = $2 AND hash = $9
@@ -88,7 +88,7 @@ func (r *PostgresSessionRepository) Insert(
 // Get returns the record with the given ID of the given identity.
 func (r *PostgresSessionRepository) Get(ctx context.Context, identityID, id uuid.UUID) (SessionRecord, error) {
 	var rec SessionRecord
-	err := r.db.GetContext(ctx, &rec,
+	err := r.querier(ctx).GetContext(ctx, &rec,
 		`SELECT `+selectColumns+` FROM sessions WHERE identity_id = $1 AND id = $2`, identityID, id)
 	if err != nil {
 		return SessionRecord{}, fmt.Errorf("get session: %w", translateError(err))
@@ -100,7 +100,7 @@ func (r *PostgresSessionRepository) Get(ctx context.Context, identityID, id uuid
 // GetByHash returns the record with the given token hash, whatever its identity.
 func (r *PostgresSessionRepository) GetByHash(ctx context.Context, tokenHash []byte) (SessionRecord, error) {
 	var rec SessionRecord
-	err := r.db.GetContext(ctx, &rec, `SELECT `+selectColumns+` FROM sessions WHERE token_hash = $1`, tokenHash)
+	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+selectColumns+` FROM sessions WHERE token_hash = $1`, tokenHash)
 	if err != nil {
 		return SessionRecord{}, fmt.Errorf("get session by hash: %w", translateError(err))
 	}
@@ -111,7 +111,7 @@ func (r *PostgresSessionRepository) GetByHash(ctx context.Context, tokenHash []b
 // UpdateLastSeen sets the last use of the record with the given ID. A record that no longer exists is not an
 // error: its session ended while it was in use.
 func (r *PostgresSessionRepository) UpdateLastSeen(ctx context.Context, id uuid.UUID, lastSeenAt time.Time) error {
-	_, err := r.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = $2 WHERE id = $1`, id, lastSeenAt)
+	_, err := r.querier(ctx).ExecContext(ctx, `UPDATE sessions SET last_seen_at = $2 WHERE id = $1`, id, lastSeenAt)
 	if err != nil {
 		return fmt.Errorf("update session last seen: %w", err)
 	}
@@ -121,7 +121,7 @@ func (r *PostgresSessionRepository) UpdateLastSeen(ctx context.Context, id uuid.
 
 // Delete removes the record with the given ID of the given identity.
 func (r *PostgresSessionRepository) Delete(ctx context.Context, identityID, id uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE identity_id = $1 AND id = $2`, identityID, id)
+	res, err := r.querier(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE identity_id = $1 AND id = $2`, identityID, id)
 	if err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}
@@ -139,7 +139,7 @@ func (r *PostgresSessionRepository) Delete(ctx context.Context, identityID, id u
 
 // DeleteByHash removes the record with the given token hash, if there is one.
 func (r *PostgresSessionRepository) DeleteByHash(ctx context.Context, tokenHash []byte) error {
-	if _, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = $1`, tokenHash); err != nil {
+	if _, err := r.querier(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = $1`, tokenHash); err != nil {
 		return fmt.Errorf("delete session by hash: %w", err)
 	}
 
@@ -148,7 +148,7 @@ func (r *PostgresSessionRepository) DeleteByHash(ctx context.Context, tokenHash 
 
 // DeleteByIdentity removes every record of the given identity, in one statement.
 func (r *PostgresSessionRepository) DeleteByIdentity(ctx context.Context, identityID uuid.UUID) error {
-	if _, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE identity_id = $1`, identityID); err != nil {
+	if _, err := r.querier(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE identity_id = $1`, identityID); err != nil {
 		return fmt.Errorf("delete sessions of identity: %w", err)
 	}
 
@@ -158,11 +158,16 @@ func (r *PostgresSessionRepository) DeleteByIdentity(ctx context.Context, identi
 // DeleteExpired removes every record that expires at or before now, or was last seen at or before idleSince,
 // in one statement.
 func (r *PostgresSessionRepository) DeleteExpired(ctx context.Context, now, idleSince time.Time) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.querier(ctx).ExecContext(ctx,
 		`DELETE FROM sessions WHERE expires_at <= $1 OR last_seen_at <= $2`, now, idleSince)
 	if err != nil {
 		return fmt.Errorf("delete expired sessions: %w", err)
 	}
 
 	return nil
+}
+
+// querier returns the transaction in ctx, or the repository's db outside one.
+func (r *PostgresSessionRepository) querier(ctx context.Context) database.Querier {
+	return database.QuerierFrom(ctx, r.db)
 }

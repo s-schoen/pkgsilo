@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 	"uuid"
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"pkgsilo/core/database"
 	"pkgsilo/test/databasetest"
 )
 
@@ -416,4 +419,27 @@ func TestPostgresPackageRepository_Delete_Published(t *testing.T) {
 	require.NoError(t, repo.Delete(t.Context(), repositoryID, rec.ID))
 
 	assert.Zero(t, countPublications(t, db, rec.ID))
+}
+
+// TestPostgresPackageRepository_InTransactorRun checks that the repository takes part in the transaction of
+// database.Transactor.Run: a failure after Insert rolls the package back with it.
+func TestPostgresPackageRepository_InTransactorRun(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresPackageRepository(db)
+	repositoryID := insertRepository(t, db, "internal")
+	rec := newRecord(repositoryID)
+	errFailed := errors.New("failed")
+
+	err := database.NewPostgresTransactor(db).Run(t.Context(), func(ctx context.Context) error {
+		_, err := repo.Insert(ctx, rec)
+		require.NoError(t, err)
+		_, err = repo.Get(ctx, repositoryID, rec.ID)
+		require.NoError(t, err, "the transaction must see the package")
+		return errFailed
+	})
+
+	require.ErrorIs(t, err, errFailed)
+	_, err = repo.Get(t.Context(), repositoryID, rec.ID)
+	require.ErrorIs(t, err, ErrNotFound)
 }

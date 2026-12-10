@@ -73,22 +73,22 @@ func NewPostgresPolicyRepository(db database.Querier) *PostgresPolicyRepository 
 
 // Get returns the record with the given ID.
 func (r *PostgresPolicyRepository) Get(ctx context.Context, id uuid.UUID) (PolicyRecord, error) {
-	return get(ctx, r.db, id)
+	return get(ctx, r.querier(ctx), id)
 }
 
 // ListAll returns all records, ordered by creation time.
 func (r *PostgresPolicyRepository) ListAll(ctx context.Context) ([]PolicyRecord, error) {
-	return listAll(ctx, r.db)
+	return listAll(ctx, r.querier(ctx))
 }
 
 // ListExistingGroups returns those of the given group IDs that a group has, in one query.
 func (r *PostgresPolicyRepository) ListExistingGroups(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
-	return listExistingGroups(ctx, r.db, ids)
+	return listExistingGroups(ctx, r.querier(ctx), ids)
 }
 
 // ListExistingIdentities returns those of the given identity IDs that an identity has, in one query.
 func (r *PostgresPolicyRepository) ListExistingIdentities(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
-	return listExistingIdentities(ctx, r.db, ids)
+	return listExistingIdentities(ctx, r.querier(ctx), ids)
 }
 
 // Write runs fn in a transaction that first advances the policy revision. The transaction commits if fn
@@ -98,7 +98,7 @@ func (r *PostgresPolicyRepository) ListExistingIdentities(ctx context.Context, i
 func (r *PostgresPolicyRepository) Write(
 	ctx context.Context, fn func(ctx context.Context, w PolicyWriter) error,
 ) error {
-	err := database.InTx(ctx, r.db, func(ctx context.Context, tx database.Querier) error {
+	err := database.InTx(ctx, r.querier(ctx), func(ctx context.Context, tx database.Querier) error {
 		// The row lock that this takes holds every other policy write until the commit.
 		if _, err := tx.ExecContext(ctx, `UPDATE policy_revision SET revision = revision + 1`); err != nil {
 			return fmt.Errorf("advance policy revision: %w", err)
@@ -111,6 +111,11 @@ func (r *PostgresPolicyRepository) Write(
 	}
 
 	return nil
+}
+
+// querier returns the transaction in ctx, or the repository's db outside one.
+func (r *PostgresPolicyRepository) querier(ctx context.Context) database.Querier {
+	return database.QuerierFrom(ctx, r.db)
 }
 
 // postgresPolicyWriter writes policy records in a transaction of PostgresPolicyRepository.Write.

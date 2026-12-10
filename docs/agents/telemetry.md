@@ -7,8 +7,8 @@
 A component that records metrics takes a `metric.MeterProvider` as a parameter, like its logger, and one that creates spans takes a `trace.TracerProvider`; each creates its instruments and tracers from them.
 The global providers that `cmd/main.go` sets are for third-party code only.
 
-The one exception is `database.InTx`, which takes no provider and starts its transaction span from the span in its context (see its doc comment).
-The queries in a transaction use the context that `InTx` passes to `fn`, which holds that span.
+The one exception is `database.InTx`, and `database.Transactor.Run`, which begins its transactions with it: they take no provider and start the transaction span from the span in their context (see `InTx`'s doc comment).
+The queries in a transaction use the context that `InTx` or `Run` passes to `fn`, which holds that span.
 
 ## Spans come from `core`
 

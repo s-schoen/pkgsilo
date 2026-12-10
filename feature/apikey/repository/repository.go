@@ -44,7 +44,7 @@ func NewPostgresAPIKeyRepository(db database.Querier) *PostgresAPIKeyRepository 
 // Insert stores a new record and returns it as stored.
 func (r *PostgresAPIKeyRepository) Insert(ctx context.Context, rec APIKeyRecord) (APIKeyRecord, error) {
 	var stored APIKeyRecord
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO api_keys (`+keyColumns+`)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING `+keyColumns,
@@ -61,7 +61,7 @@ func (r *PostgresAPIKeyRepository) Insert(ctx context.Context, rec APIKeyRecord)
 // Get returns the record with the given ID of the given identity.
 func (r *PostgresAPIKeyRepository) Get(ctx context.Context, identityID, id uuid.UUID) (APIKeyRecord, error) {
 	var rec APIKeyRecord
-	err := r.db.GetContext(ctx, &rec,
+	err := r.querier(ctx).GetContext(ctx, &rec,
 		`SELECT `+keyColumns+` FROM api_keys WHERE identity_id = $1 AND id = $2`, identityID, id)
 	if err != nil {
 		return APIKeyRecord{}, fmt.Errorf("get api key: %w", translateError(err))
@@ -73,7 +73,7 @@ func (r *PostgresAPIKeyRepository) Get(ctx context.Context, identityID, id uuid.
 // GetByHash returns the record with the given key hash, whatever its identity.
 func (r *PostgresAPIKeyRepository) GetByHash(ctx context.Context, keyHash []byte) (APIKeyRecord, error) {
 	var rec APIKeyRecord
-	err := r.db.GetContext(ctx, &rec, `SELECT `+keyColumns+` FROM api_keys WHERE key_hash = $1`, keyHash)
+	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+keyColumns+` FROM api_keys WHERE key_hash = $1`, keyHash)
 	if err != nil {
 		return APIKeyRecord{}, fmt.Errorf("get api key by hash: %w", translateError(err))
 	}
@@ -84,7 +84,7 @@ func (r *PostgresAPIKeyRepository) GetByHash(ctx context.Context, keyHash []byte
 // ListAll returns all records of the given identity, ordered by creation time.
 func (r *PostgresAPIKeyRepository) ListAll(ctx context.Context, identityID uuid.UUID) ([]APIKeyRecord, error) {
 	var recs []APIKeyRecord
-	err := r.db.SelectContext(ctx, &recs, `
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
 		SELECT `+keyColumns+` FROM api_keys
 		WHERE identity_id = $1
 		ORDER BY created_at, id`,
@@ -100,7 +100,7 @@ func (r *PostgresAPIKeyRepository) ListAll(ctx context.Context, identityID uuid.
 // UpdateLastUsed sets the last use of the record with the given ID. A record that no longer exists
 // is not an error: its key was deleted while it was in use.
 func (r *PostgresAPIKeyRepository) UpdateLastUsed(ctx context.Context, id uuid.UUID, lastUsedAt time.Time) error {
-	_, err := r.db.ExecContext(ctx, `UPDATE api_keys SET last_used_at = $2 WHERE id = $1`, id, lastUsedAt)
+	_, err := r.querier(ctx).ExecContext(ctx, `UPDATE api_keys SET last_used_at = $2 WHERE id = $1`, id, lastUsedAt)
 	if err != nil {
 		return fmt.Errorf("update api key last use: %w", err)
 	}
@@ -110,7 +110,7 @@ func (r *PostgresAPIKeyRepository) UpdateLastUsed(ctx context.Context, id uuid.U
 
 // Delete removes the record with the given ID of the given identity.
 func (r *PostgresAPIKeyRepository) Delete(ctx context.Context, identityID, id uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM api_keys WHERE identity_id = $1 AND id = $2`, identityID, id)
+	res, err := r.querier(ctx).ExecContext(ctx, `DELETE FROM api_keys WHERE identity_id = $1 AND id = $2`, identityID, id)
 	if err != nil {
 		return fmt.Errorf("delete api key: %w", err)
 	}
@@ -124,4 +124,9 @@ func (r *PostgresAPIKeyRepository) Delete(ctx context.Context, identityID, id uu
 	}
 
 	return nil
+}
+
+// querier returns the transaction in ctx, or the repository's db outside one.
+func (r *PostgresAPIKeyRepository) querier(ctx context.Context) database.Querier {
+	return database.QuerierFrom(ctx, r.db)
 }

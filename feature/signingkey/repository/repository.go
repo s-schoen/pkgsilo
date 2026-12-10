@@ -83,7 +83,7 @@ var _ sql.Scanner = (*textArray)(nil)
 // Insert stores a new record and returns it as stored.
 func (r *PostgresRepository) Insert(ctx context.Context, rec Record) (Record, error) {
 	var stored row
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO signing_keys (`+columns+`)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		RETURNING `+columns,
@@ -100,7 +100,7 @@ func (r *PostgresRepository) Insert(ctx context.Context, rec Record) (Record, er
 // Get returns the record with the given ID.
 func (r *PostgresRepository) Get(ctx context.Context, id uuid.UUID) (Record, error) {
 	var rec row
-	err := r.db.GetContext(ctx, &rec, `SELECT `+columns+` FROM signing_keys WHERE id = $1`, id)
+	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+columns+` FROM signing_keys WHERE id = $1`, id)
 	if err != nil {
 		return Record{}, fmt.Errorf("get signing key: %w", translateError(err))
 	}
@@ -111,7 +111,7 @@ func (r *PostgresRepository) Get(ctx context.Context, id uuid.UUID) (Record, err
 // ListAll returns all records, ordered by creation time.
 func (r *PostgresRepository) ListAll(ctx context.Context) ([]Record, error) {
 	var rows []row
-	err := r.db.SelectContext(ctx, &rows, `SELECT `+columns+` FROM signing_keys ORDER BY created_at, id`)
+	err := r.querier(ctx).SelectContext(ctx, &rows, `SELECT `+columns+` FROM signing_keys ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("list all signing keys: %w", err)
 	}
@@ -148,7 +148,7 @@ func (r *PostgresRepository) Update(ctx context.Context, update Update) (Record,
 	args := append(
 		[]any{update.ID, update.Name, update.Description, update.UpdatedBy, update.UpdatedAt}, keyArgs(update.Key)...,
 	)
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE signing_keys
 		SET name = $2, description = $3, updated_by = $4, updated_at = $5,`+setKey+`
 		WHERE id = $1
@@ -172,7 +172,7 @@ func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, er
 	args := append(
 		[]any{patch.ID, patch.Name, patch.Description, patch.UpdatedBy, patch.UpdatedAt}, keyArgs(patch.Key)...,
 	)
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE signing_keys
 		SET name = COALESCE($2::text, name), description = COALESCE($3::text, description),
 			updated_by = $4, updated_at = $5,`+setKey+`
@@ -190,7 +190,7 @@ func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, er
 // Delete removes the record with the given ID. It returns ErrInUse, without removing it, while a repository links
 // it.
 func (r *PostgresRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM signing_keys WHERE id = $1`, id)
+	res, err := r.querier(ctx).ExecContext(ctx, `DELETE FROM signing_keys WHERE id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("delete signing key: %w", translateError(err))
 	}
@@ -210,10 +210,15 @@ func (r *PostgresRepository) Delete(ctx context.Context, id uuid.UUID) error {
 // order: none for a table without records.
 func (r *PostgresRepository) ListSecretIDs(ctx context.Context) ([]string, error) {
 	ids := []string{}
-	err := r.db.SelectContext(ctx, &ids, `SELECT DISTINCT secret_id FROM signing_keys ORDER BY secret_id`)
+	err := r.querier(ctx).SelectContext(ctx, &ids, `SELECT DISTINCT secret_id FROM signing_keys ORDER BY secret_id`)
 	if err != nil {
 		return nil, fmt.Errorf("list signing key secret ids: %w", err)
 	}
 
 	return ids, nil
+}
+
+// querier returns the transaction in ctx, or the repository's db outside one.
+func (r *PostgresRepository) querier(ctx context.Context) database.Querier {
+	return database.QuerierFrom(ctx, r.db)
 }

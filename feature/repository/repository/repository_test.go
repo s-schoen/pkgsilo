@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"testing"
 	"time"
 	"uuid"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"pkgsilo/core/database"
 	"pkgsilo/test/databasetest"
 )
 
@@ -612,4 +614,26 @@ func TestPostgresRepository_ListDistributionNames(t *testing.T) {
 	got, err = repo.ListDistributionNames(t.Context(), insertRepository(t, repo, "empty").ID)
 	require.NoError(t, err)
 	assert.Empty(t, got)
+}
+
+// TestPostgresRepository_InTransactorRun checks that the repository takes part in the transaction of
+// database.Transactor.Run: a failing distribution rolls the repository back with it.
+func TestPostgresRepository_InTransactorRun(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresRepository(db)
+	rec := newRecord("internal", baseTime)
+
+	err := database.NewPostgresTransactor(db).Run(t.Context(), func(ctx context.Context) error {
+		_, err := repo.Insert(ctx, rec)
+		require.NoError(t, err)
+		_, err = repo.InsertDistribution(ctx, newDistribution(rec.ID, "stable", baseTime))
+		require.NoError(t, err)
+		_, err = repo.InsertDistribution(ctx, newDistribution(rec.ID, "stable", baseTime))
+		return err
+	})
+
+	require.ErrorIs(t, err, ErrDuplicateDistributionName)
+	_, err = repo.Get(t.Context(), rec.ID)
+	require.ErrorIs(t, err, ErrNotFound)
 }
