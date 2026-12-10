@@ -59,7 +59,7 @@ func NewPostgresGroupRepository(db database.Querier) *PostgresGroupRepository {
 // Insert stores a new record and returns it as stored.
 func (r *PostgresGroupRepository) Insert(ctx context.Context, rec GroupRecord) (GroupRecord, error) {
 	var stored GroupRecord
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO groups (`+groupColumns+`)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING `+groupColumns,
@@ -75,7 +75,7 @@ func (r *PostgresGroupRepository) Insert(ctx context.Context, rec GroupRecord) (
 // Get returns the record with the given ID.
 func (r *PostgresGroupRepository) Get(ctx context.Context, id uuid.UUID) (GroupRecord, error) {
 	var rec GroupRecord
-	err := r.db.GetContext(ctx, &rec, `SELECT `+groupColumns+` FROM groups WHERE id = $1`, id)
+	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+groupColumns+` FROM groups WHERE id = $1`, id)
 	if err != nil {
 		return GroupRecord{}, fmt.Errorf("get group: %w", translateError(err))
 	}
@@ -86,7 +86,7 @@ func (r *PostgresGroupRepository) Get(ctx context.Context, id uuid.UUID) (GroupR
 // ListAll returns all records, ordered by creation time.
 func (r *PostgresGroupRepository) ListAll(ctx context.Context) ([]GroupRecord, error) {
 	var recs []GroupRecord
-	err := r.db.SelectContext(ctx, &recs, `
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
 		SELECT `+groupColumns+` FROM groups
 		ORDER BY created_at, id`,
 	)
@@ -101,7 +101,7 @@ func (r *PostgresGroupRepository) ListAll(ctx context.Context) ([]GroupRecord, e
 // as stored. CreatedBy and CreatedAt are immutable and ignored.
 func (r *PostgresGroupRepository) Update(ctx context.Context, rec GroupRecord) (GroupRecord, error) {
 	var stored GroupRecord
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE groups
 		SET name = $2, updated_by = $3, updated_at = $4
 		WHERE id = $1
@@ -121,7 +121,7 @@ func (r *PostgresGroupRepository) Patch(ctx context.Context, patch GroupPatch) (
 	var stored GroupRecord
 	// COALESCE keeps a column whose field is nil, which only works while the columns are NOT NULL: a
 	// nullable one needs to tell "unchanged" from "set to NULL" with a parameter of its own.
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE groups
 		SET name = COALESCE($2::text, name), updated_by = $3, updated_at = $4
 		WHERE id = $1
@@ -137,7 +137,7 @@ func (r *PostgresGroupRepository) Patch(ctx context.Context, patch GroupPatch) (
 
 // Delete removes the record with the given ID and, by the foreign key's cascade, its member records.
 func (r *PostgresGroupRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM groups WHERE id = $1`, id)
+	res, err := r.querier(ctx).ExecContext(ctx, `DELETE FROM groups WHERE id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("delete group: %w", err)
 	}
@@ -156,7 +156,7 @@ func (r *PostgresGroupRepository) Delete(ctx context.Context, id uuid.UUID) erro
 // InsertMember stores a new member record. If the group already has a member record for the
 // identity, it's kept unchanged.
 func (r *PostgresGroupRepository) InsertMember(ctx context.Context, rec MemberRecord) error {
-	_, err := r.db.ExecContext(ctx, `
+	_, err := r.querier(ctx).ExecContext(ctx, `
 		INSERT INTO group_members (`+memberColumns+`)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (group_id, identity_id) DO NOTHING`,
@@ -175,7 +175,7 @@ func (r *PostgresGroupRepository) ListMembers(
 	ctx context.Context, groupID uuid.UUID, offset, limit int,
 ) ([]MemberRecord, error) {
 	var recs []MemberRecord
-	err := r.db.SelectContext(ctx, &recs, `
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
 		SELECT `+memberColumns+` FROM group_members
 		WHERE group_id = $1
 		ORDER BY created_at, identity_id
@@ -191,7 +191,7 @@ func (r *PostgresGroupRepository) ListMembers(
 
 // DeleteMember removes the member record of the identity from the group.
 func (r *PostgresGroupRepository) DeleteMember(ctx context.Context, groupID, identityID uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx,
+	res, err := r.querier(ctx).ExecContext(ctx,
 		`DELETE FROM group_members WHERE group_id = $1 AND identity_id = $2`, groupID, identityID)
 	if err != nil {
 		return fmt.Errorf("delete group member: %w", err)
@@ -212,10 +212,16 @@ func (r *PostgresGroupRepository) DeleteMember(ctx context.Context, groupID, ide
 // order. An identity that doesn't exist is a member of none.
 func (r *PostgresGroupRepository) ListIdentityGroups(ctx context.Context, identityID uuid.UUID) ([]uuid.UUID, error) {
 	var groups []uuid.UUID
-	err := r.db.SelectContext(ctx, &groups, `SELECT group_id FROM group_members WHERE identity_id = $1`, identityID)
+	err := r.querier(ctx).SelectContext(ctx, &groups,
+		`SELECT group_id FROM group_members WHERE identity_id = $1`, identityID)
 	if err != nil {
 		return nil, fmt.Errorf("list identity groups: %w", err)
 	}
 
 	return groups, nil
+}
+
+// querier returns the transaction in ctx, or the repository's db outside one.
+func (r *PostgresGroupRepository) querier(ctx context.Context) database.Querier {
+	return database.QuerierFrom(ctx, r.db)
 }

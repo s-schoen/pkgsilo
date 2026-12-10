@@ -28,7 +28,8 @@ Wrap every other error with `%w`, so it reaches the API's log intact and is answ
 ## Repository
 
 - One interface, implemented for PostgreSQL with sqlx.
-  A repository that also runs in a transaction, as in `app.Bootstrap`, takes a `database.Querier`; inside `database.InTx`, queries use the context that `InTx` passes to `fn`.
+  A repository takes a `database.Querier` and runs every query on `database.QuerierFrom(ctx, r.db)`, so that it takes part in its caller's transaction (see [Transactions across repositories](#transactions-across-repositories)) and uses its pool outside one.
+  A repository that needs a transaction of its own runs it with `database.InTx` on that querier, which joins the caller's transaction when there is one; inside it, queries use the context that `InTx` passes to `fn`.
 - `Patch` writes only the columns it sets, so that concurrent patches of other fields survive.
 - Tests run on a real database: each test gets its own fresh one, with `migrations/` applied, from `databasetest.New(t)` and calls `t.Parallel()`.
   The database is never mocked.
@@ -43,6 +44,26 @@ Wrap every other error with `%w`, so it reaches the API's log intact and is answ
 - **Lists** of objects without per-row rules query the repository for `limit+1` rows and return a `pagination.Page` built with `pagination.FromLookahead`.
   Lists with per-row rules work differently: see [authorization.md](authorization.md#lists-with-per-row-rules).
 - Tests mock the repository, check error translation with `servicetest.AssertTranslated`, capture a mock argument whole with `servicetest.Capture` and answer field reads with `servicetest.ExpectReadableFields`.
+
+### Transactions across repositories
+
+A service whose change must commit as one, across several repositories, its own or other features' (through their services), takes a `database.Transactor` and runs the change in `Run`:
+
+```go
+err := s.tx.Run(ctx, func(ctx context.Context) error {
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return translateError(err)
+	}
+	return s.indexer.Rebuild(ctx, repositoryID)
+})
+```
+
+- `Run` puts the transaction into the context it passes to `fn`; every call inside uses that context, so that the repositories take their querier from it (see [Repository](#repository)).
+  The service never sees SQL or a `Querier`.
+- A `Run` inside another joins the outer one, which alone commits or rolls back, so a service can call another that runs its own `Run`.
+- `fn` runs its calls one after another: the transaction is one connection.
+- `app/app.go` passes `database.NewPostgresTransactor(db)`.
+  Service tests use the mock from `core/database/mocks` and let it call `fn`: `tx.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) })`.
 
 ## API
 

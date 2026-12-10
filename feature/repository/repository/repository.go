@@ -64,7 +64,7 @@ func NewPostgresRepository(db database.Querier) *PostgresRepository {
 // Insert stores a new record and returns it as stored.
 func (r *PostgresRepository) Insert(ctx context.Context, rec Record) (Record, error) {
 	var stored Record
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO repositories (`+repositoryColumns+`)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING `+repositoryColumns,
@@ -81,7 +81,7 @@ func (r *PostgresRepository) Insert(ctx context.Context, rec Record) (Record, er
 // Get returns the record with the given ID.
 func (r *PostgresRepository) Get(ctx context.Context, id uuid.UUID) (Record, error) {
 	var rec Record
-	err := r.db.GetContext(ctx, &rec, `SELECT `+repositoryColumns+` FROM repositories WHERE id = $1`, id)
+	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+repositoryColumns+` FROM repositories WHERE id = $1`, id)
 	if err != nil {
 		return Record{}, fmt.Errorf("get repository: %w", translateError(err))
 	}
@@ -92,7 +92,7 @@ func (r *PostgresRepository) Get(ctx context.Context, id uuid.UUID) (Record, err
 // ListAll returns all records, ordered by creation time.
 func (r *PostgresRepository) ListAll(ctx context.Context) ([]Record, error) {
 	var recs []Record
-	err := r.db.SelectContext(ctx, &recs, `
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
 		SELECT `+repositoryColumns+` FROM repositories
 		ORDER BY created_at, id`,
 	)
@@ -109,7 +109,7 @@ func (r *PostgresRepository) Update(
 	ctx context.Context, update Update,
 ) (Record, error) {
 	var stored Record
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE repositories
 		SET description = $2, signing_key_id = $3, updated_by = $4, updated_at = $5
 		WHERE id = $1
@@ -134,7 +134,7 @@ func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, er
 	if patch.SigningKeyID != nil {
 		setSigningKey, signingKeyID = true, *patch.SigningKeyID
 	}
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE repositories
 		SET description = COALESCE($2::text, description), updated_by = $3, updated_at = $4,
 			signing_key_id = CASE WHEN $5::boolean THEN $6::uuid ELSE signing_key_id END
@@ -151,7 +151,7 @@ func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, er
 
 // Delete removes the record with the given ID and, by the foreign key's cascade, its distribution records.
 func (r *PostgresRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM repositories WHERE id = $1`, id)
+	res, err := r.querier(ctx).ExecContext(ctx, `DELETE FROM repositories WHERE id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("delete repository: %w", err)
 	}
@@ -172,7 +172,7 @@ func (r *PostgresRepository) InsertDistribution(
 	ctx context.Context, rec DistributionRecord,
 ) (DistributionRecord, error) {
 	var stored DistributionRecord
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO distributions (`+distributionColumns+`)
 		VALUES ($1, $2, $3, $4)
 		RETURNING `+distributionColumns,
@@ -191,7 +191,7 @@ func (r *PostgresRepository) ListDistributions(
 	ctx context.Context, repositoryID uuid.UUID, offset, limit int,
 ) ([]DistributionRecord, error) {
 	var recs []DistributionRecord
-	err := r.db.SelectContext(ctx, &recs, `
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
 		SELECT `+distributionColumns+` FROM distributions
 		WHERE repository_id = $1
 		ORDER BY created_at, name
@@ -208,7 +208,7 @@ func (r *PostgresRepository) ListDistributions(
 // ListDistributionNames returns the names of every distribution of the repository, in order.
 func (r *PostgresRepository) ListDistributionNames(ctx context.Context, repositoryID uuid.UUID) ([]string, error) {
 	names := []string{}
-	err := r.db.SelectContext(ctx, &names,
+	err := r.querier(ctx).SelectContext(ctx, &names,
 		`SELECT name FROM distributions WHERE repository_id = $1 ORDER BY name`, repositoryID)
 	if err != nil {
 		return nil, fmt.Errorf("list distribution names: %w", err)
@@ -222,7 +222,7 @@ func (r *PostgresRepository) GetDistribution(
 	ctx context.Context, repositoryID uuid.UUID, name string,
 ) (DistributionRecord, error) {
 	var rec DistributionRecord
-	err := r.db.GetContext(ctx, &rec, `
+	err := r.querier(ctx).GetContext(ctx, &rec, `
 		SELECT `+distributionColumns+` FROM distributions
 		WHERE repository_id = $1 AND name = $2`,
 		repositoryID, name,
@@ -240,7 +240,7 @@ func (r *PostgresRepository) GetDistribution(
 
 // DeleteDistribution removes the distribution record with the name from the repository.
 func (r *PostgresRepository) DeleteDistribution(ctx context.Context, repositoryID uuid.UUID, name string) error {
-	res, err := r.db.ExecContext(ctx,
+	res, err := r.querier(ctx).ExecContext(ctx,
 		`DELETE FROM distributions WHERE repository_id = $1 AND name = $2`, repositoryID, name)
 	if err != nil {
 		return fmt.Errorf("delete distribution: %w", err)
@@ -255,4 +255,9 @@ func (r *PostgresRepository) DeleteDistribution(ctx context.Context, repositoryI
 	}
 
 	return nil
+}
+
+// querier returns the transaction in ctx, or the repository's db outside one.
+func (r *PostgresRepository) querier(ctx context.Context) database.Querier {
+	return database.QuerierFrom(ctx, r.db)
 }

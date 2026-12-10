@@ -62,7 +62,7 @@ func (r *PostgresPackageRepository) Insert(ctx context.Context, rec Record) (Rec
 	distributions = slices.Compact(distributions)
 
 	var stored Record
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		WITH inserted AS (
 			INSERT INTO packages (`+packageColumns+`)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
@@ -85,7 +85,7 @@ func (r *PostgresPackageRepository) Insert(ctx context.Context, rec Record) (Rec
 // Get returns the record with the given ID from the repository.
 func (r *PostgresPackageRepository) Get(ctx context.Context, repositoryID, id uuid.UUID) (Record, error) {
 	var rec Record
-	err := r.db.GetContext(ctx, &rec,
+	err := r.querier(ctx).GetContext(ctx, &rec,
 		`SELECT `+recordColumns+` FROM packages WHERE repository_id = $1 AND id = $2`, repositoryID, id)
 	if err != nil {
 		return Record{}, fmt.Errorf("get package: %w", translateError(err))
@@ -99,7 +99,7 @@ func (r *PostgresPackageRepository) GetByIdentity(
 	ctx context.Context, repositoryID uuid.UUID, name, version, architecture string,
 ) (Record, error) {
 	var rec Record
-	err := r.db.GetContext(ctx, &rec, `
+	err := r.querier(ctx).GetContext(ctx, &rec, `
 		SELECT `+recordColumns+` FROM packages
 		WHERE repository_id = $1 AND name = $2 AND version = $3 AND architecture = $4`,
 		repositoryID, name, version, architecture,
@@ -114,7 +114,7 @@ func (r *PostgresPackageRepository) GetByIdentity(
 // ListAll returns every record of the repository, in no particular order.
 func (r *PostgresPackageRepository) ListAll(ctx context.Context, repositoryID uuid.UUID) ([]Record, error) {
 	recs := []Record{}
-	err := r.db.SelectContext(ctx, &recs,
+	err := r.querier(ctx).SelectContext(ctx, &recs,
 		`SELECT `+recordColumns+` FROM packages WHERE repository_id = $1`, repositoryID)
 	if err != nil {
 		return nil, fmt.Errorf("list packages: %w", translateError(err))
@@ -125,7 +125,8 @@ func (r *PostgresPackageRepository) ListAll(ctx context.Context, repositoryID uu
 
 // Delete deletes the record with the given ID from the repository.
 func (r *PostgresPackageRepository) Delete(ctx context.Context, repositoryID, id uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM packages WHERE repository_id = $1 AND id = $2`, repositoryID, id)
+	res, err := r.querier(ctx).ExecContext(ctx,
+		`DELETE FROM packages WHERE repository_id = $1 AND id = $2`, repositoryID, id)
 	if err != nil {
 		return fmt.Errorf("delete package: %w", translateError(err))
 	}
@@ -145,7 +146,7 @@ func (r *PostgresPackageRepository) Delete(ctx context.Context, repositoryID, id
 func (r *PostgresPackageRepository) Publish(
 	ctx context.Context, repositoryID, id uuid.UUID, distributions []string,
 ) error {
-	_, err := r.db.ExecContext(ctx, `
+	_, err := r.querier(ctx).ExecContext(ctx, `
 		INSERT INTO publications (repository_id, package_id, distribution)
 		SELECT $1, $2, unnest($3::text[])
 		ON CONFLICT DO NOTHING`,
@@ -162,7 +163,7 @@ func (r *PostgresPackageRepository) Publish(
 func (r *PostgresPackageRepository) Unpublish(
 	ctx context.Context, repositoryID, id uuid.UUID, distribution string,
 ) error {
-	res, err := r.db.ExecContext(ctx, `
+	res, err := r.querier(ctx).ExecContext(ctx, `
 		DELETE FROM publications WHERE repository_id = $1 AND package_id = $2 AND distribution = $3`,
 		repositoryID, id, distribution,
 	)
@@ -178,4 +179,9 @@ func (r *PostgresPackageRepository) Unpublish(
 	}
 
 	return nil
+}
+
+// querier returns the transaction in ctx, or the repository's db outside one.
+func (r *PostgresPackageRepository) querier(ctx context.Context) database.Querier {
+	return database.QuerierFrom(ctx, r.db)
 }

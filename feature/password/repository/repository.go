@@ -50,7 +50,8 @@ func NewPostgresPasswordRepository(db database.Querier) *PostgresPasswordReposit
 // Get returns the record of the identity's password.
 func (r *PostgresPasswordRepository) Get(ctx context.Context, identityID uuid.UUID) (PasswordRecord, error) {
 	var rec PasswordRecord
-	err := r.db.GetContext(ctx, &rec, `SELECT `+passwordColumns+` FROM passwords WHERE identity_id = $1`, identityID)
+	err := r.querier(ctx).GetContext(ctx, &rec,
+		`SELECT `+passwordColumns+` FROM passwords WHERE identity_id = $1`, identityID)
 	if err != nil {
 		return PasswordRecord{}, fmt.Errorf("get password: %w", translateError(err))
 	}
@@ -61,7 +62,7 @@ func (r *PostgresPasswordRepository) Get(ctx context.Context, identityID uuid.UU
 // Set stores the record as the identity's password, replacing the one it has, and returns it as stored.
 func (r *PostgresPasswordRepository) Set(ctx context.Context, rec PasswordRecord) (PasswordRecord, error) {
 	var stored PasswordRecord
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO passwords (`+passwordColumns+`)
 		VALUES ($1, $2, $3)
 		ON CONFLICT (identity_id) DO UPDATE SET hash = excluded.hash, set_at = excluded.set_at
@@ -81,7 +82,7 @@ func (r *PostgresPasswordRepository) Change(
 	ctx context.Context, rec PasswordRecord, oldHash string,
 ) (PasswordRecord, error) {
 	var stored PasswordRecord
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE passwords SET hash = $3, set_at = $4
 		WHERE identity_id = $1 AND hash = $2
 		RETURNING `+passwordColumns,
@@ -101,7 +102,7 @@ func (r *PostgresPasswordRepository) Change(
 func (r *PostgresPasswordRepository) UpdateHash(
 	ctx context.Context, identityID uuid.UUID, oldHash, newHash string,
 ) (bool, error) {
-	res, err := r.db.ExecContext(ctx,
+	res, err := r.querier(ctx).ExecContext(ctx,
 		`UPDATE passwords SET hash = $3 WHERE identity_id = $1 AND hash = $2`, identityID, oldHash, newHash)
 	if err != nil {
 		return false, fmt.Errorf("update password hash: %w", err)
@@ -117,7 +118,7 @@ func (r *PostgresPasswordRepository) UpdateHash(
 
 // Delete removes the identity's password.
 func (r *PostgresPasswordRepository) Delete(ctx context.Context, identityID uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM passwords WHERE identity_id = $1`, identityID)
+	res, err := r.querier(ctx).ExecContext(ctx, `DELETE FROM passwords WHERE identity_id = $1`, identityID)
 	if err != nil {
 		return fmt.Errorf("delete password: %w", err)
 	}
@@ -137,7 +138,7 @@ func (r *PostgresPasswordRepository) Delete(ctx context.Context, identityID uuid
 // One query tells both, so that the password can't change between them.
 func (r *PostgresPasswordRepository) GetCredentials(ctx context.Context, username string) (CredentialsRecord, error) {
 	var rec CredentialsRecord
-	err := r.db.GetContext(ctx, &rec, `
+	err := r.querier(ctx).GetContext(ctx, &rec, `
 		SELECT i.id AS identity_id, p.hash FROM identities i
 		LEFT JOIN passwords p ON p.identity_id = i.id
 		WHERE i.username = $1`,
@@ -151,4 +152,9 @@ func (r *PostgresPasswordRepository) GetCredentials(ctx context.Context, usernam
 	}
 
 	return rec, nil
+}
+
+// querier returns the transaction in ctx, or the repository's db outside one.
+func (r *PostgresPasswordRepository) querier(ctx context.Context) database.Querier {
+	return database.QuerierFrom(ctx, r.db)
 }

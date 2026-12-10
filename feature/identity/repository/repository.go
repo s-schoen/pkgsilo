@@ -46,7 +46,7 @@ func NewPostgresIdentityRepository(db database.Querier) *PostgresIdentityReposit
 // Insert stores a new record and returns it as stored.
 func (r *PostgresIdentityRepository) Insert(ctx context.Context, rec IdentityRecord) (IdentityRecord, error) {
 	var stored IdentityRecord
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO identities (`+identityColumns+`)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING `+identityColumns,
@@ -62,7 +62,7 @@ func (r *PostgresIdentityRepository) Insert(ctx context.Context, rec IdentityRec
 // Get returns the record with the given ID.
 func (r *PostgresIdentityRepository) Get(ctx context.Context, id uuid.UUID) (IdentityRecord, error) {
 	var rec IdentityRecord
-	err := r.db.GetContext(ctx, &rec, `SELECT `+identityColumns+` FROM identities WHERE id = $1`, id)
+	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+identityColumns+` FROM identities WHERE id = $1`, id)
 	if err != nil {
 		return IdentityRecord{}, fmt.Errorf("get identity: %w", translateError(err))
 	}
@@ -73,7 +73,7 @@ func (r *PostgresIdentityRepository) Get(ctx context.Context, id uuid.UUID) (Ide
 // ListAll returns all records, ordered by creation time.
 func (r *PostgresIdentityRepository) ListAll(ctx context.Context) ([]IdentityRecord, error) {
 	var recs []IdentityRecord
-	err := r.db.SelectContext(ctx, &recs, `
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
 		SELECT `+identityColumns+` FROM identities
 		ORDER BY created_at, id`,
 	)
@@ -89,7 +89,7 @@ func (r *PostgresIdentityRepository) ListMemberships(
 	ctx context.Context, identityIDs []uuid.UUID,
 ) ([]MembershipRecord, error) {
 	var recs []MembershipRecord
-	err := r.db.SelectContext(ctx, &recs,
+	err := r.querier(ctx).SelectContext(ctx, &recs,
 		`SELECT identity_id, group_id FROM group_members WHERE identity_id = ANY($1)`, identityIDs)
 	if err != nil {
 		return nil, fmt.Errorf("list identity memberships: %w", err)
@@ -102,7 +102,7 @@ func (r *PostgresIdentityRepository) ListMemberships(
 // rec.ID and returns it as stored. CreatedBy and CreatedAt are immutable and ignored.
 func (r *PostgresIdentityRepository) Update(ctx context.Context, rec IdentityRecord) (IdentityRecord, error) {
 	var stored IdentityRecord
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE identities
 		SET username = $2, display_name = $3, updated_by = $4, updated_at = $5
 		WHERE id = $1
@@ -122,7 +122,7 @@ func (r *PostgresIdentityRepository) Patch(ctx context.Context, patch IdentityPa
 	var stored IdentityRecord
 	// COALESCE keeps a column whose field is nil, which only works while the columns are NOT NULL: a
 	// nullable one needs to tell "unchanged" from "set to NULL" with a parameter of its own.
-	err := r.db.GetContext(ctx, &stored, `
+	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE identities
 		SET username = COALESCE($2::text, username),
 			display_name = COALESCE($3::text, display_name),
@@ -140,7 +140,7 @@ func (r *PostgresIdentityRepository) Patch(ctx context.Context, patch IdentityPa
 
 // Delete removes the record with the given ID.
 func (r *PostgresIdentityRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM identities WHERE id = $1`, id)
+	res, err := r.querier(ctx).ExecContext(ctx, `DELETE FROM identities WHERE id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("delete identity: %w", err)
 	}
@@ -154,4 +154,9 @@ func (r *PostgresIdentityRepository) Delete(ctx context.Context, id uuid.UUID) e
 	}
 
 	return nil
+}
+
+// querier returns the transaction in ctx, or the repository's db outside one.
+func (r *PostgresIdentityRepository) querier(ctx context.Context) database.Querier {
+	return database.QuerierFrom(ctx, r.db)
 }
