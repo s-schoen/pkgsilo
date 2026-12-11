@@ -2,7 +2,7 @@ module pkgsilo
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 // npm packages may ship .go files, which go build ./... and the linters would pick up.
 ignore ./ui/node_modules
