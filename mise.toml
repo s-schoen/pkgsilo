@@ -21,4 +21,4 @@ act = "0.2.99"
 node = "26.13.1"
 pnpm = "12.21.0"
 # Lints and formats the Markdown files (.rumdl.toml), run by prek.
-rumdl = "0.3.4"
+rumdl = "0.4.1"
