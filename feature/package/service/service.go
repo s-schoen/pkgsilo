@@ -81,6 +81,15 @@ type PackageService interface {
 	// authz.ErrDenied if the actor may not unpublish the package from it, and ErrPackageNotPublished if the
 	// distribution doesn't hold the package.
 	Unpublish(ctx context.Context, actor, repositoryID, id uuid.UUID, distribution string) error
+	// UpdatePublications publishes the packages of change.Publish of the repository with the given ID into its
+	// distribution change.Distribution, and takes those of change.Unpublish out of it, all in one transaction that
+	// rebuilds the distribution's index once. Publish and Unpublish are such a change of one package.
+	//
+	// Every check runs before anything changes, with the answers of Publish and Unpublish: the repository's read,
+	// each package's read, the distribution's existence, package:publish or package:unpublish on each package with
+	// the distribution, and each package to unpublish being published there. A package that the distribution
+	// already holds stays in it, and a change that changes nothing rebuilds nothing.
+	UpdatePublications(ctx context.Context, actor, repositoryID uuid.UUID, change PublicationChange) error
 }
 
 // Repositories are the repositories that packages live in, as the package service needs them. The repository
@@ -349,35 +358,8 @@ func (s *packageService) Delete(ctx context.Context, actor, repositoryID, id uui
 }
 
 func (s *packageService) Publish(ctx context.Context, actor, repositoryID, id uuid.UUID, distribution string) error {
-	decider, err := s.authorizer.For(ctx, actor)
-	if err != nil {
-		return fmt.Errorf("publish package: %w", err)
-	}
-
-	rec, _, err := s.getReadable(ctx, decider, actor, repositoryID, id)
-	if err != nil {
-		return fmt.Errorf("publish package: %w", err)
-	}
-
-	names, err := s.distributionNames(ctx, actor, repositoryID)
-	if err != nil {
-		return fmt.Errorf("publish package: %w", err)
-	}
-	if err := checkPublish(decider, toResource(rec), names, []string{distribution}); err != nil {
-		return fmt.Errorf("publish package: %w", err)
-	}
-
-	err = s.tx.Run(ctx, func(ctx context.Context) error {
-		if err := s.lock(ctx, repositoryID, []string{distribution}); err != nil {
-			return err
-		}
-		published, err := s.repo.Publish(ctx, repositoryID, id, []string{distribution})
-		if err != nil {
-			return translateError(err)
-		}
-		return s.rebuild(ctx, repositoryID, published)
-	})
-	if err != nil {
+	change := PublicationChange{Distribution: distribution, Publish: []uuid.UUID{id}}
+	if err := s.changePublications(ctx, actor, repositoryID, change); err != nil {
 		return fmt.Errorf("publish package: %w", err)
 	}
 
@@ -387,43 +369,137 @@ func (s *packageService) Publish(ctx context.Context, actor, repositoryID, id uu
 func (s *packageService) Unpublish(
 	ctx context.Context, actor, repositoryID, id uuid.UUID, distribution string,
 ) error {
+	change := PublicationChange{Distribution: distribution, Unpublish: []uuid.UUID{id}}
+	if err := s.changePublications(ctx, actor, repositoryID, change); err != nil {
+		return fmt.Errorf("unpublish package: %w", err)
+	}
+
+	return nil
+}
+
+func (s *packageService) UpdatePublications(
+	ctx context.Context, actor, repositoryID uuid.UUID, change PublicationChange,
+) error {
+	if err := s.changePublications(ctx, actor, repositoryID, change); err != nil {
+		return fmt.Errorf("update publications: %w", err)
+	}
+
+	return nil
+}
+
+// changePublications is UpdatePublications, which Publish and Unpublish share.
+func (s *packageService) changePublications(
+	ctx context.Context, actor, repositoryID uuid.UUID, change PublicationChange,
+) error {
+	publish, unpublish := distinct(change.Publish), distinct(change.Unpublish)
+	if slices.ContainsFunc(unpublish, func(id uuid.UUID) bool { return slices.Contains(publish, id) }) {
+		// The transports reject it with UnpublishRules.
+		return errors.New("a package is both published and unpublished")
+	}
+
 	decider, err := s.authorizer.For(ctx, actor)
 	if err != nil {
-		return fmt.Errorf("unpublish package: %w", err)
+		return err //nolint:wrapcheck // The callers wrap it.
 	}
 
-	rec, _, err := s.getReadable(ctx, decider, actor, repositoryID, id)
+	toPublish, toUnpublish, err := s.readablePublications(ctx, decider, actor, repositoryID, publish, unpublish)
 	if err != nil {
-		return fmt.Errorf("unpublish package: %w", err)
+		return err
 	}
 
-	names, err := s.distributionNames(ctx, actor, repositoryID)
+	err = s.checkPublications(ctx, decider, actor, repositoryID, change.Distribution, toPublish, toUnpublish)
 	if err != nil {
-		return fmt.Errorf("unpublish package: %w", err)
-	}
-	if !slices.Contains(names, distribution) {
-		return fmt.Errorf("unpublish package: %w", ErrDistributionNotFound)
+		return err
 	}
 
-	can, err := decider.Can(withDistribution(actionUnpublish, distribution), toResource(rec))
-	if err != nil {
-		return fmt.Errorf("unpublish package: check unpublish: %w", err)
-	}
-	if !can {
-		return fmt.Errorf("unpublish package: %w", authz.ErrDenied)
+	if len(publish) == 0 && len(unpublish) == 0 {
+		return nil
 	}
 
-	err = s.tx.Run(ctx, func(ctx context.Context) error {
-		if err := s.lock(ctx, repositoryID, []string{distribution}); err != nil {
+	//nolint:wrapcheck // The callers wrap it.
+	return s.tx.Run(ctx, func(ctx context.Context) error {
+		if err := s.lock(ctx, repositoryID, []string{change.Distribution}); err != nil {
 			return err
 		}
-		if err := s.repo.Unpublish(ctx, repositoryID, id, distribution); err != nil {
+		changed, err := s.repo.ChangePublications(ctx, repositoryID, change.Distribution, publish, unpublish)
+		if err != nil {
 			return translateError(err)
 		}
-		return s.rebuild(ctx, repositoryID, []string{distribution})
+		if !changed {
+			return nil
+		}
+		return s.rebuild(ctx, repositoryID, []string{change.Distribution})
 	})
+}
+
+// readablePublications returns the records of the packages with the IDs of publish and of unpublish of the
+// repository, checking that the actor may read the repository, and then each package, in that order.
+func (s *packageService) readablePublications(
+	ctx context.Context, decider authz.Decider, actor, repositoryID uuid.UUID, publish, unpublish []uuid.UUID,
+) (toPublish, toUnpublish []repository.Record, err error) {
+	if _, err := s.repositories.Format(ctx, actor, repositoryID); err != nil {
+		return nil, nil, translateError(err)
+	}
+
+	records := func(ids []uuid.UUID) ([]repository.Record, error) {
+		recs := make([]repository.Record, len(ids))
+		for i, id := range ids {
+			rec, err := s.getReadableRecord(ctx, decider, repositoryID, id)
+			if err != nil {
+				return nil, err
+			}
+			recs[i] = rec
+		}
+		return recs, nil
+	}
+	if toPublish, err = records(publish); err != nil {
+		return nil, nil, err
+	}
+	if toUnpublish, err = records(unpublish); err != nil {
+		return nil, nil, err
+	}
+
+	return toPublish, toUnpublish, nil
+}
+
+// checkPublications checks that the repository has the distribution, as far as the actor may read its
+// distributions, that the decider allows publishing each of toPublish into it and taking each of toUnpublish out
+// of it, and that it holds each of toUnpublish, in that order.
+func (s *packageService) checkPublications(
+	ctx context.Context, decider authz.Decider, actor, repositoryID uuid.UUID, distribution string,
+	toPublish, toUnpublish []repository.Record,
+) error {
+	names, err := s.distributionNames(ctx, actor, repositoryID)
 	if err != nil {
-		return fmt.Errorf("unpublish package: %w", err)
+		return err
+	}
+	if !slices.Contains(names, distribution) {
+		return ErrDistributionNotFound
+	}
+
+	decisions := []struct {
+		action authz.Action
+		recs   []repository.Record
+	}{
+		{withDistribution(actionPublish, distribution), toPublish},
+		{withDistribution(actionUnpublish, distribution), toUnpublish},
+	}
+	for _, d := range decisions {
+		for _, rec := range d.recs {
+			can, err := decider.Can(d.action, toResource(rec))
+			if err != nil {
+				return fmt.Errorf("check %s: %w", d.action.Name(), err)
+			}
+			if !can {
+				return authz.ErrDenied
+			}
+		}
+	}
+
+	for _, rec := range toUnpublish {
+		if !slices.Contains(rec.Distributions, distribution) {
+			return ErrPackageNotPublished
+		}
 	}
 
 	return nil
@@ -630,20 +706,33 @@ func (s *packageService) getReadable(
 		return repository.Record{}, "", translateError(err)
 	}
 
+	rec, err := s.getReadableRecord(ctx, decider, repositoryID, id)
+	if err != nil {
+		return repository.Record{}, "", err
+	}
+
+	return rec, format, nil
+}
+
+// getReadableRecord returns the record of the package with the given ID of the repository, and reports one that
+// the decider doesn't allow to read like a missing one. The caller checked the repository's read.
+func (s *packageService) getReadableRecord(
+	ctx context.Context, decider authz.Decider, repositoryID, id uuid.UUID,
+) (repository.Record, error) {
 	rec, err := s.repo.Get(ctx, repositoryID, id)
 	if err != nil {
-		return repository.Record{}, "", translateError(err)
+		return repository.Record{}, translateError(err)
 	}
 
 	can, err := decider.Can(actions.Read(), toResource(rec))
 	if err != nil {
-		return repository.Record{}, "", fmt.Errorf("check read: %w", err)
+		return repository.Record{}, fmt.Errorf("check read: %w", err)
 	}
 	if !can {
-		return repository.Record{}, "", ErrPackageNotFound
+		return repository.Record{}, ErrPackageNotFound
 	}
 
-	return rec, format, nil
+	return rec, nil
 }
 
 // listReadable returns the records of the packages of the repository that the decider allows to read and that
@@ -809,6 +898,20 @@ func hintContexts(names, published []string) authz.HintContexts {
 	}
 
 	return contexts
+}
+
+// distinct returns the IDs each once, in their first order.
+func distinct(ids []uuid.UUID) []uuid.UUID {
+	seen := make(map[uuid.UUID]bool, len(ids))
+	out := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+
+	return out
 }
 
 // withDistribution returns package:publish or package:unpublish with the distribution as its context.

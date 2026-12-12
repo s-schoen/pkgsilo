@@ -7,6 +7,8 @@ import (
 	"time"
 	"uuid"
 
+	validation "github.com/go-ozzo/ozzo-validation/v4"
+
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/mcpserver"
 	"pkgsilo/feature/package/service"
@@ -49,6 +51,27 @@ type PublicationInput struct {
 // Validate reports no error: any IDs and distribution name can be looked up.
 func (PublicationInput) Validate() error {
 	return nil
+}
+
+// UpdatePublicationsInput is the input of package_update_publications.
+type UpdatePublicationsInput struct {
+	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
+	Distribution string    `json:"distribution" jsonschema:"The name of the distribution of the repository, such as stable."`
+	// Publish and Unpublish are nil if the call leaves them out.
+	Publish   []uuid.UUID `json:"publish,omitempty"   jsonschema:"The IDs of the packages of the repository to publish into the distribution. A package that it holds already stays. Leave it out to only unpublish. At least one ID in publish or unpublish, and none in both."`
+	Unpublish []uuid.UUID `json:"unpublish,omitempty" jsonschema:"The IDs of the packages of the repository to take out of the distribution, each published there. Leave it out to only publish. At least one ID in publish or unpublish, and none in both."`
+}
+
+// Validate applies the service's rules of the IDs of a change.
+func (in UpdatePublicationsInput) Validate() error {
+	return validation.ValidateStruct(&in,
+		validation.Field(&in.Publish, service.PublishRules(in.Unpublish)...),
+		validation.Field(&in.Unpublish, service.UnpublishRules(in.Publish)...),
+	)
+}
+
+func (in UpdatePublicationsInput) toChange() service.PublicationChange {
+	return service.PublicationChange{Distribution: in.Distribution, Publish: in.Publish, Unpublish: in.Unpublish}
 }
 
 // PackageOutput is a package in the output of a tool, as PackageResponse is in the HTTP API. A field that the

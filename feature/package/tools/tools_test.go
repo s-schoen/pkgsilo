@@ -196,6 +196,61 @@ func TestTools_Unpublish(t *testing.T) {
 	mcp.Call("package_unpublish", publicationArgs).AssertOutput(`{}`)
 }
 
+// updateArgs are the arguments of package_update_publications that publish hello into stable and unpublish
+// other from it.
+var updateArgs = `{"repositoryId":"` + repositoryID.String() + `","distribution":"stable","publish":["` +
+	hello.ID.String() + `"],"unpublish":["` + other.String() + `"]}`
+
+// other is the ID of a package besides hello.
+var other = uuid.MustParse("4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a")
+
+func TestTools_UpdatePublications(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		args string
+		want service.PublicationChange
+	}{
+		"both": {
+			args: updateArgs,
+			want: service.PublicationChange{
+				Distribution: "stable", Publish: []uuid.UUID{hello.ID}, Unpublish: []uuid.UUID{other},
+			},
+		},
+		"unpublish only": {
+			args: `{"repositoryId":"` + repositoryID.String() + `","distribution":"stable","unpublish":["` +
+				other.String() + `"]}`,
+			want: service.PublicationChange{Distribution: "stable", Unpublish: []uuid.UUID{other}},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mcp, svc := newTestClient(t)
+			svc.EXPECT().UpdatePublications(mock.Anything, apitest.Actor, repositoryID, tt.want).Return(nil)
+
+			mcp.Call("package_update_publications", tt.args).AssertOutput(`{}`)
+		})
+	}
+}
+
+func TestTools_UpdatePublications_InvalidArguments(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	mcp, _ := newTestClient(t)
+	prefix := `{"repositoryId":"` + repositoryID.String() + `","distribution":"stable"`
+
+	mcp.Call("package_update_publications", prefix+`}`).
+		AssertToolError(mcpserver.InvalidArgumentsError(validation.Errors{
+			"publish":   errors.New("must hold an ID, unless unpublish does"),
+			"unpublish": errors.New("must hold an ID, unless publish does"),
+		}))
+	id := `"` + hello.ID.String() + `"`
+	mcp.Call("package_update_publications", prefix+`,"publish":[`+id+`],"unpublish":[`+id+`]}`).
+		AssertToolError(mcpserver.InvalidArgumentsError(validation.Errors{
+			"unpublish": errors.New("must not hold an ID that publish holds too"),
+		}))
+}
+
 func TestTools_InvalidArguments(t *testing.T) {
 	t.Parallel()
 	mcp, _ := newTestClient(t)
@@ -215,6 +270,9 @@ func TestTools_Hints(t *testing.T) {
 		"package_delete":    "destructive, idempotent",
 		"package_publish":   "additive, idempotent",
 		"package_unpublish": "destructive, idempotent",
+		// Taking packages out of a distribution takes them away from its clients, and a repeated call fails for
+		// a package that is no longer published.
+		"package_update_publications": "destructive",
 	}, mcp.Hints())
 }
 
@@ -259,6 +317,9 @@ func TestTools_ServiceErrors(t *testing.T) {
 		}},
 		"package_unpublish": {args: publicationArgs, expect: func(svc *mocks.MockPackageService, err error) {
 			svc.EXPECT().Unpublish(mock.Anything, apitest.Actor, repositoryID, hello.ID, "stable").Return(err)
+		}},
+		"package_update_publications": {args: updateArgs, expect: func(svc *mocks.MockPackageService, err error) {
+			svc.EXPECT().UpdatePublications(mock.Anything, apitest.Actor, repositoryID, mock.Anything).Return(err)
 		}},
 		"package_list": {
 			args: `{"repositoryId":"` + repositoryID.String() + `"}`,
@@ -305,6 +366,15 @@ func TestTools_ServiceErrors(t *testing.T) {
 		"package_unpublish forbidden": {
 			err: fmt.Errorf("unpublish package: %w", authz.ErrDenied), want: mcpserver.ErrForbidden,
 		},
+		"package_update_publications distribution not found": {
+			err: fmt.Errorf("update publications: %w", service.ErrDistributionNotFound), want: errDistributionNotFound,
+		},
+		"package_update_publications not published": {
+			err: fmt.Errorf("update publications: %w", service.ErrPackageNotPublished), want: errPackageNotPublished,
+		},
+		"package_update_publications forbidden": {
+			err: fmt.Errorf("update publications: %w", authz.ErrDenied), want: mcpserver.ErrForbidden,
+		},
 	}
 	for name, tt := range publicationErrors {
 		tool := strings.Fields(name)[0]
@@ -313,7 +383,7 @@ func TestTools_ServiceErrors(t *testing.T) {
 			mcp, svc := newTestClient(t)
 			calls[tool].expect(svc, tt.err)
 
-			mcp.Call(tool, publicationArgs).AssertToolError(tt.want)
+			mcp.Call(tool, calls[tool].args).AssertToolError(tt.want)
 		})
 	}
 	t.Run("package_delete forbidden", func(t *testing.T) {

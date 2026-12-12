@@ -32,8 +32,15 @@ type PackageRepository interface {
 	// repository with the given names, and returns the names of those that didn't hold it yet, in order. A
 	// distribution that already holds it keeps it.
 	Publish(ctx context.Context, repositoryID, id uuid.UUID, distributions []string) ([]string, error)
-	// Unpublish takes the package with the given ID of the repository out of the distribution with the name.
-	Unpublish(ctx context.Context, repositoryID, id uuid.UUID, distribution string) error
+	// ChangePublications publishes the packages with the IDs of publish into the distribution of the repository
+	// with the name, and takes those of unpublish out of it, all or nothing, and reports whether that changed what
+	// the distribution holds. A package that the distribution already holds stays in it. It returns
+	// ErrNotPublished if the distribution doesn't hold a package of unpublish, ErrNotFound if the repository has no
+	// package of publish, and ErrDistributionNotFound if it has no distribution with the name. No ID may be in both
+	// lists.
+	ChangePublications(
+		ctx context.Context, repositoryID uuid.UUID, distribution string, publish, unpublish []uuid.UUID,
+	) (bool, error)
 }
 
 // packageColumns are the columns of the packages table.
@@ -174,26 +181,68 @@ func (r *PostgresPackageRepository) Publish(
 	return published, nil
 }
 
-// Unpublish takes the package with the given ID of the repository out of the distribution with the name.
-func (r *PostgresPackageRepository) Unpublish(
-	ctx context.Context, repositoryID, id uuid.UUID, distribution string,
-) error {
-	res, err := r.querier(ctx).ExecContext(ctx, `
-		DELETE FROM publications WHERE repository_id = $1 AND package_id = $2 AND distribution = $3`,
-		repositoryID, id, distribution,
-	)
+// ChangePublications publishes the packages with the IDs of publish into the distribution of the repository with
+// the name, and takes those of unpublish out of it, in one transaction, and reports whether that changed what the
+// distribution holds. A package that the distribution already holds stays in it.
+func (r *PostgresPackageRepository) ChangePublications(
+	ctx context.Context, repositoryID uuid.UUID, distribution string, publish, unpublish []uuid.UUID,
+) (bool, error) {
+	publish, unpublish = distinct(publish), distinct(unpublish)
+
+	changed := false
+	err := database.InTx(ctx, r.querier(ctx), func(ctx context.Context, tx database.Querier) error {
+		res, err := tx.ExecContext(ctx, `
+			DELETE FROM publications
+			WHERE repository_id = $1 AND distribution = $2 AND package_id = ANY($3::uuid[])`,
+			repositoryID, distribution, unpublish,
+		)
+		if err != nil {
+			return fmt.Errorf("unpublish packages: %w", translateError(err))
+		}
+		unpublished, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("unpublish packages: %w", err)
+		}
+		if unpublished < int64(len(unpublish)) {
+			return fmt.Errorf("unpublish packages: %w", ErrNotPublished)
+		}
+
+		res, err = tx.ExecContext(ctx, `
+			INSERT INTO publications (repository_id, package_id, distribution)
+			SELECT $1, unnest($3::uuid[]), $2
+			ON CONFLICT DO NOTHING`,
+			repositoryID, distribution, publish,
+		)
+		if err != nil {
+			return fmt.Errorf("publish packages: %w", translateError(err))
+		}
+		published, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("publish packages: %w", err)
+		}
+
+		changed = unpublished > 0 || published > 0
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("unpublish package: %w", translateError(err))
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("unpublish package: %w", err)
-	}
-	if n == 0 {
-		return fmt.Errorf("unpublish package: %w", ErrNotPublished)
+		return false, fmt.Errorf("change publications: %w", err)
 	}
 
-	return nil
+	return changed, nil
+}
+
+// distinct returns the IDs each once, in their first order, and never nil, which would be a NULL array.
+func distinct(ids []uuid.UUID) []uuid.UUID {
+	seen := make(map[uuid.UUID]bool, len(ids))
+	out := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+
+	return out
 }
 
 // querier returns the transaction in ctx, or the repository's db outside one.

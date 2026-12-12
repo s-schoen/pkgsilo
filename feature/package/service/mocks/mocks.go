@@ -515,6 +515,75 @@ func (_c *MockPackageService_Unpublish_Call) RunAndReturn(run func(ctx context.C
 	return _c
 }
 
+// UpdatePublications provides a mock function for the type MockPackageService
+func (_mock *MockPackageService) UpdatePublications(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, change service.PublicationChange) error {
+	ret := _mock.Called(ctx, actor, repositoryID, change)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdatePublications")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, service.PublicationChange) error); ok {
+		r0 = returnFunc(ctx, actor, repositoryID, change)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockPackageService_UpdatePublications_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdatePublications'
+type MockPackageService_UpdatePublications_Call struct {
+	*mock.Call
+}
+
+// UpdatePublications is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - repositoryID uuid.UUID
+//   - change service.PublicationChange
+func (_e *MockPackageService_Expecter) UpdatePublications(ctx any, actor any, repositoryID any, change any) *MockPackageService_UpdatePublications_Call {
+	return &MockPackageService_UpdatePublications_Call{Call: _e.mock.On("UpdatePublications", ctx, actor, repositoryID, change)}
+}
+
+func (_c *MockPackageService_UpdatePublications_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, change service.PublicationChange)) *MockPackageService_UpdatePublications_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 service.PublicationChange
+		if args[3] != nil {
+			arg3 = args[3].(service.PublicationChange)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageService_UpdatePublications_Call) Return(err error) *MockPackageService_UpdatePublications_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockPackageService_UpdatePublications_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, change service.PublicationChange) error) *MockPackageService_UpdatePublications_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Upload provides a mock function for the type MockPackageService
 func (_mock *MockPackageService) Upload(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, body io.Reader, distributions []string) (service.Upload, error) {
 	ret := _mock.Called(ctx, actor, repositoryID, body, distributions)
