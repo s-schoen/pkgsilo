@@ -41,6 +41,7 @@ import (
 	identityrepo "pkgsilo/feature/identity/repository"
 	identityservice "pkgsilo/feature/identity/service"
 	identitytools "pkgsilo/feature/identity/tools"
+	indexapi "pkgsilo/feature/index/api"
 	indexrepo "pkgsilo/feature/index/repository"
 	indexservice "pkgsilo/feature/index/service"
 	packageapi "pkgsilo/feature/package/api"
@@ -91,19 +92,23 @@ const (
 	specPath = "/openapi.json"
 	// mcpPath is the path of the MCP endpoint, at the root, outside apiPath.
 	mcpPath = "/mcp"
+	// reposPath is the path under which package clients read the repositories, at the root, outside apiPath.
+	reposPath = "/repos"
 	// uiPath is the pattern of the web UI, which gets every path that no other route takes.
 	uiPath = "/*"
 )
 
 // NewHandler returns the HTTP API: the routes of every feature, backed by db and storage, mounted under /api/v1
-// on the router that opts configures, and the MCP endpoint at /mcp, which serves the tools of the
-// features to agents. Every other path serves the web UI of package ui, which needs no authentication. The
+// on the router that opts configures, the MCP endpoint at /mcp, which serves the tools of the
+// features to agents, and the repositories' files under /repos, which package clients read with an API key, as
+// the password of Basic authentication or in X-API-Key, or with a session cookie. Every other path serves the
+// web UI of package ui, which needs no authentication. The
 // OpenAPI document of the API is at /api/v1/openapi.json. All routes but the health check, the document and
 // the UI need an authenticated request. The routes under /api/v1 reject state-changing
 // requests that a browser sends from another origin, and no response is stored unless its handler says so.
 // API keys are hashed under secrets.APIKeyPepper, and private signing keys sealed with secrets.SigningKeys. A
-// login with a password creates a session, whose cookie authenticates the routes under /api/v1, but not /mcp,
-// until it exceeds sessionLifetimes. Requests and errors
+// login with a password creates a session, whose cookie authenticates the routes under /api/v1 and /repos, but
+// not /mcp, until it exceeds sessionLifetimes. Requests and errors
 // are logged to logger, and metrics are recorded with meterProvider: every request but a health check is
 // measured, and so are authentications and authorization decisions. Every request but a health check gets a
 // server span from tracerProvider. It panics if the web UI can't be read, a bug of the build.
@@ -131,6 +136,8 @@ func NewHandler(
 	repositories, packages := newPackaging(db, storage, secrets, signingKeys, authorizer, logger, meterProvider,
 		tracerProvider)
 	permissions := permissionservice.NewPermissionService(typeActions(), authorizer, owners)
+	// After the repositories, which decide what a client may pull.
+	clients := newClientService(db, storage, secrets, repositories, logger, meterProvider, tracerProvider)
 
 	opts.UnmeasuredPaths = slices.Concat(opts.UnmeasuredPaths, []string{apiPath + healthPath})
 	// API keys first, so that an API key wins when a request carries a session cookie too. Only the API takes
@@ -138,6 +145,11 @@ func NewHandler(
 	authenticateMCP := authn.Require(logger, meterProvider, tracerProvider, apikeyapi.NewAuthenticator(apiKeys))
 	authenticate := authn.Require(logger, meterProvider, tracerProvider,
 		apikeyapi.NewAuthenticator(apiKeys), sessionapi.NewAuthenticator(sessions))
+	// Package clients send Basic credentials, scripts X-API-Key, and the web UI links to the files with its
+	// session. The routes only read, so the cookie can't change anything.
+	authenticateRepos := authn.Require(logger, meterProvider, tracerProvider,
+		apikeyapi.NewAuthenticator(apiKeys), apikeyapi.NewBasicAuthenticator(apiKeys),
+		sessionapi.NewAuthenticator(sessions))
 	logins := authn.NewLoginRecorder(meterProvider, tracerProvider, "password")
 	r := router.New(opts, logger, meterProvider, tracerProvider)
 	r.With(authenticateMCP).Handle(mcpPath, mcpserver.NewHandler(logger, meterProvider, tracerProvider,
@@ -165,6 +177,7 @@ func NewHandler(
 			r.Mount(signingKeysPath, signingkeyapi.NewHandler(signingKeys, logger).Routes())
 		})
 	})
+	r.With(authenticateRepos).Mount(reposPath, indexapi.NewHandler(clients, logger).Routes())
 	// After the API, which keeps the 404 problem of router.New for a path under /api/v1 that it doesn't route.
 	mountUI(r)
 
@@ -260,15 +273,54 @@ func BuildIndexes(
 }
 
 // newIndexService returns the index service on db and storage. It acts as the system, so it reads the
-// repositories, the packages and the signing keys through services of their own that allow everything, whatever
-// the actor of a change may do. Those services only read, so they have no indexer, and changing anything through
-// them would panic: the indexes would need the services to be built first.
+// repositories, the packages and the signing keys through services of their own that allow everything (see
+// newSystemServices).
 func newIndexService(
 	db *sqlx.DB, storage Storage, secrets Secrets, logger *slog.Logger, meterProvider metric.MeterProvider,
 	tracerProvider trace.TracerProvider,
 ) indexservice.IndexService {
-	tx := database.NewPostgresTransactor(db)
 	parser := packagefile.NewParser(tracerProvider)
+	system := newSystemServices(db, storage, secrets, parser, logger, meterProvider, tracerProvider)
+
+	return indexservice.NewIndexService(indexrepo.NewPostgresRepository(db),
+		indexrepo.NewBlobFileRepository(storage.Files), database.NewPostgresTransactor(db),
+		indexservice.Features{
+			Repositories: system.repositories, Packages: system.packages, SigningKeys: system.signingKeys,
+		}, parser, logger, meterProvider, tracerProvider)
+}
+
+// newClientService returns the service of the files that package clients read, on db and storage. It decides what
+// an actor may pull with repositories, built with the application's authorizer, and reads the packages' files and
+// the public keys as the system (see newSystemServices), since the policies of packages and signing keys don't
+// govern what clients read.
+func newClientService(
+	db *sqlx.DB, storage Storage, secrets Secrets, repositories repositoryservice.RepositoryService,
+	logger *slog.Logger, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
+) indexservice.ClientService {
+	system := newSystemServices(db, storage, secrets, packagefile.NewParser(tracerProvider), logger, meterProvider,
+		tracerProvider)
+
+	return indexservice.NewClientService(indexrepo.NewPostgresRepository(db),
+		indexrepo.NewBlobFileRepository(storage.Files), indexservice.ClientDependencies{
+			Pulls: repositories, Packages: system.packages, SigningKeys: system.signingKeys,
+		})
+}
+
+// systemServices are the services that the index feature reads through as the system.
+type systemServices struct {
+	repositories repositoryservice.RepositoryService
+	packages     packageservice.PackageService
+	signingKeys  signingkeyservice.SigningKeyService
+}
+
+// newSystemServices returns the repository, package and signing key services on db and storage that allow
+// everything, whatever the actor of a request may do. They only read, so they have no indexer, and changing
+// anything through them would panic: the indexes would need the services to be built first.
+func newSystemServices(
+	db *sqlx.DB, storage Storage, secrets Secrets, parser *packagefile.Parser, logger *slog.Logger,
+	meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
+) systemServices {
+	tx := database.NewPostgresTransactor(db)
 	packageFiles := packagerepo.NewBlobFileRepository(storage.Files)
 	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),
 		openpgp.NewKeys(tracerProvider), secrets.SigningKeys, authz.AllowAll(), logger)
@@ -280,10 +332,7 @@ func newIndexService(
 		packageservice.Dependencies{Transactor: tx, Repositories: repositories}, authz.AllowAll(), parser,
 		storage.MaxPackageSize, logger, meterProvider)
 
-	return indexservice.NewIndexService(indexrepo.NewPostgresRepository(db),
-		indexrepo.NewBlobFileRepository(storage.Files), tx,
-		indexservice.Features{Repositories: repositories, Packages: packages, SigningKeys: signingKeys}, parser, logger,
-		meterProvider, tracerProvider)
+	return systemServices{repositories: repositories, packages: packages, signingKeys: signingKeys}
 }
 
 // OpenStorage returns the store of the files, such as the packages, in the directory dir, which it creates if
