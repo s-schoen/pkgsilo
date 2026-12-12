@@ -6,6 +6,7 @@ import (
 	"uuid"
 
 	"pkgsilo/feature/index/repository"
+	packageservice "pkgsilo/feature/package/service"
 	repositoryservice "pkgsilo/feature/repository/service"
 	signingkeyservice "pkgsilo/feature/signingkey/service"
 )
@@ -16,6 +17,12 @@ var (
 	// ErrDistributionNotFound is returned when the repository has no distribution with a name that a request
 	// names.
 	ErrDistributionNotFound = errors.New("distribution not found")
+	// ErrFileNotFound is returned when an index has no file at the path that a client asks for, or a repository no
+	// public key.
+	ErrFileNotFound = errors.New("file not found")
+	// ErrPackageNotFound is returned when a client asks for a package that isn't in the repository's pool, or that
+	// no index that it may pull lists, or by another filename.
+	ErrPackageNotFound = errors.New("package not found")
 	// ErrSigningKeyExpired is wrapped by a *SigningKeyExpiredError.
 	ErrSigningKeyExpired = errors.New("signing key expired")
 )
@@ -36,7 +43,8 @@ func (*SigningKeyExpiredError) Unwrap() error {
 	return ErrSigningKeyExpired
 }
 
-// translateError replaces repository errors, and those of the repository feature, with their domain errors.
+// translateError replaces repository errors, and those of the repository and package features, with their domain
+// errors.
 // repository.ErrPackageNotFound and repository.ErrDuplicateVersion stay as they are: the build reads the packages
 // and the version under the lock, so they reveal a bug.
 func translateError(err error) error {
@@ -44,8 +52,11 @@ func translateError(err error) error {
 	case errors.Is(err, repository.ErrDistributionNotFound),
 		errors.Is(err, repositoryservice.ErrDistributionNotFound):
 		return ErrDistributionNotFound
-	case errors.Is(err, repositoryservice.ErrRepositoryNotFound):
+	case errors.Is(err, repositoryservice.ErrRepositoryNotFound),
+		errors.Is(err, packageservice.ErrRepositoryNotFound):
 		return ErrRepositoryNotFound
+	case errors.Is(err, packageservice.ErrPackageNotFound):
+		return ErrPackageNotFound
 	default:
 		return err
 	}
