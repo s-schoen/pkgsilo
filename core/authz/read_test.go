@@ -34,6 +34,7 @@ func TestNewReadFieldActions_Schema(t *testing.T) {
 	assert.Equal(t, []string{
 		`entity Group;`,
 		`entity Identity in [Group];`,
+		`entity Anonymous;`,
 		`action "identity:readFields";`,
 		`action "read";`,
 		`action "identity:read:username" in ["identity:readFields", "read"]` + appliesTo,

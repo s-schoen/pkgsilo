@@ -31,6 +31,7 @@ func TestSchema(t *testing.T) {
 	assert.Equal(t, []string{
 		`entity Group;`,
 		`entity Identity in [Group];`,
+		`entity Anonymous;`,
 		`entity Policy;`,
 		`action "read";`,
 		`action "identity:update";`,
@@ -59,7 +60,7 @@ func TestSchema_ActionAsGroup(t *testing.T) {
 func TestSchema_None(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "entity Group;\nentity Identity in [Group];\n", Schema())
+	assert.Equal(t, "entity Group;\nentity Identity in [Group];\nentity Anonymous;\n", Schema())
 }
 
 // TestSchema_Owned checks that the resources of an owned type have their owner as an attribute, whichever of
@@ -76,6 +77,7 @@ func TestSchema_Owned(t *testing.T) {
 	assert.Equal(t, []string{
 		`entity Group;`,
 		`entity Identity in [Group];`,
+		`entity Anonymous;`,
 		`entity APIKey { owner: Identity };`,
 		`entity Policy;`,
 		`action "apikey:read" appliesTo { principal: Identity, resource: APIKey, context: {} };`,
@@ -106,6 +108,7 @@ func TestSchema_ParentAttributesContext(t *testing.T) {
 	assert.Equal(t, []string{
 		`entity Group;`,
 		`entity Identity in [Group];`,
+		`entity Anonymous;`,
 		`entity Repository;`,
 		`entity Package in [Repository] { name: String, version: String, architecture: String };`,
 		`action "repository:read" appliesTo { principal: Identity, resource: Repository, context: {} };`,
@@ -123,4 +126,20 @@ func TestSchema_OwnedWithAttributes(t *testing.T) {
 	got := Schema(Declaration{Type: "APIKey", Owned: true, Attributes: []string{"name"}})
 
 	assert.Contains(t, got, "entity APIKey { owner: Identity, name: String };\n")
+}
+
+// TestSchema_Anonymous checks that an action declared WithAnonymous applies to the anonymous principal too, and
+// others to identities only.
+func TestSchema_Anonymous(t *testing.T) {
+	t.Parallel()
+
+	got := Schema(Declaration{Type: "Repository", Actions: []Action{
+		NewAction("repository:read"),
+		NewAction("repository:pull").WithContext("distribution").WithAnonymous(),
+	}})
+
+	assert.Contains(t, got, `action "repository:read" appliesTo { principal: Identity, resource: Repository, `+
+		"context: {} };\n")
+	assert.Contains(t, got, `action "repository:pull" appliesTo { principal: [Identity, Anonymous], `+
+		"resource: Repository, context: { distribution: String } };\n")
 }

@@ -1143,7 +1143,7 @@ func TestRepositoryService_Get_DistributionActions(t *testing.T) {
 
 // pullIn returns repository:pull with the distribution as its context.
 func pullIn(distribution string) authz.Action {
-	return authz.NewAction("repository:pull").WithContext("distribution").
+	return authz.NewAction("repository:pull").WithContext("distribution").WithAnonymous().
 		With(authz.Context{"distribution": distribution})
 }
 

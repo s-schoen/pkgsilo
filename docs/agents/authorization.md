@@ -116,6 +116,30 @@ So whatever a type or action declares, every resource and decision must carry.
 `app/testdata/schema.cedarschema` shows the parents, attributes and contexts, so that a change to them is deliberate.
 `Decider.CanSome` ignores attributes and context, so the permissions endpoint can decide such actions without an object.
 
+## The anonymous principal
+
+A request without credentials on `/repos/` acts as `audit.AnonymousActor()`, a reserved UUID like the system actor, which `authn.RequireOrAnonymous` passes on and `core/authz` decides as the principal `Anonymous::"anonymous"`, without groups.
+Only `/repos/` admits it: the API, MCP and the UI stay behind `authn.Require`.
+
+- **The rail:** its decisions consider only the `permit` statements whose principal scope names `Anonymous` (`principal == Anonymous::"anonymous"`, `principal is Anonymous`, and their `in` forms), plus every `forbid`.
+  A permit with an unconstrained `principal`, such as the seeded ones, never opens anything to it, so only a policy that says so makes something public.
+- **Its actions:** an action declared with `authz.NewAction(…).WithAnonymous()` applies to `[Identity, Anonymous]` in the schema; the anonymous principal is denied every other action, whatever the policies say.
+  Only `repository:pull` is declared so; add another only for a route that admits the anonymous actor.
+- **`repository:pull`** on a repository, with the context `{ distribution: String }`, admits a package client to a distribution's index files, to the pool files that a kept version of it lists, and to the repository's public key if it may pull any distribution.
+  It doesn't need `repository:read`, and per-package policies (`package:download`, a forbid on `resource.name`) don't govern client reads, since an index is built once for every client.
+- **Its answers:** a file that the anonymous actor can't have, missing or denied, answers `401` with the challenges (`authn.Unauthorized`), so that clients that send credentials only after one (EL7 yum, zypper) send them; an authenticated actor gets the `404` of a missing object.
+  An immutable file that it may pull is cached `public`.
+
+A public distribution:
+
+```cedar
+permit (
+  principal == Anonymous::"anonymous",
+  action == Action::"repository:pull",
+  resource == Repository::"<repository id>"
+) when { context.distribution == "stable" };
+```
+
 ## No filters on hidden data
 
 Never add a filter or search parameter on a field the caller can't read: it turns a timing side channel into "does this exact value exist?".

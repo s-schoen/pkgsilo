@@ -158,3 +158,60 @@ func TestChecker_ParentAttributesContext(t *testing.T) {
 		})
 	}
 }
+
+// TestChecker_Anonymous checks that policies can permit the anonymous principal the actions declared for it, and
+// that those actions keep validating in the policies of identities.
+func TestChecker_Anonymous(t *testing.T) {
+	t.Parallel()
+	checker, err := newChecker(authz.Schema(authz.Declaration{Type: "Repository", Actions: []authz.Action{
+		authz.NewAction("repository:read"),
+		authz.NewAction("repository:pull").WithContext("distribution").WithAnonymous(),
+	}}))
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		source  string
+		wantErr bool
+	}{
+		{
+			name: "a public distribution",
+			source: `permit (principal == Anonymous::"anonymous", action == Action::"repository:pull",
+				resource == Repository::"r") when { context.distribution == "stable" };`,
+		},
+		{
+			name:   "is Anonymous",
+			source: `permit (principal is Anonymous, action == Action::"repository:pull", resource);`,
+		},
+		{
+			name:   "every action",
+			source: `permit (principal is Anonymous, action, resource);`,
+		},
+		{
+			name:   "an unconstrained principal",
+			source: `permit (principal, action, resource) when { principal in Group::"5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b" };`,
+		},
+		{
+			name:   "a forbid on identities",
+			source: `forbid (principal is Identity, action == Action::"repository:pull", resource);`,
+		},
+		{
+			name:    "an action not declared for it",
+			source:  `permit (principal is Anonymous, action == Action::"repository:read", resource);`,
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := checker.check(tt.source)
+			if tt.wantErr {
+				var invalid *InvalidPolicyError
+				assert.ErrorAs(t, err, &invalid)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}

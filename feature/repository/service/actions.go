@@ -13,12 +13,13 @@ import (
 // repository are managed with actions on the repository, and reading them is one action for the whole list.
 // Package clients pull a distribution's index and packages with repository:pull, whose context names the
 // distribution, so that a policy can open one distribution and keep another closed; it doesn't need
-// repository:read.
+// repository:read. It's the one action that the anonymous principal may be permitted, so that a policy can make a
+// distribution public.
 var (
 	actionReadDistributions  = authz.NewAction("repository:readDistributions", authz.ActionGroupRead)
 	actionCreateDistribution = authz.NewAction("repository:createDistribution")
 	actionDeleteDistribution = authz.NewAction("repository:deleteDistribution")
-	actionPull               = authz.NewAction("repository:pull").WithContext(contextDistribution)
+	actionPull               = authz.NewAction("repository:pull").WithContext(contextDistribution).WithAnonymous()
 
 	actions = authz.DeclareType(authz.TypeSpec{
 		Type:   "Repository",
