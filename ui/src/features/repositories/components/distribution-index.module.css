@@ -1,0 +1,71 @@
+/* The summary of the version above its files. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* The version, its build time and its signer, side by side while they fit, each its label above
+   its value. */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+  margin: 0;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.value {
+  margin: 0;
+  color: var(--color-text);
+}
+
+/* The key's name and, below it, the fingerprint that signed the version. */
+.signer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* The fingerprint with its copy button at its end. */
+.inline {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.fingerprint,
+.digest {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.heading {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+/* The list stays in the main column, beside the sidebar, instead of reaching the page frame's edges
+   as a page's list does: the data table's inset is none here. */
+.list {
+  --app-layout-page-inset: 0;
+}

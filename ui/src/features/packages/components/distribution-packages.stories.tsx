@@ -127,7 +127,6 @@ export const Packages = meta.story({
   play: async ({ canvas }) => {
     const rows = await shownRows(canvas);
     await expect(rows.map((row) => row.dataset["rowId"])).toEqual([hello.id, tool.id]);
-    await expect(canvas.getByRole("heading", { level: 2, name: m.packages() })).toBeVisible();
     await expect(within(rows[0]).getByRole("link")).toHaveAttribute(
       "href",
       `/repositories/${repositoryId}/packages/${hello.id}`,

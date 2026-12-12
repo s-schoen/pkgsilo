@@ -60,6 +60,7 @@ export const allActions: ReadonlyArray<string> = [
   "repository:readDistributions",
   "repository:createDistribution",
   "repository:deleteDistribution",
+  "repository:pull",
   "repository:read:name",
   "repository:read:format",
   "repository:read:description",

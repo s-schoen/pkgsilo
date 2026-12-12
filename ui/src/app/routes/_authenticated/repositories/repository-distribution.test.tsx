@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { PackageResponseAllowedActionsItem } from "@/api/gen/client/model/packageResponseAllowedActionsItem.ts";
@@ -16,8 +16,10 @@ import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
 import type { DistributionResponse } from "@/api/gen/client/model/distributionResponse.ts";
+import type { IndexResponse } from "@/api/gen/client/model/indexResponse.ts";
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
+import type { SigningKeyResponse } from "@/api/gen/client/model/signingKeyResponse.ts";
 
 const day = 24 * 60 * 60 * 1000;
 
@@ -65,10 +67,32 @@ const other: PackageResponse = {
 
 const path = `/repositories/${internal.id}/distributions/stable`;
 
-// The distributions and packages that the API has: the handlers answer them, the writes change
-// them.
+// The key that signs internal.
+const releases: SigningKeyResponse = {
+  id: "00000000-0000-4000-8000-000000000601",
+  name: "releases",
+  fingerprint: "0123456789ABCDEF0123456789ABCDEF01234567",
+  allowedActions: [],
+};
+
+// stable's current index, signed by releases.
+const signedIndex: IndexResponse = {
+  version: 3,
+  builtAt: new Date(Date.now() - day).toISOString(),
+  signingKeyId: releases.id,
+  fingerprint: releases.fingerprint,
+  files: [
+    { path: "InRelease", size: 2841, sha256: "a".repeat(64) },
+    { path: "Release", size: 1987, sha256: "b".repeat(64) },
+    { path: "main/binary-amd64/Packages.xz", size: 1332, sha256: "c".repeat(64) },
+  ],
+};
+
+// The distributions, packages and index that the API has: the handlers answer them, the writes
+// change them; an undefined index isn't built yet.
 let distributions: Array<DistributionResponse> = [];
 let stored: Array<PackageResponse> = [];
+let index: IndexResponse | undefined;
 
 // Answers with a problem of this status and type.
 function problem(status: number, type = "about:blank") {
@@ -78,8 +102,8 @@ function problem(status: number, type = "about:blank") {
   );
 }
 
-// The API's reads: the repository, the identities, the distributions, one of them, and the
-// packages, filtered by distribution, whose requests it records.
+// The API's reads: the repository, the signing keys, the identities, the distributions, one of
+// them, its index, and the packages, filtered by distribution, whose requests it records.
 function reads(packageRequests: Array<string> = []) {
   return [
     getListRepositoriesMockHandler({
@@ -87,7 +111,7 @@ function reads(packageRequests: Array<string> = []) {
       pagination: { offset: 0, limit: 100, nextOffset: null },
     }),
     getListSigningKeysMockHandler({
-      data: [],
+      data: [releases],
       pagination: { offset: 0, limit: 100, nextOffset: null },
     }),
     getListIdentitiesMockHandler({
@@ -110,6 +134,11 @@ function reads(packageRequests: Array<string> = []) {
       }
       return HttpResponse.json({ data: distribution });
     }),
+    http.get("/api/v1/repositories/:id/distributions/:name/index", () =>
+      index === undefined
+        ? problem(404, "https://pkgsilo/problems/distribution-not-found")
+        : HttpResponse.json({ data: index }),
+    ),
     http.get("/api/v1/repositories/:id/packages", ({ request }) => {
       packageRequests.push(request.url);
       const distribution = new URL(request.url).searchParams.get("distribution");
@@ -208,6 +237,7 @@ describe("/repositories/$id/distributions/$name", () => {
     toastQueue.clear();
     distributions = [stable, { name: "testing" }];
     stored = [hello, tool, other];
+    index = signedIndex;
   });
 
   it("shows the distribution's properties and the packages published in it", async () => {
@@ -476,5 +506,153 @@ describe("/repositories/$id/distributions/$name", () => {
     expect(dialog).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(await findTitle()).toBeInTheDocument();
+  });
+
+  it("shows the current index: its version, build time, signer and files", async () => {
+    server.use(...signedIn(), ...reads());
+    const user = userEvent.setup();
+    const { router } = renderRoute(path);
+
+    await findTitle();
+    await user.click(screen.getByRole("tab", { name: m.distributionIndex() }));
+
+    expect(router.state.location.search).toEqual({ tab: "index" });
+    const panel = within(await screen.findByRole("tabpanel"));
+    expect(property(m.distributionIndexVersion())).toHaveTextContent("3");
+    expect(property(m.distributionIndexBuiltAt())).toHaveTextContent("yesterday");
+    await waitFor(() => {
+      expect(property(m.distributionIndexSigningKey())).toHaveTextContent("releases");
+    });
+    expect(property(m.distributionIndexSigningKey())).toHaveTextContent(
+      "0123 4567 89AB CDEF 0123 4567 89AB CDEF 0123 4567",
+    );
+    const grid = panel.getByRole("grid", { name: m.distributionIndexFiles() });
+    expect(
+      within(grid)
+        .getAllByRole("row")
+        .map((row) => row.dataset.rowId),
+    ).toEqual(["InRelease", "Release", "main/binary-amd64/Packages.xz"]);
+    expect(within(grid).getByText("2.8 kB")).toBeInTheDocument();
+    expect(within(grid).getAllByText("aaaaaaaaaaaa")).not.toHaveLength(0);
+  });
+
+  it("shows an unsigned index as Unsigned, and one that isn't built yet as missing", async () => {
+    index = { ...signedIndex, signingKeyId: null, fingerprint: null };
+    server.use(...signedIn(), ...reads());
+    const { router } = renderRoute(`${path}?tab=index`);
+
+    await findTitle();
+    expect(property(m.distributionIndexSigningKey())).toHaveTextContent(m.repositoryUnsigned());
+
+    index = undefined;
+    await router.navigate({ to: `/repositories/${internal.id}/distributions/testing?tab=index` });
+    expect(await screen.findByText(m.distributionIndexMissing())).toBeInTheDocument();
+  });
+
+  it("sets up apt in the Use tab, with copy buttons and a placeholder for the API key", async () => {
+    server.use(...signedIn(), ...reads());
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    renderRoute(`${path}?tab=use`);
+
+    await findTitle();
+    const origin = window.location.origin;
+    expect(screen.getByRole("heading", { level: 3, name: m.distributionUseApt() })).toBeVisible();
+    expect(screen.queryByText(m.distributionUseUnsignedDeb())).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: m.distributionUseCopyCommand() }));
+    expect(writeText).toHaveBeenLastCalledWith(
+      expect.stringContaining(
+        `-u 'token:${m.distributionUseApiKeyPlaceholder()}' -o /etc/apt/keyrings/internal.asc ${origin}/repos/internal/key.asc`,
+      ),
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: m.distributionUseCopyFile({ path: "/etc/apt/sources.list.d/internal.sources" }),
+      }),
+    );
+    expect(writeText).toHaveBeenLastCalledWith(
+      `Types: deb\nURIs: ${origin}/repos/internal\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/internal.asc\n`,
+    );
+    expect(
+      screen.getByRole("button", {
+        name: m.distributionUseCopyFile({ path: "/etc/apt/auth.conf.d/internal.conf" }),
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("warns in the Use tab of an unsigned distribution, which apt trusts", async () => {
+    index = { ...signedIndex, signingKeyId: null, fingerprint: null };
+    server.use(...signedIn(), ...reads());
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    renderRoute(`${path}?tab=use`);
+
+    expect(await screen.findByText(m.distributionUseUnsignedDeb())).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: m.distributionUseCopyCommand() }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", {
+        name: m.distributionUseCopyFile({ path: "/etc/apt/sources.list.d/internal.sources" }),
+      }),
+    );
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("Trusted: yes\n"));
+  });
+
+  it("sets up dnf and zypper for an rpm repository", async () => {
+    // MSW takes the first handler of one server.use, so the repositories go before reads()'s.
+    server.use(
+      ...signedIn(),
+      getListRepositoriesMockHandler({
+        data: [{ ...internal, name: "internal-el9", format: "rpm" }],
+        pagination: { offset: 0, limit: 100, nextOffset: null },
+      }),
+      ...reads(),
+    );
+    renderRoute(`${path}?tab=use`);
+
+    await findTitle();
+    expect(screen.getByRole("heading", { level: 3, name: m.distributionUseDnf() })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { level: 3, name: m.distributionUseZypper() }),
+    ).toBeVisible();
+    for (const file of [
+      "/etc/yum.repos.d/internal-el9-stable.repo",
+      "/etc/zypp/credentials.d/internal-el9-stable",
+      "/etc/zypp/repos.d/internal-el9-stable.repo",
+    ]) {
+      expect(
+        screen.getByRole("button", { name: m.distributionUseCopyFile({ path: file }) }),
+      ).toBeInTheDocument();
+    }
+  });
+
+  it("shows no Use tab without repository:pull, and selects the first tab for ?tab=use", async () => {
+    // MSW takes the first handler of one server.use, so the repositories go before reads()'s.
+    server.use(
+      ...signedIn(),
+      getListRepositoriesMockHandler({
+        data: [
+          {
+            ...internal,
+            allowedActions: internal.allowedActions?.filter(
+              (action) => action !== "repository:pull",
+            ),
+          },
+        ],
+        pagination: { offset: 0, limit: 100, nextOffset: null },
+      }),
+      ...reads(),
+    );
+    renderRoute(`${path}?tab=use`);
+
+    await findTitle();
+    expect(screen.getByRole("tab", { name: m.distributionIndex() })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: m.distributionUse() })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: m.packages() })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 });

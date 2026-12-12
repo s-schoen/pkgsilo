@@ -19,6 +19,7 @@ const nothing = {
   canReadDistributions: false,
   canCreateDistribution: false,
   canDeleteDistribution: false,
+  canPull: false,
   canViewDistributions: false,
 };
 
@@ -111,6 +112,8 @@ describe("useRepositoryPermissions", () => {
     ["repository:readDistributions", { canReadDistributions: true, canViewDistributions: true }],
     ["repository:createDistribution", { canCreateDistribution: true, canViewDistributions: true }],
     ["repository:deleteDistribution", { canDeleteDistribution: true }],
+    // Pulling some distribution shows a distribution's Use tab.
+    ["repository:pull", { canPull: true }],
   ] as const)("allows only what %s allows", async (action, expected) => {
     server.use(...signedIn());
     const result = await render();

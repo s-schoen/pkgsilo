@@ -84,11 +84,13 @@ describe("createHandlers", () => {
     expect((await errorOf(getCurrentSession())).status).toBe(401);
   });
 
-  it("signs in as the reader, who may only read", async () => {
+  it("signs in as the reader, who may only read, and pull repositories", async () => {
     const session = await signInAs("reader");
 
     expect(session.data.data.identityId).toBe(readerId);
-    expect(await permissions()).toEqual(reads);
+    expect(await permissions()).toEqual(
+      allActions.filter((action) => reads.includes(action) || action === "repository:pull"),
+    );
     expect(await permissions("me")).toEqual(["password:read", "password:read:setAt"]);
     expect((await errorOf(patchIdentity(readerId, { displayName: "Me" }))).status).toBe(403);
   });
@@ -177,6 +179,12 @@ describe("createHandlers", () => {
       "repository:pull",
     ]);
     await signInAs("reader");
+
+    expect((await listRepositories()).data.data[0].allowedActions).toEqual([
+      "repository:readDistributions",
+      "repository:pull",
+    ]);
+    await signInAs("self");
 
     expect((await listRepositories()).data.data[0].allowedActions).toEqual([
       "repository:readDistributions",
