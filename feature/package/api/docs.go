@@ -21,7 +21,11 @@ func Docs() openapi.Section {
 			"the file, and never changes: a new version is a new package. Fields that the policies don't allow the " +
 			"caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP. A " +
 			"package is published into any number of the repository's distributions, and stays in the pool when " +
-			"it's taken out of them or they're deleted. A distribution can hold several versions of a package.",
+			"it's taken out of them or they're deleted. A distribution can hold several versions of a package. Every " +
+			"change to what a distribution holds rebuilds its index, signed with the repository's signing key, " +
+			"before it answers, so that clients see it right away. If that key has expired, the change answers 422 " +
+			"signing-key-expired, naming the key, and nothing changes: extend the key, or unlink it from the " +
+			"repository.",
 		Operations: []openapi.Operation{
 			{
 				Method: http.MethodGet, Pattern: "/", ID: "listPackages", Summary: "List packages",
@@ -66,6 +70,7 @@ func Docs() openapi.Section {
 				Problems: []envelope.ProblemType{
 					envelope.BadRequestProblem, envelope.ForbiddenProblem, repositoryNotFoundType,
 					distributionNotFoundType, packageExistsType, packageTooLargeType, invalidPackageType,
+					signingKeyExpiredType,
 				},
 			},
 			{
@@ -79,11 +84,11 @@ func Docs() openapi.Section {
 			{
 				Method: http.MethodDelete, Pattern: "/{packageID}", ID: "deletePackage", Summary: "Delete a package",
 				Description: "Deletes a package from the pool of a repository, with its file. It needn't be " +
-					"unpublished first. This can't be undone.",
+					"unpublished first: the distributions that hold it are rebuilt without it. This can't be undone.",
 				Parameters: []openapi.Parameter{repositoryID, packageID},
 				Responses:  []openapi.Response{openapi.NoContent("The package is deleted.")},
 				Problems: []envelope.ProblemType{
-					envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType,
+					envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType, signingKeyExpiredType,
 				},
 			},
 			{
@@ -106,7 +111,7 @@ func Docs() openapi.Section {
 				Responses:  []openapi.Response{openapi.NoContent("The distribution holds the package.")},
 				Problems: []envelope.ProblemType{
 					envelope.BadRequestProblem, envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType,
-					distributionNotFoundType,
+					distributionNotFoundType, signingKeyExpiredType,
 				},
 			},
 			{
@@ -119,7 +124,7 @@ func Docs() openapi.Section {
 				Responses:  []openapi.Response{openapi.NoContent("The package is taken out of the distribution.")},
 				Problems: []envelope.ProblemType{
 					envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType, distributionNotFoundType,
-					packageNotPublishedType,
+					packageNotPublishedType, signingKeyExpiredType,
 				},
 			},
 		},

@@ -125,15 +125,11 @@ func NewHandler(
 	// changes.
 	passwords := passwordservice.NewPasswordService(passwordRepo, authorizer, owners, sessions)
 	policies := policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authorizer, schema())
-	packageFiles := packagerepo.NewBlobFileRepository(storage.Files)
 	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),
 		openpgp.NewKeys(tracerProvider), secrets.SigningKeys, authorizer, logger)
 	// The signing keys before the repositories, which check the keys that they link.
-	repositories := repositoryservice.NewRepositoryService(repositoryrepo.NewPostgresRepository(db),
-		packageservice.NewRepositoryFiles(packageFiles), signingKeys, authorizer, logger)
-	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db), packageFiles,
-		repositories, authorizer,
-		packagefile.NewParser(tracerProvider), storage.MaxPackageSize, logger, meterProvider)
+	repositories, packages := newPackaging(db, storage, secrets, signingKeys, authorizer, logger, meterProvider,
+		tracerProvider)
 	permissions := permissionservice.NewPermissionService(typeActions(), authorizer, owners)
 
 	opts.UnmeasuredPaths = slices.Concat(opts.UnmeasuredPaths, []string{apiPath + healthPath})
@@ -173,6 +169,35 @@ func NewHandler(
 	mountUI(r)
 
 	return r
+}
+
+// newPackaging returns the repository and package services on db and storage, which ask authorizer, whose changes
+// rebuild the indexes of the distributions in their transactions. The repositories check the keys that they link
+// with signingKeys. They log to logger, and the packages and the indexes are measured with meterProvider and
+// traced with tracerProvider.
+func newPackaging(
+	db *sqlx.DB, storage Storage, secrets Secrets, signingKeys signingkeyservice.SigningKeyService,
+	authorizer authz.Authorizer, logger *slog.Logger, meterProvider metric.MeterProvider,
+	tracerProvider trace.TracerProvider,
+) (repositoryservice.RepositoryService, packageservice.PackageService) {
+	packageFiles := packagerepo.NewBlobFileRepository(storage.Files)
+	tx := database.NewPostgresTransactor(db)
+	// The indexes before the repositories and the packages, whose changes rebuild them: they read both through
+	// services of their own.
+	indexes := newIndexService(db, storage, secrets, logger, meterProvider, tracerProvider)
+	repositories := repositoryservice.NewRepositoryService(repositoryrepo.NewPostgresRepository(db),
+		repositoryservice.Dependencies{
+			Transactor:  tx,
+			Files:       packageservice.NewRepositoryFiles(packageFiles),
+			Indexer:     indexservice.NewRepositoryIndexer(indexes),
+			SigningKeys: signingKeys,
+		}, authorizer, logger)
+	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db), packageFiles,
+		packageservice.Dependencies{
+			Transactor: tx, Repositories: repositories, Indexer: indexservice.NewPackageIndexer(indexes),
+		}, authorizer, packagefile.NewParser(tracerProvider), storage.MaxPackageSize, logger, meterProvider)
+
+	return repositories, packages
 }
 
 // Storage is where NewHandler stores files, and how large they may be.
@@ -236,22 +261,27 @@ func BuildIndexes(
 
 // newIndexService returns the index service on db and storage. It acts as the system, so it reads the
 // repositories, the packages and the signing keys through services of their own that allow everything, whatever
-// the actor of a change may do.
+// the actor of a change may do. Those services only read, so they have no indexer, and changing anything through
+// them would panic: the indexes would need the services to be built first.
 func newIndexService(
 	db *sqlx.DB, storage Storage, secrets Secrets, logger *slog.Logger, meterProvider metric.MeterProvider,
 	tracerProvider trace.TracerProvider,
 ) indexservice.IndexService {
+	tx := database.NewPostgresTransactor(db)
 	parser := packagefile.NewParser(tracerProvider)
 	packageFiles := packagerepo.NewBlobFileRepository(storage.Files)
 	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),
 		openpgp.NewKeys(tracerProvider), secrets.SigningKeys, authz.AllowAll(), logger)
 	repositories := repositoryservice.NewRepositoryService(repositoryrepo.NewPostgresRepository(db),
-		packageservice.NewRepositoryFiles(packageFiles), signingKeys, authz.AllowAll(), logger)
+		repositoryservice.Dependencies{
+			Transactor: tx, Files: packageservice.NewRepositoryFiles(packageFiles), SigningKeys: signingKeys,
+		}, authz.AllowAll(), logger)
 	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db), packageFiles,
-		repositories, authz.AllowAll(), parser, storage.MaxPackageSize, logger, meterProvider)
+		packageservice.Dependencies{Transactor: tx, Repositories: repositories}, authz.AllowAll(), parser,
+		storage.MaxPackageSize, logger, meterProvider)
 
 	return indexservice.NewIndexService(indexrepo.NewPostgresRepository(db),
-		indexrepo.NewBlobFileRepository(storage.Files), database.NewPostgresTransactor(db),
+		indexrepo.NewBlobFileRepository(storage.Files), tx,
 		indexservice.Features{Repositories: repositories, Packages: packages, SigningKeys: signingKeys}, parser, logger,
 		meterProvider, tracerProvider)
 }

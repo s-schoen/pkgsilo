@@ -12,7 +12,8 @@ import (
 const linkingDescription = " Linking a signing key other than the current one needs signingkey:use on the key " +
 	"(403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 " +
 	"signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the " +
-	"new key's public key before the repository is signed with it."
+	"new key's public key before the repository is signed with it. A change of the key re-signs the index of " +
+	"every distribution with the new key, or leaves it unsigned, before it answers."
 
 // Docs describes the repository endpoints of Routes in the OpenAPI document.
 func Docs() openapi.Section {
@@ -95,13 +96,16 @@ func Docs() openapi.Section {
 			},
 			{
 				Method: http.MethodPost, Pattern: "/{id}/distributions", ID: "createRepositoryDistribution",
-				Summary:     "Create a repository distribution",
-				Description: "Creates an empty distribution in a repository.",
-				Parameters:  []openapi.Parameter{id},
-				Body:        openapi.JSONBody[CreateDistributionRequest]("The new distribution."),
-				Responses:   []openapi.Response{openapi.Created[DistributionResponse]("The new distribution.")},
+				Summary: "Create a repository distribution",
+				Description: "Creates an empty distribution in a repository, with an index that lists no packages, " +
+					"signed with the repository's signing key, so that clients can read it right away. If that key " +
+					"has expired, it answers 422 signing-key-expired, naming the key, and creates nothing.",
+				Parameters: []openapi.Parameter{id},
+				Body:       openapi.JSONBody[CreateDistributionRequest]("The new distribution."),
+				Responses:  []openapi.Response{openapi.Created[DistributionResponse]("The new distribution.")},
 				Problems: []envelope.ProblemType{
 					envelope.ForbiddenProblem, repositoryNotFoundType, distributionNameTakenType,
+					signingKeyExpiredType,
 				},
 			},
 			{
@@ -117,7 +121,7 @@ func Docs() openapi.Section {
 			{
 				Method: http.MethodDelete, Pattern: "/{id}/distributions/{name}", ID: "deleteRepositoryDistribution",
 				Summary:     "Delete a repository distribution",
-				Description: "Deletes a distribution of a repository. This can't be undone.",
+				Description: "Deletes a distribution of a repository, with its index. This can't be undone.",
 				Parameters:  []openapi.Parameter{id, name},
 				Responses:   []openapi.Response{openapi.NoContent("The distribution is deleted.")},
 				Problems: []envelope.ProblemType{

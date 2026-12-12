@@ -668,6 +668,9 @@ func TestHandler_ServiceErrors(t *testing.T) {
 	distributionNotFoundErr := fmt.Errorf("delete distribution: %w", service.ErrDistributionNotFound)
 	keyNotFoundErr := fmt.Errorf("patch repository: %w", service.ErrSigningKeyNotFound)
 	keyExpiredErr := fmt.Errorf("patch repository: %w", service.ErrSigningKeyExpired)
+	keyID := uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")
+	indexKeyExpiredErr := fmt.Errorf("create distribution: rebuild indexes: %w",
+		&service.SigningKeyExpiredError{SigningKeyID: keyID})
 	unexpectedErr := errors.New("connection refused")
 
 	tests := []struct {
@@ -717,6 +720,18 @@ func TestHandler_ServiceErrors(t *testing.T) {
 			err: notFoundErr, want: repositoryNotFoundProblem,
 		},
 		{name: "create distribution denied", endpoint: createDistribution, err: deniedErr, want: forbiddenProblem},
+		{
+			name: "create distribution signing key expired", endpoint: createDistribution,
+			err: indexKeyExpiredErr, want: indexKeyExpiredProblem(keyID),
+		},
+		{
+			name: "patch index signing key expired", endpoint: patch,
+			err: indexKeyExpiredErr, want: indexKeyExpiredProblem(keyID),
+		},
+		{
+			name: "replace index signing key expired", endpoint: replace,
+			err: indexKeyExpiredErr, want: indexKeyExpiredProblem(keyID),
+		},
 		{
 			name: "create distribution name taken", endpoint: createDistribution,
 			err: distributionNameTakenErr, want: distributionNameTakenProblem,

@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"pkgsilo/core/authz"
+	"pkgsilo/core/database"
 	"pkgsilo/core/packagefile"
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/package/repository"
@@ -30,6 +31,10 @@ import (
 // is checked, and so is a package. A package that the actor may read, but not do the method's action to, is
 // reported with authz.ErrDenied. Every package that it returns holds only the fields that the actor may read, and
 // the ID.
+//
+// Every change to what a distribution holds rebuilds the distribution's index in the change's transaction: a
+// failed rebuild fails the change, and a *SigningKeyExpiredError, naming the key, reports one that the
+// repository's expired key can't sign. Nothing changes then.
 type PackageService interface {
 	// Upload stores the package file read from body in the pool of the repository with the given ID, parsed as
 	// the repository's format, publishes it into the repository's distributions with the given names, and
@@ -43,7 +48,8 @@ type PackageService interface {
 	// or publish it into one of the distributions, each without storing anything. If the repository already has
 	// a package with the same name, version and architecture, it returns that package, not created, published
 	// into the distributions as well, if it has the same bytes, and ErrPackageExists otherwise; nothing is ever
-	// overwritten. A new or existing package that the actor may not read is returned with only its ID.
+	// overwritten. A new or existing package that the actor may not read is returned with only its ID. The
+	// indexes of the distributions that didn't hold the package yet are rebuilt.
 	Upload(ctx context.Context, actor, repositoryID uuid.UUID, body io.Reader, distributions []string) (Upload, error)
 	// Get returns the package with the given ID of the repository.
 	Get(ctx context.Context, actor, repositoryID, id uuid.UUID) (Package, error)
@@ -60,17 +66,20 @@ type PackageService interface {
 	List(
 		ctx context.Context, actor, repositoryID uuid.UUID, filter ListFilter, offset, limit int,
 	) (pagination.Page[Package], error)
-	// Delete removes the package with the given ID from the repository, with its file. A file that can't be
-	// deleted is logged and left behind, since the package is gone.
+	// Delete removes the package with the given ID from the repository, with its file, and rebuilds the index of
+	// every distribution that held it. The file is deleted once the package is gone for good; one that can't be
+	// is logged and left behind.
 	Delete(ctx context.Context, actor, repositoryID, id uuid.UUID) error
 	// Publish puts the package with the given ID of the repository into the repository's distribution with the
-	// name. A package that the distribution already holds stays in it. It returns ErrDistributionNotFound if
-	// the repository has no distribution with the name, or the actor may not read the repository's
-	// distributions, and authz.ErrDenied if the actor may not publish the package into it.
+	// name, and rebuilds the distribution's index. A package that the distribution already holds stays in it,
+	// and changes nothing. It returns ErrDistributionNotFound if the repository has no distribution with the
+	// name, or the actor may not read the repository's distributions, and authz.ErrDenied if the actor may not
+	// publish the package into it.
 	Publish(ctx context.Context, actor, repositoryID, id uuid.UUID, distribution string) error
 	// Unpublish takes the package with the given ID of the repository out of the repository's distribution with
-	// the name. It returns ErrDistributionNotFound like Publish, authz.ErrDenied if the actor may not unpublish
-	// the package from it, and ErrPackageNotPublished if the distribution doesn't hold the package.
+	// the name, and rebuilds the distribution's index. It returns ErrDistributionNotFound like Publish,
+	// authz.ErrDenied if the actor may not unpublish the package from it, and ErrPackageNotPublished if the
+	// distribution doesn't hold the package.
 	Unpublish(ctx context.Context, actor, repositoryID, id uuid.UUID, distribution string) error
 }
 
@@ -87,10 +96,43 @@ type Repositories interface {
 	DistributionNames(ctx context.Context, actor, repositoryID uuid.UUID) ([]string, error)
 }
 
+// Indexer builds the indexes of the distributions, the files that package clients read, as the package service
+// needs it. The index feature implements it, so that it may need the package service without an import cycle.
+//
+// A change locks the indexes of the distributions that it may change before it changes any row, and rebuilds them
+// after, all in one transaction. A build stores rows that refer to the packages that it lists, which locks their
+// rows: a change that deleted a package's row first, and only then waited for the lock of an index, would wait
+// for a build that waits for it.
+type Indexer interface {
+	// Lock locks the indexes of the distributions with the given names of the repository with the given ID until
+	// the transaction in ctx ends, in the order of their names. It returns ErrDistributionNotFound for a missing
+	// distribution.
+	Lock(ctx context.Context, repositoryID uuid.UUID, distributions []string) error
+	// LockAll locks the indexes of every distribution of the repository with the given ID, as Lock does.
+	LockAll(ctx context.Context, repositoryID uuid.UUID) error
+	// Rebuild builds a new version of the index of each of the distributions with the given names of the
+	// repository with the given ID, in the transaction in ctx, so that it commits with the change that caused it.
+	// It returns ErrDistributionNotFound for a missing distribution, and a *SigningKeyExpiredError if the
+	// repository's signing key has expired.
+	Rebuild(ctx context.Context, repositoryID uuid.UUID, distributions []string) error
+}
+
+// Dependencies are what a PackageService works with besides its own repositories.
+type Dependencies struct {
+	// Transactor runs the changes that rebuild indexes in one transaction with the rebuild.
+	Transactor database.Transactor
+	// Repositories are the repositories that the packages live in.
+	Repositories Repositories
+	// Indexer rebuilds the indexes of the distributions that a change touches.
+	Indexer Indexer
+}
+
 type packageService struct {
 	repo         repository.PackageRepository
 	files        repository.FileRepository
+	tx           database.Transactor
 	repositories Repositories
+	indexer      Indexer
 	authorizer   authz.Authorizer
 	parser       *packagefile.Parser
 	maxSize      int64
@@ -99,18 +141,20 @@ type packageService struct {
 	now          func() time.Time
 }
 
-// NewPackageService returns a PackageService that stores package records in repo and their files in files, learns
-// about their repositories from repositories, asks authorizer what an actor may do, and parses uploads with parser.
-// An upload is at most maxSize bytes. A file that the service fails to delete, and so leaves behind, is logged to
-// logger, since the request that left it still succeeds. The uploads are measured with meterProvider.
+// NewPackageService returns a PackageService that stores package records in repo and their files in files, works
+// with the other features through deps, in its transactions, asks authorizer what an actor may do, and parses
+// uploads with parser. An upload is at most maxSize bytes. A file that the service fails
+// to delete, and so leaves behind, is logged to logger, since the request that left it still succeeds. The uploads
+// are measured with meterProvider.
 func NewPackageService(
-	repo repository.PackageRepository, files repository.FileRepository, repositories Repositories,
+	repo repository.PackageRepository, files repository.FileRepository, deps Dependencies,
 	authorizer authz.Authorizer, parser *packagefile.Parser, maxSize int64, logger *slog.Logger,
 	meterProvider metric.MeterProvider,
 ) PackageService {
 	return &packageService{
-		repo: repo, files: files, repositories: repositories, authorizer: authorizer, parser: parser,
-		maxSize: maxSize, logger: logger, metrics: newUploadMetrics(meterProvider), now: time.Now,
+		repo: repo, files: files, tx: deps.Transactor, repositories: deps.Repositories, indexer: deps.Indexer,
+		authorizer: authorizer, parser: parser, maxSize: maxSize, logger: logger,
+		metrics: newUploadMetrics(meterProvider), now: time.Now,
 	}
 }
 
@@ -143,13 +187,16 @@ func (s *packageService) Upload(
 	received := receivedPackage{
 		repositoryID: repositoryID, id: id, format: format, sum: sum,
 		distributions: slices.Compact(slices.Sorted(slices.Values(distributions))),
+		discard: func(ctx context.Context) {
+			if err := discard(ctx); err != nil {
+				s.logger.ErrorContext(ctx, "the file of a package that wasn't stored is left behind",
+					"error", err, "repository_id", repositoryID, "package_id", id)
+			}
+		},
 	}
-	upload, keep, err := s.store(ctx, decider, actor, received)
-	if !keep {
-		if discardErr := discard(ctx); discardErr != nil {
-			s.logger.ErrorContext(ctx, "the file of a package that wasn't stored is left behind",
-				"error", discardErr, "repository_id", repositoryID, "package_id", id)
-		}
+	upload, inserted, err := s.store(ctx, decider, actor, received)
+	if !inserted {
+		received.discard(ctx)
 	}
 	if err != nil {
 		return Upload{}, fmt.Errorf("upload package: %w", err)
@@ -272,13 +319,30 @@ func (s *packageService) Delete(ctx context.Context, actor, repositoryID, id uui
 		return fmt.Errorf("delete package: %w", authz.ErrDenied)
 	}
 
-	// The record goes first, so that no package is left without its file.
-	if err := s.repo.Delete(ctx, repositoryID, id); err != nil {
-		return fmt.Errorf("delete package: %w", translateError(err))
-	}
-	if err := s.files.Delete(ctx, repositoryID, id); err != nil {
-		s.logger.ErrorContext(ctx, "the file of a deleted package is left behind",
-			"error", err, "repository_id", repositoryID, "package_id", id)
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
+		// Every distribution, since the package may be published into another one until the locks are held.
+		if err := s.indexer.LockAll(ctx, repositoryID); err != nil {
+			return fmt.Errorf("lock indexes: %w", err)
+		}
+		// Read again under the locks, for the distributions that hold the package now.
+		rec, err := s.repo.Get(ctx, repositoryID, id)
+		if err != nil {
+			return translateError(err)
+		}
+		if err := s.repo.Delete(ctx, repositoryID, id); err != nil {
+			return translateError(err)
+		}
+		// The record goes first, so that no package is left without its file.
+		s.tx.AfterCommit(ctx, func(ctx context.Context) {
+			if err := s.files.Delete(ctx, repositoryID, id); err != nil {
+				s.logger.ErrorContext(ctx, "the file of a deleted package is left behind",
+					"error", err, "repository_id", repositoryID, "package_id", id)
+			}
+		})
+		return s.rebuild(ctx, repositoryID, rec.Distributions)
+	})
+	if err != nil {
+		return fmt.Errorf("delete package: %w", err)
 	}
 
 	return nil
@@ -303,8 +367,18 @@ func (s *packageService) Publish(ctx context.Context, actor, repositoryID, id uu
 		return fmt.Errorf("publish package: %w", err)
 	}
 
-	if err := s.repo.Publish(ctx, repositoryID, id, []string{distribution}); err != nil {
-		return fmt.Errorf("publish package: %w", translateError(err))
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
+		if err := s.lock(ctx, repositoryID, []string{distribution}); err != nil {
+			return err
+		}
+		published, err := s.repo.Publish(ctx, repositoryID, id, []string{distribution})
+		if err != nil {
+			return translateError(err)
+		}
+		return s.rebuild(ctx, repositoryID, published)
+	})
+	if err != nil {
+		return fmt.Errorf("publish package: %w", err)
 	}
 
 	return nil
@@ -339,8 +413,17 @@ func (s *packageService) Unpublish(
 		return fmt.Errorf("unpublish package: %w", authz.ErrDenied)
 	}
 
-	if err := s.repo.Unpublish(ctx, repositoryID, id, distribution); err != nil {
-		return fmt.Errorf("unpublish package: %w", translateError(err))
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
+		if err := s.lock(ctx, repositoryID, []string{distribution}); err != nil {
+			return err
+		}
+		if err := s.repo.Unpublish(ctx, repositoryID, id, distribution); err != nil {
+			return translateError(err)
+		}
+		return s.rebuild(ctx, repositoryID, []string{distribution})
+	})
+	if err != nil {
+		return fmt.Errorf("unpublish package: %w", err)
 	}
 
 	return nil
@@ -348,16 +431,17 @@ func (s *packageService) Unpublish(
 
 // receivedPackage is the file of an upload, stored for the package with the ID in the repository, whose bytes
 // have the SHA-256 sum, to be parsed as the format and published into the distributions, each once and in order.
+// discard discards the file, and logs a failure.
 type receivedPackage struct {
 	repositoryID, id uuid.UUID
 	format           string
 	sum              hash.Hash
 	distributions    []string
+	discard          func(ctx context.Context)
 }
 
 // store parses the received file and stores its record, published into the distributions, if the decider allows
-// creating it and publishing it into each of them. It reports whether the file is kept: only if the package is
-// new.
+// creating it and publishing it into each of them. It reports whether it inserted the record, as insert does.
 func (s *packageService) store(
 	ctx context.Context, decider authz.Decider, actor uuid.UUID, received receivedPackage,
 ) (Upload, bool, error) {
@@ -407,19 +491,53 @@ func (s *packageService) store(
 		return Upload{}, false, fmt.Errorf("check access: %w", err)
 	}
 
-	stored, err := s.repo.Insert(ctx, rec)
-	if errors.Is(err, repository.ErrDuplicate) {
-		// Also the loser of two identical uploads that race.
-		upload, err := s.existing(ctx, decider, rec, received.format, names)
-		return upload, false, err
-	}
+	return s.insert(ctx, decider, received, rec, names, access)
+}
+
+// insert inserts the record of the received file, or publishes the package that the repository has with the same
+// bytes into its distributions, and rebuilds the indexes of the distributions that didn't hold the package yet,
+// all in one transaction. names are the distributions that the actor may read, and access what it may do to the
+// new package. It reports whether it inserted the record: if so, the file stays, or is discarded if the
+// transaction rolls back; otherwise the caller discards it.
+func (s *packageService) insert(
+	ctx context.Context, decider authz.Decider, received receivedPackage, rec repository.Record, names []string,
+	access authz.Access,
+) (Upload, bool, error) {
+	var upload Upload
+	inserted := false
+	err := s.tx.Run(ctx, func(ctx context.Context) error {
+		if err := s.lock(ctx, rec.RepositoryID, rec.Distributions); err != nil {
+			return err
+		}
+		stored, err := s.repo.Insert(ctx, rec)
+		if errors.Is(err, repository.ErrDuplicate) {
+			// Also the loser of two identical uploads that race.
+			var published []string
+			upload, published, err = s.existing(ctx, decider, rec, received.format, names)
+			if err != nil {
+				return err
+			}
+			return s.rebuild(ctx, rec.RepositoryID, published)
+		}
+		if err != nil {
+			return translateError(err)
+		}
+		inserted = true
+		s.tx.AfterRollback(ctx, received.discard)
+		upload = Upload{Package: toPackage.Map(stored, access), Created: true}
+		return s.rebuild(ctx, rec.RepositoryID, rec.Distributions)
+	})
 	if err != nil {
-		return Upload{}, false, translateError(err)
+		return Upload{}, inserted, fmt.Errorf("store package: %w", err)
 	}
 
-	s.metrics.recordOutcome(ctx, received.format, outcomeCreated)
+	o := outcomeExisting
+	if upload.Created {
+		o = outcomeCreated
+	}
+	s.metrics.recordOutcome(ctx, received.format, o)
 
-	return Upload{Package: toPackage.Map(stored, access), Created: true}, true, nil
+	return upload, inserted, nil
 }
 
 // parse returns the metadata of the file stored for the package with the given ID, parsed as the format, and the
@@ -452,29 +570,29 @@ func (s *packageService) parse(
 
 // existing returns the package of the repository with the name, version and architecture of rec, the package
 // of an upload that the repository already has, published into the distributions of rec as well, if it has the
-// same bytes as rec. It returns ErrPackageExists otherwise. names are the names of the distributions that the
-// actor may read.
+// same bytes as rec, and the names of the distributions that didn't hold it yet. It returns ErrPackageExists
+// otherwise. names are the names of the distributions that the actor may read.
 func (s *packageService) existing(
 	ctx context.Context, decider authz.Decider, rec repository.Record, format string, names []string,
-) (Upload, error) {
+) (Upload, []string, error) {
 	existing, err := s.repo.GetByIdentity(ctx, rec.RepositoryID, rec.Name, rec.Version, rec.Architecture)
 	if errors.Is(err, repository.ErrNotFound) {
 		// Deleted since the insert failed: still a conflict, which a retry resolves.
 		s.metrics.recordOutcome(ctx, format, outcomeConflict)
-		return Upload{}, ErrPackageExists
+		return Upload{}, nil, ErrPackageExists
 	}
 	if err != nil {
-		return Upload{}, fmt.Errorf("get existing package: %w", translateError(err))
+		return Upload{}, nil, fmt.Errorf("get existing package: %w", translateError(err))
 	}
 	if existing.SHA256 != rec.SHA256 {
 		s.metrics.recordOutcome(ctx, format, outcomeConflict)
-		return Upload{}, ErrPackageExists
+		return Upload{}, nil, ErrPackageExists
 	}
 
 	// Publishing writes to the existing package, so its own decisions count, not those of the new one.
 	resource := toResource(existing)
 	if err := s.checkUploadPublish(ctx, decider, resource, names, rec.Distributions, format); err != nil {
-		return Upload{}, err
+		return Upload{}, nil, err
 	}
 	existing.Distributions = slices.Compact(slices.Sorted(slices.Values(
 		slices.Concat(existing.Distributions, rec.Distributions))))
@@ -482,23 +600,23 @@ func (s *packageService) existing(
 	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
 	access, err := actions.AccessIfWith(decider, resource, hintContexts(names, existing.Distributions))
 	if err != nil {
-		return Upload{}, fmt.Errorf("check access: %w", err)
+		return Upload{}, nil, fmt.Errorf("check access: %w", err)
 	}
 
+	var published []string
 	if len(rec.Distributions) > 0 {
-		err := s.repo.Publish(ctx, rec.RepositoryID, existing.ID, rec.Distributions)
+		published, err = s.repo.Publish(ctx, rec.RepositoryID, existing.ID, rec.Distributions)
 		if errors.Is(err, repository.ErrNotFound) {
 			// Deleted since it was read, as above.
 			s.metrics.recordOutcome(ctx, format, outcomeConflict)
-			return Upload{}, ErrPackageExists
+			return Upload{}, nil, ErrPackageExists
 		}
 		if err != nil {
-			return Upload{}, fmt.Errorf("publish existing package: %w", translateError(err))
+			return Upload{}, nil, fmt.Errorf("publish existing package: %w", translateError(err))
 		}
 	}
-	s.metrics.recordOutcome(ctx, format, outcomeExisting)
 
-	return Upload{Package: toPackage.Map(existing, access)}, nil
+	return Upload{Package: toPackage.Map(existing, access)}, published, nil
 }
 
 // getReadable returns the record of the package with the given ID of the repository, and the repository's
@@ -601,6 +719,32 @@ func sortPackages(format string, recs []repository.Record) error {
 			strings.Compare(a.Version, b.Version),
 		)
 	})
+
+	return nil
+}
+
+// lock locks the indexes of the distributions with the given names of the repository, before a change to what
+// they hold.
+func (s *packageService) lock(ctx context.Context, repositoryID uuid.UUID, distributions []string) error {
+	if len(distributions) == 0 {
+		return nil
+	}
+	if err := s.indexer.Lock(ctx, repositoryID, distributions); err != nil {
+		return fmt.Errorf("lock indexes: %w", err)
+	}
+
+	return nil
+}
+
+// rebuild rebuilds the indexes of the distributions with the given names of the repository, after a change to
+// what they hold.
+func (s *packageService) rebuild(ctx context.Context, repositoryID uuid.UUID, distributions []string) error {
+	if len(distributions) == 0 {
+		return nil
+	}
+	if err := s.indexer.Rebuild(ctx, repositoryID, distributions); err != nil {
+		return fmt.Errorf("rebuild indexes: %w", err)
+	}
 
 	return nil
 }

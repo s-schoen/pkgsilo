@@ -21,12 +21,14 @@ type Repository interface {
 	// ListAll returns all records, ordered by creation time.
 	ListAll(ctx context.Context) ([]Record, error)
 	// Update overwrites the description, the signing key, UpdatedBy and UpdatedAt of the record with update.ID
-	// and returns it as stored. It returns ErrSigningKeyNotFound for a signing key that doesn't exist.
-	Update(ctx context.Context, update Update) (Record, error)
+	// and returns it as stored, and whether its signing key changed, compared with the row that it overwrote.
+	// It returns ErrSigningKeyNotFound for a signing key that doesn't exist.
+	Update(ctx context.Context, update Update) (Record, bool, error)
 	// Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and
-	// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept. It
-	// returns ErrSigningKeyNotFound for a signing key that doesn't exist.
-	Patch(ctx context.Context, patch Patch) (Record, error)
+	// returns it as stored, and whether its signing key changed, compared with the row that it overwrote. It
+	// writes no other column, so that concurrent patches of other fields are kept. It returns
+	// ErrSigningKeyNotFound for a signing key that doesn't exist.
+	Patch(ctx context.Context, patch Patch) (Record, bool, error)
 	// Delete removes the record with the given ID and its distribution records.
 	Delete(ctx context.Context, id uuid.UUID) error
 	// InsertDistribution stores a new distribution record and returns it as stored.
@@ -104,29 +106,31 @@ func (r *PostgresRepository) ListAll(ctx context.Context) ([]Record, error) {
 }
 
 // Update overwrites the description, the signing key, UpdatedBy and UpdatedAt of the record with update.ID and
-// returns it as stored. It returns ErrSigningKeyNotFound for a signing key that doesn't exist.
+// returns it as stored, and whether its signing key changed. It returns ErrSigningKeyNotFound for a signing key
+// that doesn't exist.
 func (r *PostgresRepository) Update(
 	ctx context.Context, update Update,
-) (Record, error) {
-	var stored Record
+) (Record, bool, error) {
+	var stored updatedRow
 	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE repositories
 		SET description = $2, signing_key_id = $3, updated_by = $4, updated_at = $5
 		WHERE id = $1
-		RETURNING `+repositoryColumns,
+		RETURNING `+repositoryColumns+`, `+signingKeyChanged,
 		update.ID, update.Description, update.SigningKeyID, update.UpdatedBy, update.UpdatedAt,
 	)
 	if err != nil {
-		return Record{}, fmt.Errorf("update repository: %w", translateError(err))
+		return Record{}, false, fmt.Errorf("update repository: %w", translateError(err))
 	}
 
-	return stored, nil
+	return stored.Record, stored.SigningKeyChanged, nil
 }
 
 // Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and
-// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept.
-func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, error) {
-	var stored Record
+// returns it as stored, and whether its signing key changed. It writes no other column, so that concurrent
+// patches of other fields are kept.
+func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, bool, error) {
+	var stored updatedRow
 	// COALESCE keeps a column whose field is nil, which only works for NOT NULL columns: the nullable
 	// signing_key_id tells "unchanged" from "set to NULL" with the parameter $5 of its own.
 	var setSigningKey bool
@@ -139,14 +143,26 @@ func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, er
 		SET description = COALESCE($2::text, description), updated_by = $3, updated_at = $4,
 			signing_key_id = CASE WHEN $5::boolean THEN $6::uuid ELSE signing_key_id END
 		WHERE id = $1
-		RETURNING `+repositoryColumns,
+		RETURNING `+repositoryColumns+`, `+signingKeyChanged,
 		patch.ID, patch.Description, patch.UpdatedBy, patch.UpdatedAt, setSigningKey, signingKeyID,
 	)
 	if err != nil {
-		return Record{}, fmt.Errorf("patch repository: %w", translateError(err))
+		return Record{}, false, fmt.Errorf("patch repository: %w", translateError(err))
 	}
 
-	return stored, nil
+	return stored.Record, stored.SigningKeyChanged, nil
+}
+
+// signingKeyChanged is the column of an update's RETURNING that tells whether the update changed the signing key,
+// compared with the row that it overwrote, which the update locked: so it's exact, even when another update of the
+// key ran just before.
+const signingKeyChanged = "old.signing_key_id IS DISTINCT FROM new.signing_key_id AS signing_key_changed"
+
+// updatedRow is a record as an update returns it, with whether the update changed its signing key.
+type updatedRow struct {
+	Record
+
+	SigningKeyChanged bool `db:"signing_key_changed"`
 }
 
 // Delete removes the record with the given ID and, by the foreign key's cascade, its distribution records.

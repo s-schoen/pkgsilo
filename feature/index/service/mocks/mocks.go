@@ -98,6 +98,126 @@ func (_c *MockIndexService_BuildOutdated_Call) RunAndReturn(run func(ctx context
 	return _c
 }
 
+// Lock provides a mock function for the type MockIndexService
+func (_mock *MockIndexService) Lock(ctx context.Context, repositoryID uuid.UUID, distributions []string) error {
+	ret := _mock.Called(ctx, repositoryID, distributions)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Lock")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, []string) error); ok {
+		r0 = returnFunc(ctx, repositoryID, distributions)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockIndexService_Lock_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Lock'
+type MockIndexService_Lock_Call struct {
+	*mock.Call
+}
+
+// Lock is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+//   - distributions []string
+func (_e *MockIndexService_Expecter) Lock(ctx any, repositoryID any, distributions any) *MockIndexService_Lock_Call {
+	return &MockIndexService_Lock_Call{Call: _e.mock.On("Lock", ctx, repositoryID, distributions)}
+}
+
+func (_c *MockIndexService_Lock_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, distributions []string)) *MockIndexService_Lock_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 []string
+		if args[2] != nil {
+			arg2 = args[2].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockIndexService_Lock_Call) Return(err error) *MockIndexService_Lock_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockIndexService_Lock_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, distributions []string) error) *MockIndexService_Lock_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// LockAll provides a mock function for the type MockIndexService
+func (_mock *MockIndexService) LockAll(ctx context.Context, repositoryID uuid.UUID) error {
+	ret := _mock.Called(ctx, repositoryID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LockAll")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) error); ok {
+		r0 = returnFunc(ctx, repositoryID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockIndexService_LockAll_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LockAll'
+type MockIndexService_LockAll_Call struct {
+	*mock.Call
+}
+
+// LockAll is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+func (_e *MockIndexService_Expecter) LockAll(ctx any, repositoryID any) *MockIndexService_LockAll_Call {
+	return &MockIndexService_LockAll_Call{Call: _e.mock.On("LockAll", ctx, repositoryID)}
+}
+
+func (_c *MockIndexService_LockAll_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID)) *MockIndexService_LockAll_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockIndexService_LockAll_Call) Return(err error) *MockIndexService_LockAll_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockIndexService_LockAll_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID) error) *MockIndexService_LockAll_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Rebuild provides a mock function for the type MockIndexService
 func (_mock *MockIndexService) Rebuild(ctx context.Context, repositoryID uuid.UUID, distributions []string) error {
 	ret := _mock.Called(ctx, repositoryID, distributions)
@@ -157,6 +277,69 @@ func (_c *MockIndexService_Rebuild_Call) Return(err error) *MockIndexService_Reb
 }
 
 func (_c *MockIndexService_Rebuild_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, distributions []string) error) *MockIndexService_Rebuild_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RemoveDistribution provides a mock function for the type MockIndexService
+func (_mock *MockIndexService) RemoveDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error {
+	ret := _mock.Called(ctx, repositoryID, distribution)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RemoveDistribution")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) error); ok {
+		r0 = returnFunc(ctx, repositoryID, distribution)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockIndexService_RemoveDistribution_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RemoveDistribution'
+type MockIndexService_RemoveDistribution_Call struct {
+	*mock.Call
+}
+
+// RemoveDistribution is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+//   - distribution string
+func (_e *MockIndexService_Expecter) RemoveDistribution(ctx any, repositoryID any, distribution any) *MockIndexService_RemoveDistribution_Call {
+	return &MockIndexService_RemoveDistribution_Call{Call: _e.mock.On("RemoveDistribution", ctx, repositoryID, distribution)}
+}
+
+func (_c *MockIndexService_RemoveDistribution_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, distribution string)) *MockIndexService_RemoveDistribution_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockIndexService_RemoveDistribution_Call) Return(err error) *MockIndexService_RemoveDistribution_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockIndexService_RemoveDistribution_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, distribution string) error) *MockIndexService_RemoveDistribution_Call {
 	_c.Call.Return(run)
 	return _c
 }

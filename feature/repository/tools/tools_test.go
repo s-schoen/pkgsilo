@@ -639,6 +639,19 @@ func TestTools_ServiceErrors(t *testing.T) {
 			expect: expectCreateDistribution, err: unexpected, assert: wantInternal,
 		},
 		{
+			name: "create distribution signing key expired", tool: "repository_create_distribution",
+			args: distributionArgs, expect: expectCreateDistribution,
+			err: fmt.Errorf("create distribution: rebuild indexes: %w",
+				&service.SigningKeyExpiredError{SigningKeyID: indexKeyID}),
+			assert: func(r *mcptest.Result) { r.AssertToolError(indexKeyExpiredError(indexKeyID)) },
+		},
+		{
+			name: "update index signing key expired", tool: "repository_update", args: updateArgs, expect: expectPatch,
+			err: fmt.Errorf("patch repository: rebuild indexes: %w",
+				&service.SigningKeyExpiredError{SigningKeyID: indexKeyID}),
+			assert: func(r *mcptest.Result) { r.AssertToolError(indexKeyExpiredError(indexKeyID)) },
+		},
+		{
 			name: "delete distribution repository not found", tool: "repository_delete_distribution",
 			args: distributionArgs, expect: expectDeleteDistribution, err: notFound, assert: wantNotFound,
 		},
@@ -667,3 +680,6 @@ func TestTools_ServiceErrors(t *testing.T) {
 		})
 	}
 }
+
+// indexKeyID is the ID of an expired signing key that the service names.
+var indexKeyID = uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")

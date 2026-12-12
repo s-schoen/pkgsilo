@@ -2,6 +2,7 @@ package tools
 
 import (
 	"errors"
+	"uuid"
 
 	"pkgsilo/core/mcpserver"
 	"pkgsilo/feature/repository/service"
@@ -36,8 +37,21 @@ var (
 			"changed. Extend its expiry with signingkey_update, or link another key.")
 )
 
+// indexKeyExpiredError returns the error that answers a call that would rebuild the indexes of the repository's
+// distributions, whose signing key with the given ID has expired.
+func indexKeyExpiredError(signingKeyID uuid.UUID) *mcpserver.ToolError {
+	return mcpserver.DefineError("signing_key_expired",
+		"The signing key "+signingKeyID.String()+" that signs the repository has expired, so it can't sign the "+
+			"indexes that this call would rebuild. Nothing was changed. Extend its expiry with signingkey_update, "+
+			"or link another key with repository_update.")
+}
+
 // translateError replaces the service's errors with their tool errors. Denials are left to mcpserver.
 func translateError(err error) error {
+	if expired, ok := errors.AsType[*service.SigningKeyExpiredError](err); ok {
+		return indexKeyExpiredError(expired.SigningKeyID)
+	}
+
 	switch {
 	case errors.Is(err, service.ErrRepositoryNotFound):
 		return errRepositoryNotFound

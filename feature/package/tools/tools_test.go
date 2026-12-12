@@ -238,6 +238,11 @@ func TestTools_ServiceErrors(t *testing.T) {
 			err:    errors.New("connection refused"),
 			assert: func(r *mcptest.Result) { r.AssertInternalError() },
 		},
+		"signing key expired": {
+			err: fmt.Errorf("publish package: rebuild indexes: %w",
+				&service.SigningKeyExpiredError{SigningKeyID: keyID}),
+			assert: func(r *mcptest.Result) { r.AssertToolError(signingKeyExpiredError(keyID)) },
+		},
 	}
 	calls := map[string]struct {
 		args   string
@@ -265,7 +270,10 @@ func TestTools_ServiceErrors(t *testing.T) {
 	}
 	for tool, call := range calls {
 		for name, tt := range tests {
-			if tool == "package_list" && name == "package not found" {
+			if tool == "package_list" && (name == "package not found" || name == "signing key expired") {
+				continue
+			}
+			if tool == "package_get" && name == "signing key expired" {
 				continue
 			}
 			t.Run(tool+" "+name, func(t *testing.T) {
@@ -316,3 +324,6 @@ func TestTools_ServiceErrors(t *testing.T) {
 		mcp.Call("package_delete", getArgs).AssertToolError(mcpserver.ErrForbidden)
 	})
 }
+
+// keyID is the ID of an expired signing key that the service names.
+var keyID = uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")

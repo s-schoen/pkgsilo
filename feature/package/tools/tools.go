@@ -30,7 +30,12 @@ const (
 	// distributionTerm says what a distribution and a publication are.
 	distributionTerm = "A distribution is a named part of a repository, such as stable or testing, that clients " +
 		"install from; publishing a package into it makes the package part of it, and a distribution can hold " +
-		"several versions of a package. Unpublishing or deleting a distribution keeps the package in the pool. "
+		"several versions of a package. Unpublishing or deleting a distribution keeps the package in the pool. " +
+		"Every change to what a distribution holds rebuilds its index, signed with the repository's signing key, " +
+		"before it answers, so that clients see it right away. "
+	// keyExpired says what signing_key_expired means.
+	keyExpired = "signing_key_expired, naming the key, if the repository's signing key has expired, so that the " +
+		"index can't be signed"
 	// masking says what the output holds.
 	masking = "Fields that the policies do not allow you to read are absent from the output. allowedActions " +
 		"lists what the policies allow you to do to the package, such as package:download, so that you can skip " +
@@ -65,9 +70,10 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 	reg.Add(mcpserver.Tool{
 		Name: "package_delete",
 		Description: "Deletes a package from the pool of a repository, with its file. It needn't be unpublished " +
-			"first. This can't be undone, and clients that installed it can no longer fetch it. " + packageTerm +
-			"The output is empty. " + notFound + "Fails with forbidden if the policies allow you to read the " +
-			"package, but not to delete it; nothing is deleted then.",
+			"first: the distributions that hold it are rebuilt without it. This can't be undone, and clients that " +
+			"installed it can no longer fetch it. " + packageTerm + "The output is empty. " + notFound +
+			"Fails with forbidden if the policies allow you to read the package, but not to delete it, and with " +
+			keyExpired + "; nothing is deleted then.",
 		Kind: mcpserver.Delete,
 	}, t.delete)
 	reg.Add(mcpserver.Tool{
@@ -76,9 +82,9 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 			"testing to stable without uploading it again. Other versions of the package in the distribution " +
 			"stay. " + packageTerm + distributionTerm + "Publishing it again changes nothing and succeeds. The " +
 			"output is empty. " + notFound + "Fails with distribution_not_found if the repository has no " +
-			"distribution with the name, or if the policies do not allow you to read its distributions, and " +
-			"with forbidden if the policies do not allow you to publish the package into it; nothing is " +
-			"changed then.",
+			"distribution with the name, or if the policies do not allow you to read its distributions, with " +
+			"forbidden if the policies do not allow you to publish the package into it, and with " + keyExpired +
+			"; nothing is changed then.",
 		Kind:       mcpserver.Write,
 		Additive:   true,
 		Idempotent: true,
@@ -88,8 +94,9 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 		Description: "Takes a package out of a distribution of its repository, so that clients of the " +
 			"distribution can no longer install it from there. " + packageTerm + distributionTerm +
 			"The output is empty. " + notFound + "Fails with distribution_not_found like package_publish, with " +
-			"package_not_published if the distribution does not hold the package, and with forbidden if the " +
-			"policies do not allow you to take the package out of it; nothing is changed then.",
+			"package_not_published if the distribution does not hold the package, with forbidden if the " +
+			"policies do not allow you to take the package out of it, and with " + keyExpired + "; nothing is " +
+			"changed then.",
 		Kind: mcpserver.Delete,
 	}, t.unpublish)
 }

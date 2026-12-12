@@ -649,7 +649,7 @@ func (_c *MockRepository_ListDistributions_Call) RunAndReturn(run func(ctx conte
 }
 
 // Patch provides a mock function for the type MockRepository
-func (_mock *MockRepository) Patch(ctx context.Context, patch repository.Patch) (repository.Record, error) {
+func (_mock *MockRepository) Patch(ctx context.Context, patch repository.Patch) (repository.Record, bool, error) {
 	ret := _mock.Called(ctx, patch)
 
 	if len(ret) == 0 {
@@ -657,8 +657,9 @@ func (_mock *MockRepository) Patch(ctx context.Context, patch repository.Patch) 
 	}
 
 	var r0 repository.Record
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.Patch) (repository.Record, error)); ok {
+	var r1 bool
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.Patch) (repository.Record, bool, error)); ok {
 		return returnFunc(ctx, patch)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.Patch) repository.Record); ok {
@@ -666,12 +667,17 @@ func (_mock *MockRepository) Patch(ctx context.Context, patch repository.Patch) 
 	} else {
 		r0 = ret.Get(0).(repository.Record)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.Patch) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.Patch) bool); ok {
 		r1 = returnFunc(ctx, patch)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(bool)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, repository.Patch) error); ok {
+		r2 = returnFunc(ctx, patch)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // MockRepository_Patch_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Patch'
@@ -704,18 +710,18 @@ func (_c *MockRepository_Patch_Call) Run(run func(ctx context.Context, patch rep
 	return _c
 }
 
-func (_c *MockRepository_Patch_Call) Return(record repository.Record, err error) *MockRepository_Patch_Call {
-	_c.Call.Return(record, err)
+func (_c *MockRepository_Patch_Call) Return(record repository.Record, b bool, err error) *MockRepository_Patch_Call {
+	_c.Call.Return(record, b, err)
 	return _c
 }
 
-func (_c *MockRepository_Patch_Call) RunAndReturn(run func(ctx context.Context, patch repository.Patch) (repository.Record, error)) *MockRepository_Patch_Call {
+func (_c *MockRepository_Patch_Call) RunAndReturn(run func(ctx context.Context, patch repository.Patch) (repository.Record, bool, error)) *MockRepository_Patch_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Update provides a mock function for the type MockRepository
-func (_mock *MockRepository) Update(ctx context.Context, update repository.Update) (repository.Record, error) {
+func (_mock *MockRepository) Update(ctx context.Context, update repository.Update) (repository.Record, bool, error) {
 	ret := _mock.Called(ctx, update)
 
 	if len(ret) == 0 {
@@ -723,8 +729,9 @@ func (_mock *MockRepository) Update(ctx context.Context, update repository.Updat
 	}
 
 	var r0 repository.Record
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.Update) (repository.Record, error)); ok {
+	var r1 bool
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.Update) (repository.Record, bool, error)); ok {
 		return returnFunc(ctx, update)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.Update) repository.Record); ok {
@@ -732,12 +739,17 @@ func (_mock *MockRepository) Update(ctx context.Context, update repository.Updat
 	} else {
 		r0 = ret.Get(0).(repository.Record)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.Update) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.Update) bool); ok {
 		r1 = returnFunc(ctx, update)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(bool)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, repository.Update) error); ok {
+		r2 = returnFunc(ctx, update)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // MockRepository_Update_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Update'
@@ -770,12 +782,12 @@ func (_c *MockRepository_Update_Call) Run(run func(ctx context.Context, update r
 	return _c
 }
 
-func (_c *MockRepository_Update_Call) Return(record repository.Record, err error) *MockRepository_Update_Call {
-	_c.Call.Return(record, err)
+func (_c *MockRepository_Update_Call) Return(record repository.Record, b bool, err error) *MockRepository_Update_Call {
+	_c.Call.Return(record, b, err)
 	return _c
 }
 
-func (_c *MockRepository_Update_Call) RunAndReturn(run func(ctx context.Context, update repository.Update) (repository.Record, error)) *MockRepository_Update_Call {
+func (_c *MockRepository_Update_Call) RunAndReturn(run func(ctx context.Context, update repository.Update) (repository.Record, bool, error)) *MockRepository_Update_Call {
 	_c.Call.Return(run)
 	return _c
 }

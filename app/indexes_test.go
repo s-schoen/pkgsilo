@@ -12,10 +12,12 @@ import (
 	"pkgsilo/core/audit"
 	"pkgsilo/core/authz"
 	"pkgsilo/core/blobstore/filesystem"
+	"pkgsilo/core/database"
 	"pkgsilo/core/openpgp"
 	"pkgsilo/core/packagefile"
 	"pkgsilo/core/secretbox"
 	indexrepo "pkgsilo/feature/index/repository"
+	indexservice "pkgsilo/feature/index/service"
 	packagerepo "pkgsilo/feature/package/repository"
 	packageservice "pkgsilo/feature/package/service"
 	repositoryrepo "pkgsilo/feature/repository/repository"
@@ -43,12 +45,20 @@ func TestBuildIndexes(t *testing.T) {
 	// A repository with a package published in stable, and an empty testing, as before the indexes existed.
 	logger := loggertest.Discard()
 	files := packagerepo.NewBlobFileRepository(store)
+	tx := database.NewPostgresTransactor(db)
+	indexService := newIndexService(db, storage, secrets, logger, noop.NewMeterProvider(),
+		tracenoop.NewTracerProvider())
 	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),
 		openpgp.NewKeys(tracenoop.NewTracerProvider()), box, authz.AllowAll(), logger)
 	repositories := repositoryservice.NewRepositoryService(repositoryrepo.NewPostgresRepository(db),
-		packageservice.NewRepositoryFiles(files), signingKeys, authz.AllowAll(), logger)
-	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db), files, repositories,
-		authz.AllowAll(), packagefile.NewParser(tracenoop.NewTracerProvider()), storage.MaxPackageSize, logger,
+		repositoryservice.Dependencies{
+			Transactor: tx, Files: packageservice.NewRepositoryFiles(files),
+			Indexer: indexservice.NewRepositoryIndexer(indexService), SigningKeys: signingKeys,
+		}, authz.AllowAll(), logger)
+	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db), files,
+		packageservice.Dependencies{
+			Transactor: tx, Repositories: repositories, Indexer: indexservice.NewPackageIndexer(indexService),
+		}, authz.AllowAll(), packagefile.NewParser(tracenoop.NewTracerProvider()), storage.MaxPackageSize, logger,
 		noop.NewMeterProvider())
 	repo, err := repositories.Create(t.Context(), audit.SystemActor(),
 		repositoryservice.RepositoryInput{Name: "internal", Format: repositoryservice.FormatDeb})
@@ -59,6 +69,9 @@ func TestBuildIndexes(t *testing.T) {
 	}
 	upload, err := packages.Upload(t.Context(), audit.SystemActor(), repo.ID,
 		bytes.NewReader(packagetest.NewDeb("hello", "1.0-1", "amd64").Build(t)), []string{"stable"})
+	require.NoError(t, err)
+	// The changes built the indexes: drop them, as if the migration that adds them had just run.
+	_, err = db.ExecContext(t.Context(), `DELETE FROM indexes`)
 	require.NoError(t, err)
 	indexes := indexrepo.NewPostgresRepository(db)
 	buildIndexes := func() {

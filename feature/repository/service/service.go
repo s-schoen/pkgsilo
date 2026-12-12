@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	"pkgsilo/core/authz"
+	"pkgsilo/core/database"
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/repository/repository"
 )
@@ -22,9 +23,12 @@ import (
 // need only the field action.
 //
 // A repository that the actor may not read is reported like a missing one by every method, its distributions'
-// included. One that it may
-// read, but not do the method's action to, is reported with authz.ErrDenied. Every repository that it returns
-// holds only the fields that the actor may read, and the ID.
+// included. One that it may read, but not do the method's action to, is reported with authz.ErrDenied. Every
+// repository that it returns holds only the fields that the actor may read, and the ID.
+//
+// Creating a distribution, and changing the signing key that a repository links, rebuild the indexes of the
+// distributions they affect in the same transaction: a failed rebuild fails the change, and a
+// *SigningKeyExpiredError, naming the key, reports one that the repository's expired key can't sign.
 type RepositoryService interface {
 	// Create stores a new repository with the given input. It returns an *authz.FieldsDeniedError, without
 	// storing anything, if the actor may not set any of the fields that the input sets. A new repository
@@ -57,7 +61,8 @@ type RepositoryService interface {
 	// Delete removes the repository with the given ID, with everything in it, the files of its packages
 	// included. Files that can't be removed are logged and left behind, since the repository is gone.
 	Delete(ctx context.Context, actor, id uuid.UUID) error
-	// CreateDistribution stores a new distribution with the given name in the repository and returns it.
+	// CreateDistribution stores a new distribution with the given name in the repository, with an index that
+	// lists no packages, and returns it.
 	CreateDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) (Distribution, error)
 	// ListDistributions returns the page of up to limit distributions of the repository that skips the first
 	// offset, ordered by creation time. Reading the distributions of a repository covers all of them.
@@ -67,7 +72,8 @@ type RepositoryService interface {
 	// GetDistribution returns the distribution with the given name of the repository. Reading the distributions
 	// of a repository covers each of them.
 	GetDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) (Distribution, error)
-	// DeleteDistribution removes the distribution with the given name from the repository.
+	// DeleteDistribution removes the distribution with the given name from the repository, with its index. The
+	// index's files are removed after the distribution is gone; those that can't be are logged and left behind.
 	DeleteDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) error
 	// DistributionNames returns the names of the distributions of the repository that the actor may read, in
 	// order: every one if it may read the repository's distributions, and none otherwise. It's for the features
@@ -94,32 +100,57 @@ type FileRemover interface {
 	RemoveRepositoryFiles(ctx context.Context, repositoryID uuid.UUID) error
 }
 
+// Indexer builds the indexes of the distributions, the files that package clients read, as the repository service
+// needs it. The index feature implements it, so that it may need the repository service without an import cycle.
+type Indexer interface {
+	// Rebuild builds a new version of the index of each of the distributions with the given names of the
+	// repository with the given ID, in the transaction in ctx, so that it commits with the change that caused it.
+	// It returns a *SigningKeyExpiredError if the repository's signing key has expired.
+	Rebuild(ctx context.Context, repositoryID uuid.UUID, distributions []string) error
+	// RemoveDistribution removes the files of every version of the index of the distribution with the name of the
+	// repository with the given ID, once the distribution is gone. A distribution without files is not an error.
+	RemoveDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error
+}
+
 type repositoryService struct {
 	repo        repository.Repository
+	tx          database.Transactor
 	files       FileRemover
+	indexer     Indexer
 	signingKeys SigningKeys
 	authorizer  authz.Authorizer
 	logger      *slog.Logger
 	now         func() time.Time
 }
 
-// NewRepositoryService returns a RepositoryService that stores repositories in repo, removes the files of a
-// deleted repository with files, checks the signing keys that repositories link with signingKeys, and asks
-// authorizer what an actor may do. Files that it fails to remove, and so leaves behind, are logged to logger,
-// since the request that left them still succeeds.
+// Dependencies are what a RepositoryService works with besides its own repository.
+type Dependencies struct {
+	// Transactor runs the changes that rebuild indexes in one transaction with the rebuild.
+	Transactor database.Transactor
+	// Files removes the files of a deleted repository.
+	Files FileRemover
+	// Indexer rebuilds the indexes of the distributions, and removes the files of a deleted one's.
+	Indexer Indexer
+	// SigningKeys checks the signing keys that repositories link.
+	SigningKeys SigningKeys
+}
+
+// NewRepositoryService returns a RepositoryService that stores repositories in repo, works with the other features
+// through deps, in its transactions, and asks authorizer what an actor may do. Files that it fails to remove, and
+// so leaves behind, are logged to logger, since the request that left them still succeeds.
 func NewRepositoryService(
-	repo repository.Repository, files FileRemover, signingKeys SigningKeys, authorizer authz.Authorizer,
-	logger *slog.Logger,
+	repo repository.Repository, deps Dependencies, authorizer authz.Authorizer, logger *slog.Logger,
 ) RepositoryService {
-	return newRepositoryService(repo, files, signingKeys, authorizer, logger, time.Now)
+	return newRepositoryService(repo, deps, authorizer, logger, time.Now)
 }
 
 func newRepositoryService(
-	repo repository.Repository, files FileRemover, signingKeys SigningKeys, authorizer authz.Authorizer,
-	logger *slog.Logger, now func() time.Time,
+	repo repository.Repository, deps Dependencies, authorizer authz.Authorizer, logger *slog.Logger,
+	now func() time.Time,
 ) *repositoryService {
 	return &repositoryService{
-		repo: repo, files: files, signingKeys: signingKeys, authorizer: authorizer, logger: logger, now: now,
+		repo: repo, tx: deps.Transactor, files: deps.Files, indexer: deps.Indexer, signingKeys: deps.SigningKeys,
+		authorizer: authorizer, logger: logger, now: now,
 	}
 }
 
@@ -254,15 +285,23 @@ func (s *repositoryService) Replace(
 		return Repository{}, fmt.Errorf("replace repository: %w", err)
 	}
 
-	rec, err := s.repo.Update(ctx, repository.Update{
-		ID:           id,
-		Description:  in.Description,
-		SigningKeyID: in.SigningKeyID,
-		UpdatedBy:    actor,
-		UpdatedAt:    s.now(),
+	var rec repository.Record
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
+		stored, changed, err := s.repo.Update(ctx, repository.Update{
+			ID:           id,
+			Description:  in.Description,
+			SigningKeyID: in.SigningKeyID,
+			UpdatedBy:    actor,
+			UpdatedAt:    s.now(),
+		})
+		if err != nil {
+			return translateError(err)
+		}
+		rec = stored
+		return s.resign(ctx, id, changed)
 	})
 	if err != nil {
-		return Repository{}, fmt.Errorf("replace repository: %w", translateError(err))
+		return Repository{}, fmt.Errorf("replace repository: %w", err)
 	}
 
 	return toRepository.Map(rec, access), nil
@@ -301,15 +340,22 @@ func (s *repositoryService) Patch(
 		return toRepository.Map(rec, access), nil
 	}
 
-	rec, err = s.repo.Patch(ctx, repository.Patch{
-		ID:           id,
-		Description:  patch.Description,
-		SigningKeyID: patch.SigningKeyID,
-		UpdatedBy:    actor,
-		UpdatedAt:    s.now(),
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
+		stored, changed, err := s.repo.Patch(ctx, repository.Patch{
+			ID:           id,
+			Description:  patch.Description,
+			SigningKeyID: patch.SigningKeyID,
+			UpdatedBy:    actor,
+			UpdatedAt:    s.now(),
+		})
+		if err != nil {
+			return translateError(err)
+		}
+		rec = stored
+		return s.resign(ctx, id, changed)
 	})
 	if err != nil {
-		return Repository{}, fmt.Errorf("patch repository: %w", translateError(err))
+		return Repository{}, fmt.Errorf("patch repository: %w", err)
 	}
 
 	return toRepository.Map(rec, access), nil
@@ -349,14 +395,23 @@ func (s *repositoryService) CreateDistribution(
 		return Distribution{}, fmt.Errorf("create distribution: %w", err)
 	}
 
-	rec, err := s.repo.InsertDistribution(ctx, repository.DistributionRecord{
-		RepositoryID: repositoryID,
-		Name:         name,
-		CreatedBy:    actor,
-		CreatedAt:    s.now(),
+	var rec repository.DistributionRecord
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
+		stored, err := s.repo.InsertDistribution(ctx, repository.DistributionRecord{
+			RepositoryID: repositoryID,
+			Name:         name,
+			CreatedBy:    actor,
+			CreatedAt:    s.now(),
+		})
+		if err != nil {
+			return translateError(err)
+		}
+		rec = stored
+		// An index without packages, so that clients can read the distribution right away.
+		return s.rebuild(ctx, repositoryID, []string{name})
 	})
 	if err != nil {
-		return Distribution{}, fmt.Errorf("create distribution: %w", translateError(err))
+		return Distribution{}, fmt.Errorf("create distribution: %w", err)
 	}
 
 	return toDistribution(rec), nil
@@ -421,8 +476,21 @@ func (s *repositoryService) DeleteDistribution(
 		return fmt.Errorf("delete distribution: %w", err)
 	}
 
-	if err := s.repo.DeleteDistribution(ctx, repositoryID, name); err != nil {
-		return fmt.Errorf("delete distribution: %w", translateError(err))
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
+		// The index's rows go with the distribution's, and its files once they're gone for good.
+		if err := s.repo.DeleteDistribution(ctx, repositoryID, name); err != nil {
+			return translateError(err)
+		}
+		s.tx.AfterCommit(ctx, func(ctx context.Context) {
+			if err := s.indexer.RemoveDistribution(ctx, repositoryID, name); err != nil {
+				s.logger.ErrorContext(ctx, "the index files of a deleted distribution are left behind",
+					"error", err, "repository_id", repositoryID, "distribution", name)
+			}
+		})
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("delete distribution: %w", err)
 	}
 
 	return nil
@@ -450,6 +518,29 @@ func (s *repositoryService) DistributionNames(
 	}
 
 	return names, nil
+}
+
+// resign rebuilds the index of every distribution of the repository with the given ID, if its signing key changed,
+// so that they're signed with the new key, or unsigned.
+func (s *repositoryService) resign(ctx context.Context, id uuid.UUID, changed bool) error {
+	if !changed {
+		return nil
+	}
+	names, err := s.repo.ListDistributionNames(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list distribution names: %w", err)
+	}
+
+	return s.rebuild(ctx, id, names)
+}
+
+// rebuild rebuilds the indexes of the distributions with the given names of the repository with the given ID.
+func (s *repositoryService) rebuild(ctx context.Context, repositoryID uuid.UUID, distributions []string) error {
+	if err := s.indexer.Rebuild(ctx, repositoryID, distributions); err != nil {
+		return fmt.Errorf("rebuild indexes: %w", err)
+	}
+
+	return nil
 }
 
 // checkSigningKey checks that the actor may link the repository, which links current, to next: nil unlinks, and

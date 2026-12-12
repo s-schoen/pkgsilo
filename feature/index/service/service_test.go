@@ -634,3 +634,68 @@ func TestIndexService_BuildOutdated_Fails(t *testing.T) {
 		require.ErrorIs(t, s.BuildOutdated(t.Context()), errDB)
 	})
 }
+
+func TestIndexService_Lock(t *testing.T) {
+	t.Parallel()
+	s := newTestService(t)
+	s.repo.EXPECT().Lock(mock.Anything, repositoryID, []string{"stable", "testing"}).Return(nil, nil).Once()
+
+	require.NoError(t, s.Lock(t.Context(), repositoryID, []string{"stable", "testing"}))
+	// None locks nothing: the mock fails the test on a lock.
+	require.NoError(t, s.Lock(t.Context(), repositoryID, nil))
+}
+
+func TestIndexService_Lock_TranslatesErrors(t *testing.T) {
+	t.Parallel()
+	for cause, want := range map[error]error{repository.ErrDistributionNotFound: ErrDistributionNotFound, errDB: errDB} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			t.Parallel()
+			s := newTestService(t)
+			s.repo.EXPECT().Lock(mock.Anything, repositoryID, []string{"stable"}).Return(nil, cause)
+
+			err := s.Lock(t.Context(), repositoryID, []string{"stable"})
+
+			servicetest.AssertTranslated(t, err, want, cause)
+		})
+	}
+}
+
+// TestIndexService_LockAll checks that every distribution of the repository is locked, as the system sees them.
+func TestIndexService_LockAll(t *testing.T) {
+	t.Parallel()
+	s := newTestService(t)
+	s.repositories.EXPECT().DistributionNames(mock.Anything, audit.SystemActor(), repositoryID).
+		Return([]string{"stable", "testing"}, nil)
+	s.repo.EXPECT().Lock(mock.Anything, repositoryID, []string{"stable", "testing"}).Return(nil, nil)
+
+	require.NoError(t, s.LockAll(t.Context(), repositoryID))
+}
+
+func TestIndexService_LockAll_TranslatesErrors(t *testing.T) {
+	t.Parallel()
+	causes := map[error]error{repositoryservice.ErrRepositoryNotFound: ErrRepositoryNotFound, errDB: errDB}
+	for cause, want := range causes {
+		t.Run(cause.Error(), func(t *testing.T) {
+			t.Parallel()
+			// The mock fails the test on a lock.
+			s := newTestService(t)
+			s.repositories.EXPECT().DistributionNames(mock.Anything, audit.SystemActor(), repositoryID).
+				Return(nil, cause)
+
+			err := s.LockAll(t.Context(), repositoryID)
+
+			servicetest.AssertTranslated(t, err, want, cause)
+		})
+	}
+}
+
+func TestIndexService_RemoveDistribution(t *testing.T) {
+	t.Parallel()
+	s := newTestService(t)
+	s.files.EXPECT().DeleteDistribution(mock.Anything, repositoryID, "stable").Return(nil).Once()
+
+	require.NoError(t, s.RemoveDistribution(t.Context(), repositoryID, "stable"))
+
+	s.files.EXPECT().DeleteDistribution(mock.Anything, repositoryID, "stable").Return(errDB).Once()
+	assert.ErrorIs(t, s.RemoveDistribution(t.Context(), repositoryID, "stable"), errDB)
+}

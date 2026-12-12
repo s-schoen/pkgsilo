@@ -106,6 +106,28 @@ func TestPostgresPackageRepository_Insert_Duplicate(t *testing.T) {
 	assert.ErrorIs(t, err, ErrDuplicate)
 }
 
+// TestPostgresPackageRepository_Insert_DuplicateInTransaction checks that a duplicate leaves the transaction that
+// it runs in usable, for the caller to read the existing record.
+func TestPostgresPackageRepository_Insert_DuplicateInTransaction(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresPackageRepository(db)
+	repositoryID := insertRepository(t, db, "internal")
+	existing, err := repo.Insert(t.Context(), newRecord(repositoryID))
+	require.NoError(t, err)
+
+	err = database.NewPostgresTransactor(db).Run(t.Context(), func(ctx context.Context) error {
+		_, err := repo.Insert(ctx, newRecord(repositoryID))
+		require.ErrorIs(t, err, ErrDuplicate)
+		got, err := repo.GetByIdentity(ctx, repositoryID, existing.Name, existing.Version, existing.Architecture)
+		require.NoError(t, err)
+		assert.Equal(t, existing.ID, got.ID)
+		return nil
+	})
+
+	require.NoError(t, err)
+}
+
 // TestPostgresPackageRepository_Insert_NotDuplicate checks that a package differs from another by its
 // repository, name, version or architecture.
 func TestPostgresPackageRepository_Insert_NotDuplicate(t *testing.T) {
@@ -313,8 +335,12 @@ func TestPostgresPackageRepository_Publish(t *testing.T) {
 	_, err := repo.Insert(t.Context(), rec)
 	require.NoError(t, err)
 
-	require.NoError(t, repo.Publish(t.Context(), repositoryID, rec.ID, []string{"testing", "stable"}))
-	require.NoError(t, repo.Publish(t.Context(), repositoryID, rec.ID, []string{"stable"}))
+	published, err := repo.Publish(t.Context(), repositoryID, rec.ID, []string{"testing", "stable"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"stable"}, published, "only the distribution that didn't hold it yet")
+	published, err = repo.Publish(t.Context(), repositoryID, rec.ID, []string{"stable"})
+	require.NoError(t, err)
+	assert.Empty(t, published)
 
 	rec.Distributions = []string{"stable", "testing"}
 	got, err := repo.Get(t.Context(), repositoryID, rec.ID)
@@ -353,7 +379,8 @@ func TestPostgresPackageRepository_Publish_NotFound(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			require.ErrorIs(t, repo.Publish(t.Context(), tt.repositoryID, tt.id, tt.distributions), tt.want)
+			_, err := repo.Publish(t.Context(), tt.repositoryID, tt.id, tt.distributions)
+			require.ErrorIs(t, err, tt.want)
 			// Every publish fails, so none of them, running at the same time, may publish anything.
 			assert.Zero(t, countPublications(t, db, rec.ID), "a failed publish must publish nothing")
 		})

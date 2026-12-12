@@ -44,7 +44,7 @@
     },
     {
       "name": "Packages",
-      "description": "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the same format. It's identified within its repository by its name, version and architecture, read from the file, and never changes: a new version is a new package. Fields that the policies don't allow the caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP. A package is published into any number of the repository's distributions, and stays in the pool when it's taken out of them or they're deleted. A distribution can hold several versions of a package."
+      "description": "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the same format. It's identified within its repository by its name, version and architecture, read from the file, and never changes: a new version is a new package. Fields that the policies don't allow the caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP. A package is published into any number of the repository's distributions, and stays in the pool when it's taken out of them or they're deleted. A distribution can hold several versions of a package. Every change to what a distribution holds rebuilds its index, signed with the repository's signing key, before it answers, so that clients see it right away. If that key has expired, the change answers 422 signing-key-expired, naming the key, and nothing changes: extend the key, or unlink it from the repository."
     },
     {
       "name": "Signing keys",
@@ -5690,7 +5690,7 @@
           "Repositories"
         ],
         "summary": "Create a repository",
-        "description": "Creates an empty repository, signed with the signing key that signingKeyId names, if any. Linking a signing key other than the current one needs signingkey:use on the key (403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the new key's public key before the repository is signed with it.",
+        "description": "Creates an empty repository, signed with the signing key that signingKeyId names, if any. Linking a signing key other than the current one needs signingkey:use on the key (403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the new key's public key before the repository is signed with it. A change of the key re-signs the index of every distribution with the new key, or leaves it unsigned, before it answers.",
         "operationId": "createRepository",
         "requestBody": {
           "description": "The new repository.",
@@ -6196,7 +6196,7 @@
           "Repositories"
         ],
         "summary": "Change a repository",
-        "description": "Changes the fields of a repository that the JSON Merge Patch sets, and keeps the others. A null signingKeyId unlinks the signing key. Linking a signing key other than the current one needs signingkey:use on the key (403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the new key's public key before the repository is signed with it.",
+        "description": "Changes the fields of a repository that the JSON Merge Patch sets, and keeps the others. A null signingKeyId unlinks the signing key. Linking a signing key other than the current one needs signingkey:use on the key (403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the new key's public key before the repository is signed with it. A change of the key re-signs the index of every distribution with the new key, or leaves it unsigned, before it answers.",
         "operationId": "patchRepository",
         "parameters": [
           {
@@ -6444,7 +6444,7 @@
           "Repositories"
         ],
         "summary": "Replace a repository",
-        "description": "Sets every settable field of a repository: its description and its signing key, which an absent or null signingKeyId unlinks. Linking a signing key other than the current one needs signingkey:use on the key (403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the new key's public key before the repository is signed with it.",
+        "description": "Sets every settable field of a repository: its description and its signing key, which an absent or null signingKeyId unlinks. Linking a signing key other than the current one needs signingkey:use on the key (403 without it), and the key must be readable (404 signing-key-not-found otherwise) and not expired (422 signing-key-expired). Keeping the current key or unlinking needs only the field action. Clients need the new key's public key before the repository is signed with it. A change of the key re-signs the index of every distribution with the new key, or leaves it unsigned, before it answers.",
         "operationId": "replaceRepository",
         "parameters": [
           {
@@ -6883,7 +6883,7 @@
           "Repositories"
         ],
         "summary": "Create a repository distribution",
-        "description": "Creates an empty distribution in a repository.",
+        "description": "Creates an empty distribution in a repository, with an index that lists no packages, signed with the repository's signing key, so that clients can read it right away. If that key has expired, it answers 422 signing-key-expired, naming the key, and creates nothing.",
         "operationId": "createRepositoryDistribution",
         "parameters": [
           {
@@ -7108,7 +7108,7 @@
             }
           },
           "422": {
-            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`",
+            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`\n- Signing key expired: `https://pkgsilo/problems/signing-key-expired`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7118,7 +7118,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/invalid-body"
+                        "https://pkgsilo/problems/invalid-body",
+                        "https://pkgsilo/problems/signing-key-expired"
                       ]
                     }
                   },
@@ -7164,7 +7165,7 @@
           "Repositories"
         ],
         "summary": "Delete a repository distribution",
-        "description": "Deletes a distribution of a repository. This can't be undone.",
+        "description": "Deletes a distribution of a repository, with its index. This can't be undone.",
         "operationId": "deleteRepositoryDistribution",
         "parameters": [
           {
@@ -7903,7 +7904,7 @@
             }
           },
           "422": {
-            "description": "A problem of one of these types:\n\n- Invalid package: `https://pkgsilo/problems/invalid-package`",
+            "description": "A problem of one of these types:\n\n- Invalid package: `https://pkgsilo/problems/invalid-package`\n- Signing key expired: `https://pkgsilo/problems/signing-key-expired`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7913,7 +7914,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/invalid-package"
+                        "https://pkgsilo/problems/invalid-package",
+                        "https://pkgsilo/problems/signing-key-expired"
                       ]
                     }
                   },
@@ -7959,7 +7961,7 @@
           "Packages"
         ],
         "summary": "Delete a package",
-        "description": "Deletes a package from the pool of a repository, with its file. It needn't be unpublished first. This can't be undone.",
+        "description": "Deletes a package from the pool of a repository, with its file. It needn't be unpublished first: the distributions that hold it are rebuilt without it. This can't be undone.",
         "operationId": "deletePackage",
         "parameters": [
           {
@@ -8049,6 +8051,30 @@
                       "enum": [
                         "https://pkgsilo/problems/package-not-found",
                         "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A problem of one of these types:\n\n- Signing key expired: `https://pkgsilo/problems/signing-key-expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 422
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/signing-key-expired"
                       ]
                     }
                   },
@@ -8331,6 +8357,30 @@
               }
             }
           },
+          "422": {
+            "description": "A problem of one of these types:\n\n- Signing key expired: `https://pkgsilo/problems/signing-key-expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 422
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/signing-key-expired"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "500": {
             "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
             "content": {
@@ -8486,6 +8536,30 @@
                         "https://pkgsilo/problems/distribution-not-found",
                         "https://pkgsilo/problems/package-not-found",
                         "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A problem of one of these types:\n\n- Signing key expired: `https://pkgsilo/problems/signing-key-expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 422
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/signing-key-expired"
                       ]
                     }
                   },

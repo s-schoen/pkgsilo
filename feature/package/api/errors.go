@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"uuid"
 
 	"pkgsilo/core/authz"
 	"pkgsilo/core/envelope"
@@ -26,6 +27,8 @@ var (
 		"distribution-not-found", "Distribution not found", http.StatusNotFound)
 	packageNotPublishedType = envelope.DefineProblemType(
 		"package-not-published", "Package not published", http.StatusNotFound)
+	signingKeyExpiredType = envelope.DefineProblemType(
+		"signing-key-expired", "Signing key expired", http.StatusUnprocessableEntity)
 )
 
 var (
@@ -64,11 +67,33 @@ func invalidPackageProblem(reason string) envelope.Problem {
 	return invalidPackageType.New(envelope.Occurrence{Detail: reason})
 }
 
+// signingKeyExpiredProblem returns the problem of a change that would rebuild the indexes of distributions whose
+// repository's signing key, with the given ID, has expired.
+func signingKeyExpiredProblem(signingKeyID uuid.UUID) envelope.Problem {
+	return signingKeyExpiredType.New(envelope.Occurrence{
+		Detail: "The signing key " + signingKeyID.String() + " that signs the repository has expired, so it can't " +
+			"sign the indexes that this change would rebuild, and nothing was changed. Extend its expiry, or have " +
+			"the repository link another key.",
+	})
+}
+
+// detailedProblem returns the problem of a service error that carries details of its own, if err is one.
+func detailedProblem(err error) (envelope.Problem, bool) {
+	if invalid, ok := errors.AsType[*service.InvalidPackageError](err); ok {
+		return invalidPackageProblem(invalid.Reason), true
+	}
+	if expired, ok := errors.AsType[*service.SigningKeyExpiredError](err); ok {
+		return signingKeyExpiredProblem(expired.SigningKeyID), true
+	}
+
+	return envelope.Problem{}, false
+}
+
 // writeError answers a service error with its problem. Unexpected errors are logged and answered with 500,
 // without exposing their details.
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	if invalid, ok := errors.AsType[*service.InvalidPackageError](err); ok {
-		envelope.WriteProblem(w, invalidPackageProblem(invalid.Reason))
+	if problem, ok := detailedProblem(err); ok {
+		envelope.WriteProblem(w, problem)
 		return
 	}
 

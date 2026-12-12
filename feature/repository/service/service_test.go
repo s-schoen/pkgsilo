@@ -16,6 +16,7 @@ import (
 
 	"pkgsilo/core/authz"
 	authzmocks "pkgsilo/core/authz/mocks"
+	dbmocks "pkgsilo/core/database/mocks"
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/repository/repository"
 	"pkgsilo/feature/repository/repository/mocks"
@@ -131,20 +132,56 @@ func newTestServiceWithKeys(
 
 // testMocks are the mocks that a service under test is built on.
 type testMocks struct {
-	repo  *mocks.MockRepository
-	files *MockFileRemover
-	keys  *MockSigningKeys
+	repo    *mocks.MockRepository
+	files   *MockFileRemover
+	indexer *MockIndexer
+	keys    *MockSigningKeys
+	tx      *testTx
 }
 
-// newTestServiceWithMocks returns a service that asks authorizer, on a mock repository, file remover and signing
-// keys, which fail a test that they aren't expected to be called in.
+// testTx keeps the hooks that the service registered with the transactor.
+type testTx struct {
+	committed, rolledBack []func(context.Context)
+}
+
+// commit runs the hooks that the service registered to run after a commit.
+func (tx *testTx) commit(ctx context.Context) {
+	for _, fn := range tx.committed {
+		fn(ctx)
+	}
+}
+
+// txKey is the key of the value that the test transactor puts into the context of fn.
+type txKey struct{}
+
+// inTx matches the context of a call in the test transactor's transaction.
+var inTx = mock.MatchedBy(func(ctx context.Context) bool { return ctx.Value(txKey{}) != nil })
+
+// newTestServiceWithMocks returns a service that asks authorizer, on a mock repository, file remover, indexer and
+// signing keys, which fail a test that they aren't expected to be called in, and a transactor that runs fn with a
+// context that inTx matches, and keeps the hooks.
 func newTestServiceWithMocks(t *testing.T, authorizer authz.Authorizer) (*repositoryService, testMocks) {
 	t.Helper()
 
-	m := testMocks{repo: mocks.NewMockRepository(t), files: NewMockFileRemover(t), keys: NewMockSigningKeys(t)}
+	m := testMocks{
+		repo: mocks.NewMockRepository(t), files: NewMockFileRemover(t), indexer: NewMockIndexer(t),
+		keys: NewMockSigningKeys(t), tx: &testTx{},
+	}
+	tx := dbmocks.NewMockTransactor(t)
+	tx.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, fn func(context.Context) error) error {
+			return fn(context.WithValue(ctx, txKey{}, true))
+		}).Maybe()
+	tx.EXPECT().AfterCommit(inTx, mock.Anything).Run(func(_ context.Context, fn func(context.Context)) {
+		m.tx.committed = append(m.tx.committed, fn)
+	}).Maybe()
+	tx.EXPECT().AfterRollback(inTx, mock.Anything).Run(func(_ context.Context, fn func(context.Context)) {
+		m.tx.rolledBack = append(m.tx.rolledBack, fn)
+	}).Maybe()
 
-	return newRepositoryService(m.repo, m.files, m.keys, authorizer, loggertest.Discard(),
-		func() time.Time { return now }), m
+	deps := Dependencies{Transactor: tx, Files: m.files, Indexer: m.indexer, SigningKeys: m.keys}
+
+	return newRepositoryService(m.repo, deps, authorizer, loggertest.Discard(), func() time.Time { return now }), m
 }
 
 // newDeciding returns an authorizer that answers actor's requests with a mock decider.
@@ -730,7 +767,7 @@ func TestRepositoryService_Replace(t *testing.T) {
 		SigningKeyID: stored.SigningKeyID,
 		UpdatedBy:    actor,
 		UpdatedAt:    now,
-	}).Return(stored, nil)
+	}).Return(stored, false, nil)
 
 	got, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
 	require.NoError(t, err)
@@ -772,7 +809,7 @@ func TestRepositoryService_Patch(t *testing.T) {
 		Description: new("Team\npackages"),
 		UpdatedBy:   actor,
 		UpdatedAt:   now,
-	}).Return(stored, nil)
+	}).Return(stored, false, nil)
 
 	got, err := svc.Patch(t.Context(), actor, stored.ID, patch)
 	require.NoError(t, err)
@@ -890,7 +927,7 @@ func replaceSigningKey(id *uuid.UUID) linkCall {
 		t.Helper()
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
 		var update repository.Update
-		repo.EXPECT().Update(mock.Anything, servicetest.Capture(&update)).Return(stored, nil)
+		repo.EXPECT().Update(inTx, servicetest.Capture(&update)).Return(stored, false, nil)
 		_, err := svc.Replace(t.Context(), actor, stored.ID, RepositoryReplacement{SigningKeyID: id})
 		require.NoError(t, err)
 
@@ -904,7 +941,7 @@ func patchSigningKey(id *uuid.UUID) linkCall {
 		t.Helper()
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
 		var patch repository.Patch
-		repo.EXPECT().Patch(mock.Anything, servicetest.Capture(&patch)).Return(stored, nil)
+		repo.EXPECT().Patch(inTx, servicetest.Capture(&patch)).Return(stored, false, nil)
 		_, err := svc.Patch(t.Context(), actor, stored.ID, RepositoryPatch{SigningKeyID: &id})
 		require.NoError(t, err)
 		require.NotNil(t, patch.SigningKeyID, "the patch must set the signing key")
@@ -1066,17 +1103,21 @@ func TestRepositoryService_Get_DistributionActions(t *testing.T) {
 	}, got.AllowedActions)
 }
 
+// TestRepositoryService_CreateDistribution checks that a new distribution is stored with an index, built in the
+// same transaction.
 func TestRepositoryService_CreateDistribution(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
-	svc, repo := newTestServiceWith(t, authorizer)
+	svc, m := newTestServiceWithMocks(t, authorizer)
+	repo := m.repo
 	expectAllowed(repo, decider, actionCreateDistribution)
-	repo.EXPECT().InsertDistribution(mock.Anything, repository.DistributionRecord{
+	repo.EXPECT().InsertDistribution(inTx, repository.DistributionRecord{
 		RepositoryID: stored.ID,
 		Name:         "bookworm",
 		CreatedBy:    actor,
 		CreatedAt:    now,
 	}).Return(storedDistribution, nil)
+	m.indexer.EXPECT().Rebuild(inTx, stored.ID, []string{"bookworm"}).Return(nil)
 
 	got, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
 	require.NoError(t, err)
@@ -1142,14 +1183,106 @@ func TestRepositoryService_GetDistribution(t *testing.T) {
 	assert.Equal(t, distribution, got)
 }
 
+// TestRepositoryService_CreateDistribution_RebuildFails checks that a distribution whose index can't be built,
+// such as for an expired key, isn't created, and that the error names the key.
+func TestRepositoryService_CreateDistribution_RebuildFails(t *testing.T) {
+	t.Parallel()
+	svc, m := newTestServiceWithMocks(t, authz.AllowAll())
+	m.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+	m.repo.EXPECT().InsertDistribution(inTx, mock.Anything).Return(storedDistribution, nil)
+	m.indexer.EXPECT().Rebuild(inTx, stored.ID, []string{"bookworm"}).
+		Return(&SigningKeyExpiredError{SigningKeyID: *stored.SigningKeyID})
+
+	_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
+
+	expired, ok := errors.AsType[*SigningKeyExpiredError](err)
+	require.True(t, ok, "got %v", err)
+	assert.Equal(t, *stored.SigningKeyID, expired.SigningKeyID)
+	assert.ErrorIs(t, err, ErrSigningKeyExpired)
+}
+
+// TestRepositoryService_ChangesSigningKey checks that a write that changes the repository's signing key rebuilds
+// the index of every distribution in its transaction, so that they're signed with the new key, and that one whose
+// rebuild fails fails.
+func TestRepositoryService_ChangesSigningKey(t *testing.T) {
+	t.Parallel()
+	writes := map[string]func(svc *repositoryService, m testMocks, changed bool) error{
+		"replace": func(svc *repositoryService, m testMocks, changed bool) error {
+			m.repo.EXPECT().Update(inTx, mock.Anything).Return(stored, changed, nil)
+			_, err := svc.Replace(t.Context(), actor, stored.ID, RepositoryReplacement{SigningKeyID: &otherKeyID})
+			return err
+		},
+		"patch": func(svc *repositoryService, m testMocks, changed bool) error {
+			m.repo.EXPECT().Patch(inTx, mock.Anything).Return(stored, changed, nil)
+			_, err := svc.Patch(t.Context(), actor, stored.ID, RepositoryPatch{SigningKeyID: new(&otherKeyID)})
+			return err
+		},
+	}
+	tests := []struct {
+		name     string
+		changed  bool
+		buildErr error
+	}{
+		{name: "changed", changed: true},
+		// Another write linked the key in the meantime: the repository tells.
+		{name: "unchanged"},
+		{name: "rebuild fails", changed: true, buildErr: &SigningKeyExpiredError{SigningKeyID: otherKeyID}},
+	}
+	for method, write := range writes {
+		for _, tt := range tests {
+			t.Run(method+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				// The mocks fail the test on a rebuild that they don't expect.
+				svc, m := newTestServiceWithMocks(t, authz.AllowAll())
+				m.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+				m.keys.EXPECT().CheckUse(mock.Anything, actor, otherKeyID).Return(nil)
+				if tt.changed {
+					m.repo.EXPECT().ListDistributionNames(inTx, stored.ID).Return([]string{"bookworm", "trixie"}, nil)
+					m.indexer.EXPECT().Rebuild(inTx, stored.ID, []string{"bookworm", "trixie"}).Return(tt.buildErr)
+				}
+
+				err := write(svc, m, tt.changed)
+
+				if tt.buildErr != nil {
+					require.ErrorIs(t, err, ErrSigningKeyExpired)
+					return
+				}
+				require.NoError(t, err)
+			})
+		}
+	}
+}
+
+// TestRepositoryService_DeleteDistribution checks that the index's files of a deleted distribution are removed
+// only once the transaction committed, and that a failure to remove them is logged and doesn't fail the delete.
 func TestRepositoryService_DeleteDistribution(t *testing.T) {
 	t.Parallel()
-	authorizer, decider := newDeciding(t)
-	svc, repo := newTestServiceWith(t, authorizer)
-	expectAllowed(repo, decider, actionDeleteDistribution)
-	repo.EXPECT().DeleteDistribution(mock.Anything, stored.ID, "bookworm").Return(nil)
+	for _, removeErr := range []error{nil, errDB} {
+		t.Run(fmt.Sprint(removeErr), func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, m := newTestServiceWithMocks(t, authorizer)
+			logger, logs := loggertest.NewJSON()
+			svc.logger = logger
+			expectAllowed(m.repo, decider, actionDeleteDistribution)
+			m.repo.EXPECT().DeleteDistribution(inTx, stored.ID, "bookworm").Return(nil)
 
-	assert.NoError(t, svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm"))
+			require.NoError(t, svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm"))
+
+			// The mock fails the test on files removed before.
+			m.indexer.EXPECT().RemoveDistribution(mock.Anything, stored.ID, "bookworm").Return(removeErr).Once()
+			m.tx.commit(t.Context())
+			entries := loggertest.Entries(t, logs)
+			if removeErr == nil {
+				assert.Empty(t, entries)
+				return
+			}
+			require.Len(t, entries, 1)
+			assert.Equal(t, "ERROR", entries[0]["level"])
+			assert.Equal(t, "bookworm", entries[0]["distribution"])
+			assert.Equal(t, errDB.Error(), entries[0]["error"])
+		})
+	}
 }
 
 func TestRepositoryService_DistributionNames(t *testing.T) {
@@ -1333,7 +1466,7 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
 	) error {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
-		repo.EXPECT().Update(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		repo.EXPECT().Update(mock.Anything, mock.Anything).Return(repository.Record{}, false, repoErr)
 		_, err := svc.Replace(ctx, actor, stored.ID, replacement)
 		return err
 	}
@@ -1348,7 +1481,7 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
 	) error {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
-		repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(repository.Record{}, false, repoErr)
 		_, err := svc.Patch(ctx, actor, stored.ID, patch)
 		return err
 	}
