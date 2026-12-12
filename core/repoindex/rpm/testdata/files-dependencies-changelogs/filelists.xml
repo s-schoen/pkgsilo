@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<filelists xmlns="http://linux.duke.edu/metadata/filelists" packages="1">
+<package pkgid="0827c39afc515179854d7f3650ab572eaa467718072aa7891ceaa2968ca2c5ee" name="toolbox" arch="x86_64">
+  <version epoch="2" ver="3.1" rel="2"/>
+  <file type="dir">/etc/toolbox</file>
+  <file>/etc/toolbox/toolbox.conf</file>
+  <file type="dir">/opt/toolbox</file>
+  <file type="dir">/opt/toolbox/sbin</file>
+  <file>/opt/toolbox/sbin/helper</file>
+  <file>/usr/bin/toolbox</file>
+  <file type="dir">/usr/lib/toolbox</file>
+  <file>/usr/lib/toolbox/run</file>
+  <file type="dir">/usr/share/toolbox</file>
+  <file>/usr/share/toolbox/data</file>
+  <file type="ghost">/var/log/toolbox.log</file>
+</package>
+</filelists>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<filelists xmlns="http://linux.duke.edu/metadata/filelists" packages="1">
+<package pkgid="7e92f5fa938cb58297098163c894ed538f271ae8e2a2e95cc3d900cecb5f73bf" name="hello" arch="x86_64">
+  <version epoch="1" ver="2.10" rel="3"/>
+  <file>/usr/share/doc/hello/README</file>
+</package>
+</filelists>
