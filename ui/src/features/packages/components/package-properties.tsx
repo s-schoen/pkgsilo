@@ -12,10 +12,10 @@ import { Link } from "@/components/ui/link";
 import { PropertyItem, PropertyList } from "@/components/ui/property-list";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { IdentityReference } from "@/features/identities/components/identity-reference.tsx";
-import { formatFileSize } from "@/features/packages/utils/file-size.ts";
 import { homepageHref, packageFileHref } from "@/features/packages/utils/package-links.ts";
 import { m } from "@/paraglide/messages.js";
 import { getLocale } from "@/paraglide/runtime.js";
+import { formatFileSize } from "@/utils/file-size.ts";
 
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
 

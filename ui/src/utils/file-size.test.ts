@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatFileSize } from "@/features/packages/utils/file-size.ts";
+import { formatFileSize } from "@/utils/file-size.ts";
 
 describe("formatFileSize", () => {
   it.each([
