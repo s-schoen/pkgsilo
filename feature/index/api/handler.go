@@ -14,7 +14,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"pkgsilo/core/authn"
-	"pkgsilo/core/envelope"
 	"pkgsilo/core/server"
 	"pkgsilo/feature/index/service"
 )
@@ -28,12 +27,13 @@ const (
 )
 
 // The Cache-Control values of the files: one that a client must check again before it uses a stored copy, for a
-// file whose path stays while its content changes, such as Release, and one that never changes, for a file whose
-// path names its content, such as by its hash. That one is private, so that no shared cache keeps a response
-// that only an authenticated client may read.
+// file whose path stays while its content changes, such as Release, and two that never change, for a file whose
+// path names its content, such as by its hash. That one is public only if the anonymous principal may pull it, and
+// private otherwise, so that no shared cache keeps a response that only an authenticated client may read.
 const (
-	cacheRevalidate = "no-cache"
-	cacheImmutable  = "private, max-age=31536000, immutable"
+	cacheRevalidate      = "no-cache"
+	cacheImmutable       = "private, max-age=31536000, immutable"
+	cacheImmutablePublic = "public, max-age=31536000, immutable"
 )
 
 // Handler serves the files of the repositories to package clients.
@@ -47,21 +47,22 @@ func NewHandler(clients service.ClientService, logger *slog.Logger) *Handler {
 	return &Handler{clients: clients, logger: logger}
 }
 
-// Routes returns the routes of the repositories' files, GET and HEAD only, to be mounted by the caller at /repos:
+// Routes returns the routes of the repositories' files, GET and HEAD only, to be mounted by the caller at /repos
+// behind authn.RequireOrAnonymous, so that a policy can make a distribution public:
 //
 //   - /{repository}/dists/{distribution}/… the index files of a distribution, by path or by hash;
 //   - /{repository}/pool/{packageID}/{filename} a package's file;
 //   - /{repository}/key.asc the repository's public key.
 //
-// Dot segments are resolved before routing, since some clients, such as yum, send rpm-md's relative locations
+// A file that the anonymous actor can't have answers 401 with the challenges of authn, so that a client that
+// sends credentials only after a challenge, such as yum, sends them; an authenticated actor gets a 404. Dot
+// segments are resolved before routing, since some clients, such as yum, send rpm-md's relative locations
 // unresolved. A directory has no listing.
 func (h *Handler) Routes() chi.Router {
 	r := chi.NewRouter()
-	r.Use(cleanPath)
+	r.Use(h.cleanPath)
 	// A path that names no file, such as a directory, answers like a missing file.
-	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
-		envelope.WriteProblem(w, notFoundProblem)
-	})
+	r.NotFound(h.writeNotFound)
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		r.Method(method, "/{"+repositoryParam+"}/key.asc", http.HandlerFunc(h.publicKey))
 		r.Method(method, "/{"+repositoryParam+"}/pool/{"+packageIDParam+"}/{"+filenameParam+"}",
@@ -75,7 +76,7 @@ func (h *Handler) Routes() chi.Router {
 // cleanPath resolves the dot segments and doubled slashes of the path that the routes match, the part after the
 // prefix that they're mounted at, so that ../ can't leave it. A path that the client percent-encoded is decoded
 // first, so that an encoded dot segment is resolved too.
-func cleanPath(next http.Handler) http.Handler {
+func (h *Handler) cleanPath(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rctx := chi.RouteContext(r.Context())
 		routePath := rctx.RoutePath
@@ -85,7 +86,7 @@ func cleanPath(next http.Handler) http.Handler {
 			// chi routes the raw path when the client encoded the path in a way of its own.
 			decoded, err := url.PathUnescape(routePath)
 			if err != nil {
-				envelope.WriteProblem(w, notFoundProblem)
+				h.writeNotFound(w, r)
 				return
 			}
 			routePath = decoded
@@ -144,9 +145,12 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, file service.Cli
 	}()
 
 	w.Header().Set("Content-Type", file.ContentType)
-	if file.Immutable {
+	switch {
+	case file.Immutable && file.Public:
+		w.Header().Set("Cache-Control", cacheImmutablePublic)
+	case file.Immutable:
 		w.Header().Set("Cache-Control", cacheImmutable)
-	} else {
+	default:
 		w.Header().Set("Cache-Control", cacheRevalidate)
 	}
 	// Sets Content-Length and Last-Modified. A package takes as long to send as it's large.

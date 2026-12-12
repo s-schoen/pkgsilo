@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
+	"pkgsilo/core/audit"
 	"pkgsilo/core/envelope"
 	"pkgsilo/feature/index/service"
 	"pkgsilo/feature/index/service/mocks"
@@ -55,7 +56,8 @@ func newTestClient(t *testing.T) (*apitest.Client, *mocks.MockClientService) {
 	svc := mocks.NewMockClientService(t)
 	h := NewHandler(svc, loggertest.Discard())
 
-	return apitest.NewClient(t, apitest.Mount("/repos", h.Routes())), svc
+	return apitest.NewClient(t, apitest.MountOrAnonymous("/repos", h.Routes())).
+		WithHeader("Authorization", apitest.Credential), svc
 }
 
 // TestHandler_Files checks that each kind of path reaches its service method with its parts, and is answered with
@@ -297,6 +299,113 @@ func TestHandler_IfModifiedSince(t *testing.T) {
 
 			resp.AssertStatus(tt.wantStatus)
 			assert.Equal(t, tt.wantBody, resp.Body.String())
+		})
+	}
+}
+
+// wantUnauthorized is the problem of a file that the anonymous actor can't have, written out independently of the
+// code.
+var wantUnauthorized = envelope.UnauthorizedProblem.New(envelope.Occurrence{})
+
+// assertChallenged asserts that the response is the 401 of a file that the anonymous actor can't have, with the
+// challenge of the test's authentication method.
+func assertChallenged(t *testing.T, resp *apitest.Response) {
+	t.Helper()
+
+	resp.AssertProblem(wantUnauthorized)
+	assert.Equal(t, []string{"Test"}, resp.Header().Values("WWW-Authenticate"))
+}
+
+// TestHandler_Anonymous checks that a request without credentials reaches the service as the anonymous actor, and
+// gets the file that it may pull.
+func TestHandler_Anonymous(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t)
+	file, _ := newFile("file content", "text/plain; charset=utf-8", false)
+	svc.EXPECT().IndexFile(mock.Anything, audit.AnonymousActor(), "releases", "stable", "InRelease").Return(file, nil)
+
+	resp := api.Anonymous().Get("/repos/releases/dists/stable/InRelease")
+
+	resp.AssertStatus(http.StatusOK)
+	assert.Equal(t, "file content", resp.Body.String())
+}
+
+// TestHandler_AnonymousDenied checks that every reason why the anonymous actor can't have a file answers 401 with
+// the challenge, so that a client that sends credentials only after a challenge sends them, and a missing
+// repository looks like a private one.
+func TestHandler_AnonymousDenied(t *testing.T) {
+	t.Parallel()
+	for _, err := range []error{
+		service.ErrRepositoryNotFound, service.ErrDistributionNotFound, service.ErrFileNotFound,
+		service.ErrPackageNotFound,
+	} {
+		t.Run(err.Error(), func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t)
+			svc.EXPECT().PoolFile(mock.Anything, audit.AnonymousActor(), "releases", packageID, "hello.deb").
+				Return(service.ClientFile{}, err)
+
+			assertChallenged(t, api.For(t).Anonymous().Get("/repos/releases/pool/"+packageID.String()+"/hello.deb"))
+		})
+	}
+}
+
+// TestHandler_AnonymousNotRouted checks that the anonymous actor gets the 401 for a path that names no file too,
+// so that it can't tell a missing file from a denied one.
+func TestHandler_AnonymousNotRouted(t *testing.T) {
+	t.Parallel()
+	for _, target := range []string{
+		"/repos/releases/",
+		"/repos/releases/dists/stable",
+		"/repos/releases/pool/hello/hello.deb",
+	} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+			// The mock fails the test if the service is called.
+			api, _ := newTestClient(t)
+
+			assertChallenged(t, api.For(t).Anonymous().Get(target))
+		})
+	}
+}
+
+// TestHandler_InvalidCredentials checks that a rejected credential answers 401 without asking the service, rather
+// than falling back to the anonymous actor.
+func TestHandler_InvalidCredentials(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	api, _ := newTestClient(t)
+
+	resp := api.WithHeader("Authorization", "Basic d3Jvbmc=").Get("/repos/releases/dists/stable/InRelease")
+
+	assertChallenged(t, resp)
+}
+
+// TestHandler_PublicCache checks that an immutable file that the anonymous actor may pull may be kept by shared
+// caches, and that a file whose path stays never is, even when it's public.
+func TestHandler_PublicCache(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		immutable bool
+		wantCache string
+	}{
+		{name: "immutable", immutable: true, wantCache: "public, max-age=31536000, immutable"},
+		{name: "revalidated", wantCache: "no-cache"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t)
+			file, _ := newFile("file content", "application/x-xz", tt.immutable)
+			file.Public = true
+			svc.EXPECT().IndexFile(mock.Anything, audit.AnonymousActor(), "releases", "stable", "Release").
+				Return(file, nil)
+
+			resp := api.For(t).Anonymous().Get("/repos/releases/dists/stable/Release")
+
+			resp.AssertStatus(http.StatusOK)
+			assert.Equal(t, tt.wantCache, resp.Header().Get("Cache-Control"))
 		})
 	}
 }

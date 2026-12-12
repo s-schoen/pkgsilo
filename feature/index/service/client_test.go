@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -75,6 +76,19 @@ func (s *testClientService) expectPullable(format string, key *uuid.UUID, distri
 	}, nil)
 }
 
+// expectAnonymousPullable makes the repository "releases" pullable in the distributions by the anonymous actor, or
+// not at all without distributions, as the repository service reports it.
+func (s *testClientService) expectAnonymousPullable(distributions ...string) {
+	call := s.pulls.EXPECT().Pullable(mock.Anything, audit.AnonymousActor(), "releases")
+	if len(distributions) == 0 {
+		call.Return(repositoryservice.Pullable{}, repositoryservice.ErrRepositoryNotFound)
+		return
+	}
+	call.Return(repositoryservice.Pullable{
+		ID: repositoryID, Format: repositoryservice.FormatDeb, UpdatedAt: createdAt, Distributions: distributions,
+	}, nil)
+}
+
 // storedFile returns a file of the version at the path.
 func storedFile(path, contentType string) repository.StoredFile {
 	return repository.StoredFile{
@@ -125,6 +139,7 @@ func TestClientService_IndexFile(t *testing.T) {
 			s.expectPullable(tt.format, nil, "stable", "testing")
 			if tt.byHash != "" {
 				s.repo.EXPECT().GetFileByHash(mock.Anything, repositoryID, "testing", tt.byHash).Return(tt.stored, nil)
+				s.expectAnonymousPullable()
 			} else {
 				s.repo.EXPECT().GetCurrentFile(mock.Anything, repositoryID, "testing", tt.path).Return(tt.stored, nil)
 			}
@@ -136,9 +151,71 @@ func TestClientService_IndexFile(t *testing.T) {
 			assert.Equal(t, tt.stored.ContentType, got.ContentType)
 			assert.Equal(t, builtAt, got.ModifiedAt)
 			assert.Equal(t, tt.wantImmutable, got.Immutable)
+			assert.False(t, got.Public)
 			assert.Equal(t, "content", readAll(t, got))
 		})
 	}
+}
+
+// TestClientService_IndexFile_Public checks that a file by its hash is public if the anonymous actor may pull its
+// distribution, whoever asks for it.
+func TestClientService_IndexFile_Public(t *testing.T) {
+	t.Parallel()
+	byHash := "main/binary-amd64/by-hash/SHA256/" + hash
+	tests := []struct {
+		name string
+		// anonymous are the distributions that the anonymous actor may pull.
+		anonymous  []string
+		wantPublic bool
+	}{
+		{name: "its distribution", anonymous: []string{"stable", "testing"}, wantPublic: true},
+		{name: "another distribution", anonymous: []string{"stable"}},
+		{name: "none"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestClientService(t)
+			s.expectPullable(repositoryservice.FormatDeb, nil, "stable", "testing")
+			s.repo.EXPECT().GetFileByHash(mock.Anything, repositoryID, "testing", hash).
+				Return(storedFile("main/binary-amd64/Packages.xz", contentTypeXZ), nil)
+			s.files.EXPECT().Open(mock.Anything, repositoryID, "testing", versionID, hash).Return(newBlob("content"), nil)
+			s.expectAnonymousPullable(tt.anonymous...)
+
+			got, err := s.IndexFile(t.Context(), clientActor, "releases", "testing", byHash)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantPublic, got.Public)
+			readAll(t, got)
+		})
+	}
+}
+
+// TestClientService_IndexFile_PublicForAnonymous checks that a file by its hash that the anonymous actor gets is
+// public without asking again, and a file by its path isn't public.
+func TestClientService_IndexFile_PublicForAnonymous(t *testing.T) {
+	t.Parallel()
+	s := newTestClientService(t)
+	s.expectAnonymousPullable("stable")
+	s.repo.EXPECT().GetFileByHash(mock.Anything, repositoryID, "stable", hash).
+		Return(storedFile("main/binary-amd64/Packages.xz", contentTypeXZ), nil)
+	s.repo.EXPECT().GetCurrentFile(mock.Anything, repositoryID, "stable", "InRelease").
+		Return(storedFile("InRelease", contentTypeText), nil)
+	s.files.EXPECT().Open(mock.Anything, repositoryID, "stable", versionID, hash).
+		RunAndReturn(func(context.Context, uuid.UUID, string, uuid.UUID, string) (repository.Blob, error) {
+			return newBlob("content"), nil
+		})
+
+	got, err := s.IndexFile(t.Context(), audit.AnonymousActor(), "releases", "stable",
+		"main/binary-amd64/by-hash/SHA256/"+hash)
+	require.NoError(t, err)
+	assert.True(t, got.Public)
+	readAll(t, got)
+
+	got, err = s.IndexFile(t.Context(), audit.AnonymousActor(), "releases", "stable", "InRelease")
+	require.NoError(t, err)
+	assert.False(t, got.Public)
+	readAll(t, got)
 }
 
 // TestClientService_IndexFile_NotFound checks that a path that no file of the distribution has, by its name or its
@@ -261,6 +338,7 @@ func TestClientService_PoolFile(t *testing.T) {
 	s.repo.EXPECT().ListPackageDistributions(mock.Anything, repositoryID, packageID).
 		Return([]string{"el10", "fedora"}, nil)
 	s.expectDownload("hello-1.0-1.x86_64.rpm", newBlob("rpm"))
+	s.expectAnonymousPullable()
 
 	got, err := s.PoolFile(t.Context(), clientActor, "releases", packageID, "hello-1.0-1.x86_64.rpm")
 	require.NoError(t, err)
@@ -268,7 +346,76 @@ func TestClientService_PoolFile(t *testing.T) {
 	assert.Equal(t, contentTypeRPM, got.ContentType)
 	assert.Equal(t, createdAt, got.ModifiedAt)
 	assert.True(t, got.Immutable)
+	assert.False(t, got.Public)
 	assert.Equal(t, "rpm", readAll(t, got))
+}
+
+// TestClientService_PoolFile_Public checks that a package is public if a kept version of a distribution that the
+// anonymous actor may pull lists it.
+func TestClientService_PoolFile_Public(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// anonymous are the distributions that the anonymous actor may pull.
+		anonymous  []string
+		wantPublic bool
+	}{
+		{name: "a distribution that lists it", anonymous: []string{"el9", "fedora"}, wantPublic: true},
+		{name: "another distribution", anonymous: []string{"el9"}},
+		{name: "none"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestClientService(t)
+			s.expectPullable(repositoryservice.FormatRPM, nil, "el9", "el10")
+			s.repo.EXPECT().ListPackageDistributions(mock.Anything, repositoryID, packageID).
+				Return([]string{"el10", "fedora"}, nil)
+			s.expectDownload("hello-1.0-1.x86_64.rpm", newBlob("rpm"))
+			s.expectAnonymousPullable(tt.anonymous...)
+
+			got, err := s.PoolFile(t.Context(), clientActor, "releases", packageID, "hello-1.0-1.x86_64.rpm")
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantPublic, got.Public)
+			readAll(t, got)
+		})
+	}
+}
+
+// TestClientService_PoolFile_AnonymousCheckFails checks that the package's file is closed when the anonymous
+// actor's pull can't be decided.
+func TestClientService_PoolFile_AnonymousCheckFails(t *testing.T) {
+	t.Parallel()
+	s := newTestClientService(t)
+	s.expectPullable(repositoryservice.FormatRPM, nil, "el9")
+	s.repo.EXPECT().ListPackageDistributions(mock.Anything, repositoryID, packageID).Return([]string{"el9"}, nil)
+	content := newBlob("rpm")
+	closed := false
+	s.packages.EXPECT().Download(mock.Anything, audit.SystemActor(), repositoryID, packageID).
+		Return(packageservice.Download{
+			Filename: "hello-1.0-1.x86_64.rpm", Format: repositoryservice.FormatRPM, CreatedAt: createdAt,
+			Content: closeRecorder{Reader: content.Reader, closed: &closed},
+		}, nil)
+	s.pulls.EXPECT().Pullable(mock.Anything, audit.AnonymousActor(), "releases").
+		Return(repositoryservice.Pullable{}, errDB)
+
+	_, err := s.PoolFile(t.Context(), clientActor, "releases", packageID, "hello-1.0-1.x86_64.rpm")
+
+	require.ErrorIs(t, err, errDB)
+	assert.True(t, closed)
+}
+
+// closeRecorder is a package's file that records that it was closed.
+type closeRecorder struct {
+	*bytes.Reader
+
+	closed *bool
+}
+
+func (c closeRecorder) Close() error {
+	*c.closed = true
+	return nil
 }
 
 func TestClientService_PoolFile_NotFound(t *testing.T) {

@@ -94,4 +94,7 @@ type ClientFile struct {
 	// Immutable is true for a file whose path names its content, such as by its hash or its package's ID, so
 	// that the file at the path never changes.
 	Immutable bool
+	// Public is true for an Immutable file that the anonymous principal may pull too, whoever asked for it, so
+	// that shared caches may keep it. It's false for every other file.
+	Public bool
 }
