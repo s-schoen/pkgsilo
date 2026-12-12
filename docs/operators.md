@@ -102,9 +102,10 @@ Package clients read the repositories under `/repos/`, on the same listener as t
 
 - **Behind a proxy,** forward `/repos/` along with `/api/` and `/` to the same address, and pass on:
   - the `Authorization` header, which carries the clients' Basic credentials, and the `WWW-Authenticate` of `401` answers, which yum on EL7 and zypper wait for before they send theirs;
-  - `Range`, `If-Modified-Since` and `HEAD` requests, which apt uses to resume and revalidate;
+  - `Range`, `If-Modified-Since`, `If-None-Match` and `HEAD` requests, which clients use to resume and revalidate;
   - paths with `..` in them, or normalise them yourself: yum on EL7 asks for `dists/<dist>/../../pool/…` literally, and pkgsilo normalises it.
 - **Caching:** the indexes' entry points (`InRelease`, `Release`, `repomd.xml` and their signatures, `key.asc`) answer `Cache-Control: no-cache`, and the files named by their hash and the packages `max-age=31536000, immutable`.
+  The index files carry their SHA-256 as their `ETag`; the entry points have no `Last-Modified`, since two indexes built within one second would share it.
   The immutable files are `public` only where the anonymous principal may pull them, and `private` otherwise, so a shared cache in front of pkgsilo never keeps an authenticated answer.
 - **Clocks:** run NTP on every instance.
   apt rejects a `Release` whose `Date` is more than 10 seconds in the future, and pkgsilo never dates a new index before the previous one, so one instance whose clock runs ahead dates the indexes of every instance ahead of it.

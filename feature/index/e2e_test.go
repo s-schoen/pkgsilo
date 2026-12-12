@@ -433,14 +433,16 @@ func basicClient(api *apitest.Client) *apitest.Client {
 	return api.Anonymous().WithHeader("Authorization", "Basic "+credentials)
 }
 
-// fetch fetches the file at the path with the client and asserts a 200 with the content type and the caching.
+// fetch fetches the file at the path with the client and asserts a 200 with the content type, the caching and a
+// validator to revalidate it with: an index file's ETag, or a Last-Modified.
 func fetch(t *testing.T, client *apitest.Client, path, contentType, cacheControl string) []byte {
 	t.Helper()
 	resp := client.Get(path)
 	resp.AssertStatus(http.StatusOK)
 	assert.Equal(t, contentType, resp.Header().Get("Content-Type"), path)
 	assert.Equal(t, cacheControl, resp.Header().Get("Cache-Control"), path)
-	assert.NotEmpty(t, resp.Header().Get("Last-Modified"), path)
+	assert.True(t, resp.Header().Get("ETag") != "" || resp.Header().Get("Last-Modified") != "", "a validator: %s",
+		path)
 
 	return resp.Body.Bytes()
 }

@@ -122,8 +122,14 @@ type IndexFile struct {
 type ClientFile struct {
 	Content     io.ReadSeekCloser
 	ContentType string
-	// ModifiedAt is when the file last changed, such as when its index version was built.
+	// ModifiedAt is when the file last changed, such as when its package was uploaded, or the zero time for an
+	// index file whose content changes at its path, such as Release: HTTP has times to the second, which can't
+	// tell apart the versions built within one second, so a client that asked whether its copy of the older one
+	// changed since would keep it.
 	ModifiedAt time.Time
+	// SHA256 is the content's SHA-256, in lowercase hex, for an index file, which tells its versions apart, and
+	// empty for any other file.
+	SHA256 string
 	// Immutable is true for a file whose path names its content, such as by its hash or its package's ID, so
 	// that the file at the path never changes.
 	Immutable bool
