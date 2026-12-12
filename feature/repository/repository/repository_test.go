@@ -392,6 +392,49 @@ func TestPostgresRepository_Patch_NotFound(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 
+// TestPostgresRepository_Lock checks that a locked repository holds off a patch until the lock's transaction ends,
+// but not a distribution that refers to it.
+func TestPostgresRepository_Lock(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresRepository(db)
+	rec := insertRepository(t, repo, "internal")
+	locked := make(chan error, 1)
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- database.NewPostgresTransactor(db).Run(t.Context(), func(ctx context.Context) error {
+			locked <- repo.Lock(ctx, rec.ID)
+			<-release
+			return nil
+		})
+	}()
+	require.NoError(t, <-locked)
+
+	insertDistribution(t, repo, newDistribution(rec.ID, "stable", baseTime))
+	patched := make(chan error, 1)
+	go func() {
+		_, _, err := repo.Patch(t.Context(), Patch{ID: rec.ID, Description: new("Patched."), UpdatedAt: baseTime})
+		patched <- err
+	}()
+	select {
+	case err := <-patched:
+		t.Fatalf("the patch didn't wait for the lock: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+
+	require.NoError(t, <-done)
+	require.NoError(t, <-patched)
+}
+
+func TestPostgresRepository_Lock_NotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+
+	assert.ErrorIs(t, repo.Lock(t.Context(), uuid.NewV4()), ErrNotFound)
+}
+
 func TestPostgresRepository_Delete(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)

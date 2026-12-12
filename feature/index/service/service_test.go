@@ -660,42 +660,147 @@ func TestIndexService_Lock_TranslatesErrors(t *testing.T) {
 	}
 }
 
-// TestIndexService_LockAll checks that every distribution of the repository is locked, as the system sees them.
 func TestIndexService_LockAll(t *testing.T) {
 	t.Parallel()
 	s := newTestService(t)
-	s.repositories.EXPECT().DistributionNames(mock.Anything, audit.SystemActor(), repositoryID).
-		Return([]string{"stable", "testing"}, nil)
-	s.repo.EXPECT().Lock(mock.Anything, repositoryID, []string{"stable", "testing"}).Return(nil, nil)
+	s.repo.EXPECT().LockAll(mock.Anything, repositoryID).Return(nil, nil).Once()
 
 	require.NoError(t, s.LockAll(t.Context(), repositoryID))
+
+	s.repo.EXPECT().LockAll(mock.Anything, repositoryID).Return(nil, errDB).Once()
+	servicetest.AssertTranslated(t, s.LockAll(t.Context(), repositoryID), errDB, errDB)
 }
 
-func TestIndexService_LockAll_TranslatesErrors(t *testing.T) {
+// TestIndexService_RebuildAll checks that every index that the repository locks is built, in the lock's order, in
+// one transaction, each from its current version.
+func TestIndexService_RebuildAll(t *testing.T) {
 	t.Parallel()
-	causes := map[error]error{repositoryservice.ErrRepositoryNotFound: ErrRepositoryNotFound, errDB: errDB}
-	for cause, want := range causes {
-		t.Run(cause.Error(), func(t *testing.T) {
+	s := newTestService(t)
+	s.repo.EXPECT().LockAll(mock.Anything, repositoryID).Return([]repository.IndexRecord{
+		{RepositoryID: repositoryID, Distribution: "stable", Current: &repository.CurrentRecord{Number: 4}},
+		{RepositoryID: repositoryID, Distribution: "testing"},
+	}, nil)
+	s.expectRepository(repositoryservice.FormatDeb, nil)
+	s.expectPackages("stable", nil, nil)
+	s.expectPackages("testing", nil, nil)
+	s.expectPut("stable")
+	s.expectPut("testing")
+	var built []string
+	var numbers []int64
+	s.repo.EXPECT().InsertVersion(mock.Anything, mock.Anything, Kept).RunAndReturn(
+		func(_ context.Context, rec repository.VersionRecord, _ int) ([]uuid.UUID, error) {
+			built = append(built, rec.Distribution)
+			numbers = append(numbers, rec.Number)
+			return nil, nil
+		})
+
+	require.NoError(t, s.RebuildAll(t.Context(), repositoryID))
+
+	assert.Equal(t, []string{"stable", "testing"}, built)
+	assert.Equal(t, []int64{5, 1}, numbers)
+}
+
+// TestIndexService_RebuildAll_None checks that a repository without indexes to lock isn't read.
+func TestIndexService_RebuildAll_None(t *testing.T) {
+	t.Parallel()
+	// The mocks fail the test on any other call.
+	s := newTestService(t)
+	s.repo.EXPECT().LockAll(mock.Anything, repositoryID).Return([]repository.IndexRecord{}, nil)
+
+	assert.NoError(t, s.RebuildAll(t.Context(), repositoryID))
+}
+
+func TestIndexService_RebuildAll_TranslatesErrors(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		expect func(s *testService, cause error)
+		cause  error
+		want   error
+	}{
+		"lock fails": {
+			expect: func(s *testService, cause error) {
+				s.repo.EXPECT().LockAll(mock.Anything, repositoryID).Return(nil, cause)
+			},
+			cause: errDB, want: errDB,
+		},
+		"repository not found": {
+			expect: func(s *testService, cause error) {
+				s.repo.EXPECT().LockAll(mock.Anything, repositoryID).Return([]repository.IndexRecord{
+					{RepositoryID: repositoryID, Distribution: "stable"},
+				}, nil)
+				s.repositories.EXPECT().Get(mock.Anything, audit.SystemActor(), repositoryID).
+					Return(repositoryservice.Repository{}, cause)
+			},
+			cause: repositoryservice.ErrRepositoryNotFound, want: ErrRepositoryNotFound,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			// The mock fails the test on a lock.
 			s := newTestService(t)
-			s.repositories.EXPECT().DistributionNames(mock.Anything, audit.SystemActor(), repositoryID).
-				Return(nil, cause)
+			tt.expect(s, tt.cause)
 
-			err := s.LockAll(t.Context(), repositoryID)
+			err := s.RebuildAll(t.Context(), repositoryID)
 
-			servicetest.AssertTranslated(t, err, want, cause)
+			servicetest.AssertTranslated(t, err, tt.want, tt.cause)
 		})
 	}
 }
 
+// TestIndexService_RemoveDistribution checks that the index is locked, and that the files of the versions that it
+// holds then are deleted only once the transaction committed, each version's alone, logging those that can't be.
 func TestIndexService_RemoveDistribution(t *testing.T) {
 	t.Parallel()
 	s := newTestService(t)
-	s.files.EXPECT().DeleteDistribution(mock.Anything, repositoryID, "stable").Return(nil).Once()
+	versions := []uuid.UUID{uuid.NewV4(), uuid.NewV4()}
+	locked := s.repo.EXPECT().Lock(mock.Anything, repositoryID, []string{"stable"}).Return(nil, nil).Call
+	s.repo.EXPECT().ListVersionIDs(mock.Anything, repositoryID, "stable").Return(versions, nil).NotBefore(locked)
 
 	require.NoError(t, s.RemoveDistribution(t.Context(), repositoryID, "stable"))
 
-	s.files.EXPECT().DeleteDistribution(mock.Anything, repositoryID, "stable").Return(errDB).Once()
-	assert.ErrorIs(t, s.RemoveDistribution(t.Context(), repositoryID, "stable"), errDB)
+	// The mock fails the test on files deleted before.
+	s.files.EXPECT().DeleteVersion(mock.Anything, repositoryID, "stable", versions[0]).Return(errDB).Once()
+	s.files.EXPECT().DeleteVersion(mock.Anything, repositoryID, "stable", versions[1]).Return(nil).Once()
+	require.Len(t, s.committed, 1)
+	s.committed[0](t.Context())
+	entries := loggertest.Entries(t, s.logs)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "ERROR", entries[0]["level"])
+	assert.Equal(t, versions[0].String(), entries[0]["version_id"])
+	assert.Equal(t, errDB.Error(), entries[0]["error"])
+}
+
+func TestIndexService_RemoveDistribution_TranslatesErrors(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		expect func(s *testService, cause error)
+		cause  error
+		want   error
+	}{
+		"distribution not found": {
+			expect: func(s *testService, cause error) {
+				s.repo.EXPECT().Lock(mock.Anything, repositoryID, []string{"stable"}).Return(nil, cause)
+			},
+			cause: repository.ErrDistributionNotFound, want: ErrDistributionNotFound,
+		},
+		"versions fail": {
+			expect: func(s *testService, cause error) {
+				s.repo.EXPECT().Lock(mock.Anything, repositoryID, []string{"stable"}).Return(nil, nil)
+				s.repo.EXPECT().ListVersionIDs(mock.Anything, repositoryID, "stable").Return(nil, cause)
+			},
+			cause: errDB, want: errDB,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestService(t)
+			tt.expect(s, tt.cause)
+
+			err := s.RemoveDistribution(t.Context(), repositoryID, "stable")
+
+			servicetest.AssertTranslated(t, err, tt.want, tt.cause)
+			assert.Empty(t, s.committed)
+		})
+	}
 }

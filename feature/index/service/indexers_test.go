@@ -78,6 +78,14 @@ func TestRepositoryIndexer(t *testing.T) {
 			indexes.EXPECT().Rebuild(mock.Anything, repositoryID, []string{"stable"}).Return(err)
 			return service.NewRepositoryIndexer(indexes).Rebuild(t.Context(), repositoryID, []string{"stable"})
 		},
+		"rebuild all": func(indexes *mocks.MockIndexService, err error) error {
+			indexes.EXPECT().RebuildAll(mock.Anything, repositoryID).Return(err)
+			return service.NewRepositoryIndexer(indexes).RebuildAll(t.Context(), repositoryID)
+		},
+		"lock all": func(indexes *mocks.MockIndexService, err error) error {
+			indexes.EXPECT().LockAll(mock.Anything, repositoryID).Return(err)
+			return service.NewRepositoryIndexer(indexes).LockAll(t.Context(), repositoryID)
+		},
 		"remove distribution": func(indexes *mocks.MockIndexService, err error) error {
 			indexes.EXPECT().RemoveDistribution(mock.Anything, repositoryID, "stable").Return(err)
 			return service.NewRepositoryIndexer(indexes).RemoveDistribution(t.Context(), repositoryID, "stable")

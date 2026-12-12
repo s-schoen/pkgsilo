@@ -170,50 +170,169 @@ func TestPostgresRepository_Lock_DistributionNotFound(t *testing.T) {
 	assert.ErrorIs(t, err, ErrDistributionNotFound, "another repository")
 }
 
-// TestPostgresRepository_Lock_Serializes checks that a second lock of a distribution waits for the transaction that
-// holds the first, and then sees the version that it stored as current.
-func TestPostgresRepository_Lock_Serializes(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	transactor := database.NewPostgresTransactor(f.db)
-	first := f.newVersion("stable", 1)
-	locked := make(chan struct{})
-	release := make(chan struct{})
-	firstDone := make(chan error, 1)
+// holdLock locks the distributions in a transaction of its own, and once release is called, runs then in it and
+// commits. release returns the transaction's error.
+func (f fixture) holdLock(
+	t *testing.T, distributions []string, then func(ctx context.Context) error,
+) (release func() error) {
+	t.Helper()
+	locked := make(chan error, 1)
+	released := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		firstDone <- transactor.Run(t.Context(), func(ctx context.Context) error {
-			if _, err := f.repo.Lock(ctx, f.repositoryID, []string{"stable"}); err != nil {
+		done <- database.NewPostgresTransactor(f.db).Run(t.Context(), func(ctx context.Context) error {
+			_, err := f.repo.Lock(ctx, f.repositoryID, distributions)
+			locked <- err
+			if err != nil {
 				return err
 			}
-			close(locked)
-			<-release
-			_, err := f.repo.InsertVersion(ctx, first, keep)
-			return err
+			<-released
+			return then(ctx)
 		})
 	}()
-	<-locked
+	require.NoError(t, <-locked)
 
-	secondLocked := make(chan []IndexRecord, 1)
-	secondDone := make(chan error, 1)
+	return func() error {
+		close(released)
+		return <-done
+	}
+}
+
+// lockWaiting runs lock in a transaction of its own and asserts that it waits. It returns a function that returns
+// what lock returned, once the transaction ended, with the transaction's error if lock didn't fail.
+func (f fixture) lockWaiting(
+	t *testing.T, lock func(ctx context.Context) ([]IndexRecord, error),
+) func() ([]IndexRecord, error) {
+	t.Helper()
+	type result struct {
+		recs []IndexRecord
+		err  error
+	}
+	locked := make(chan struct{})
+	done := make(chan result, 1)
 	go func() {
-		secondDone <- transactor.Run(t.Context(), func(ctx context.Context) error {
-			recs, err := f.repo.Lock(ctx, f.repositoryID, []string{"testing", "stable"})
-			secondLocked <- recs
+		var recs []IndexRecord
+		err := database.NewPostgresTransactor(f.db).Run(t.Context(), func(ctx context.Context) error {
+			var err error
+			recs, err = lock(ctx)
+			close(locked)
 			return err
 		})
+		done <- result{recs, err}
 	}()
 	select {
-	case <-secondLocked:
-		t.Fatal("the second lock didn't wait for the first")
+	case <-locked:
+		t.Fatal("the lock didn't wait for the transaction that holds it")
 	case <-time.After(200 * time.Millisecond):
 	}
-	close(release)
 
-	require.NoError(t, <-firstDone)
-	recs := <-secondLocked
-	require.NoError(t, <-secondDone)
-	require.Len(t, recs, 2)
-	assert.Equal(t, currentOf(first), recs[0].Current, "the first build's version")
+	return func() ([]IndexRecord, error) {
+		r := <-done
+		return r.recs, r.err
+	}
+}
+
+// TestPostgresRepository_Lock_Serializes checks that a second lock of a distribution waits for the transaction that
+// holds the first, and then sees the version that it stored as current, whether the first created the index record
+// or found it.
+func TestPostgresRepository_Lock_Serializes(t *testing.T) {
+	t.Parallel()
+	for name, before := range map[string][]int64{"new record": nil, "existing record": {1, 2}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.insertVersions(t, "stable", before...)
+			next := f.newVersion("stable", int64(len(before))+1)
+			release := f.holdLock(t, []string{"stable"}, func(ctx context.Context) error {
+				_, err := f.repo.InsertVersion(ctx, next, keep)
+				return err
+			})
+
+			second := f.lockWaiting(t, func(ctx context.Context) ([]IndexRecord, error) {
+				return f.repo.Lock(ctx, f.repositoryID, []string{"testing", "stable"})
+			})
+			require.NoError(t, release())
+
+			recs, err := second()
+			require.NoError(t, err)
+			require.Len(t, recs, 2)
+			assert.Equal(t, currentOf(next), recs[0].Current, "the first build's version")
+		})
+	}
+}
+
+// TestPostgresRepository_Lock_DeletedWhileWaiting checks that a lock that waited for the transaction that deleted
+// the distribution fails as for a missing one.
+func TestPostgresRepository_Lock_DeletedWhileWaiting(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.insertVersions(t, "stable", 1)
+	release := f.holdLock(t, []string{"stable"}, func(ctx context.Context) error {
+		_, err := database.QuerierFrom(ctx, f.db).ExecContext(ctx,
+			`DELETE FROM distributions WHERE repository_id = $1 AND name = 'stable'`, f.repositoryID)
+		return err
+	})
+
+	second := f.lockWaiting(t, func(ctx context.Context) ([]IndexRecord, error) {
+		return f.repo.Lock(ctx, f.repositoryID, []string{"stable"})
+	})
+	require.NoError(t, release())
+
+	_, err := second()
+	assert.ErrorIs(t, err, ErrDistributionNotFound)
+}
+
+// TestPostgresRepository_LockAll checks that every index record of the repository is locked, in the byte order of
+// the names, with its current version, and that it creates none.
+func TestPostgresRepository_LockAll(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	versions := f.insertVersions(t, "stable", 1, 2)
+	exec(t, f.db, `INSERT INTO distributions (repository_id, name, created_by, created_at) VALUES ($1, $2, $3, $4)`,
+		f.repositoryID, "Zesty", uuid.NewV4(), baseTime)
+	_, err := f.repo.Lock(t.Context(), f.repositoryID, []string{"testing", "Zesty"})
+	require.NoError(t, err)
+
+	got, err := f.repo.LockAll(t.Context(), f.repositoryID)
+
+	require.NoError(t, err)
+	assert.Equal(t, []IndexRecord{
+		{RepositoryID: f.repositoryID, Distribution: "Zesty"},
+		{RepositoryID: f.repositoryID, Distribution: "stable", Current: currentOf(versions[1])},
+		{RepositoryID: f.repositoryID, Distribution: "testing"},
+	}, got)
+	none, err := f.repo.LockAll(t.Context(), uuid.NewV4())
+	require.NoError(t, err)
+	assert.Empty(t, none, "another repository")
+}
+
+// TestPostgresRepository_LockAll_Waits checks that locking every index record waits for a transaction that holds
+// one, and then sees the version that it stored as current, without the distribution that it deleted.
+func TestPostgresRepository_LockAll_Waits(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.insertVersions(t, "stable", 1)
+	f.insertVersions(t, "testing", 1)
+	next := f.newVersion("testing", 2)
+	release := f.holdLock(t, []string{"stable", "testing"}, func(ctx context.Context) error {
+		if _, err := f.repo.InsertVersion(ctx, next, keep); err != nil {
+			return err
+		}
+		_, err := database.QuerierFrom(ctx, f.db).ExecContext(ctx,
+			`DELETE FROM distributions WHERE repository_id = $1 AND name = 'stable'`, f.repositoryID)
+		return err
+	})
+
+	all := f.lockWaiting(t, func(ctx context.Context) ([]IndexRecord, error) {
+		return f.repo.LockAll(ctx, f.repositoryID)
+	})
+	require.NoError(t, release())
+
+	recs, err := all()
+	require.NoError(t, err)
+	assert.Equal(t, []IndexRecord{
+		{RepositoryID: f.repositoryID, Distribution: "testing", Current: currentOf(next)},
+	}, recs)
 }
 
 func TestPostgresRepository_InsertVersion(t *testing.T) {
@@ -440,6 +559,20 @@ func TestPostgresRepository_ListGeneratorVersions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []GeneratorRecord{{RepositoryID: f.repositoryID, Distribution: "stable", GeneratorVersion: 1}},
 		got)
+}
+
+func TestPostgresRepository_ListVersionIDs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	versions := f.insertVersions(t, "stable", 1, 2)
+
+	got, err := f.repo.ListVersionIDs(t.Context(), f.repositoryID, "stable")
+
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{versions[0].ID, versions[1].ID}, got)
+	got, err = f.repo.ListVersionIDs(t.Context(), f.repositoryID, "testing")
+	require.NoError(t, err)
+	assert.Empty(t, got, "a distribution without versions")
 }
 
 // TestPostgresRepository_DeleteDistribution checks that deleting a distribution deletes its index with its

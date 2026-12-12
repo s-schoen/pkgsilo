@@ -4,6 +4,8 @@ package repository
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,12 +17,20 @@ import (
 
 // Repository stores the index records of distributions.
 type Repository interface {
-	// Lock locks the index records of the distributions with the given names of the repository, in the order of
-	// the names, so that two callers that lock overlapping distributions can't deadlock, creating those that are
-	// missing, and returns them in that order. The locks last until the transaction in ctx ends, so a build that
-	// holds them runs alone; outside one, they end at once. It returns ErrDistributionNotFound for a name that the
-	// repository has no distribution with.
+	// Lock locks the index records of the distributions with the given names of the repository, in the byte order
+	// of the names, so that two callers that lock overlapping distributions can't deadlock, creating those that are
+	// missing, and returns them in that order, with the current versions that they hold once locked. The locks last
+	// until the transaction in ctx ends, so a build that holds them runs alone; outside one, they end at once. It
+	// returns ErrDistributionNotFound for a name that the repository has no distribution with, such as one deleted
+	// while the lock waited for it.
 	Lock(ctx context.Context, repositoryID uuid.UUID, distributions []string) ([]IndexRecord, error)
+	// LockAll locks the index records of every distribution of the repository, as Lock does, and returns them in
+	// the byte order of their names. It leaves out a distribution that's deleted while it waits for its lock, and
+	// creates no record: a distribution has one from its first build on, which its creation runs.
+	LockAll(ctx context.Context, repositoryID uuid.UUID) ([]IndexRecord, error)
+	// ListVersionIDs returns the IDs of the versions of the index of the distribution of the repository, oldest
+	// first, none for a distribution without any.
+	ListVersionIDs(ctx context.Context, repositoryID uuid.UUID, distribution string) ([]uuid.UUID, error)
 	// InsertVersion stores the version with its files and packages, makes it the current version of its
 	// distribution, and deletes the versions of the distribution that are older than the newest keep, the new one
 	// included. It returns the IDs of the deleted versions. It returns ErrDistributionNotFound for a distribution
@@ -73,12 +83,12 @@ type lockedRow struct {
 	ReleaseDate      *time.Time `db:"release_date"`
 }
 
-// Lock locks the index records of the distributions in the order of their names.
+// Lock locks the index records of the distributions in the byte order of their names.
 func (r *PostgresRepository) Lock(
 	ctx context.Context, repositoryID uuid.UUID, distributions []string,
 ) ([]IndexRecord, error) {
 	names := slices.Compact(slices.Sorted(slices.Values(distributions)))
-	recs := make([]IndexRecord, 0, len(names))
+	var recs []IndexRecord
 	err := database.InTx(ctx, r.querier(ctx), func(ctx context.Context, tx database.Querier) error {
 		for _, name := range names {
 			// An insert that meets a row that another transaction inserted and hasn't committed waits for it.
@@ -89,21 +99,79 @@ func (r *PostgresRepository) Lock(
 				return fmt.Errorf("insert index %s: %w", name, translateError(err))
 			}
 
-			var row lockedRow
-			err = tx.GetContext(ctx, &row, `
-				SELECT i.repository_id, i.distribution, v.id, v.number, v.generator_version, v.release_date
-				FROM indexes i LEFT JOIN index_versions v ON v.id = i.current_version_id
-				WHERE i.repository_id = $1 AND i.distribution = $2
-				FOR UPDATE OF i`, repositoryID, name)
+			var locked bool
+			err = tx.GetContext(ctx, &locked, `
+				SELECT true FROM indexes WHERE repository_id = $1 AND distribution = $2 FOR UPDATE`,
+				repositoryID, name)
+			if errors.Is(err, sql.ErrNoRows) {
+				// Deleted with its distribution by the transaction that held the lock.
+				return fmt.Errorf("lock index %s: %w", name, ErrDistributionNotFound)
+			}
 			if err != nil {
 				return fmt.Errorf("lock index %s: %w", name, translateError(err))
 			}
-			recs = append(recs, row.toRecord())
 		}
-		return nil
+
+		var err error
+		recs, err = getLocked(ctx, tx, repositoryID, names)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("lock indexes: %w", err)
+	}
+
+	return recs, nil
+}
+
+// LockAll locks the index records of every distribution of the repository in the byte order of their names.
+func (r *PostgresRepository) LockAll(ctx context.Context, repositoryID uuid.UUID) ([]IndexRecord, error) {
+	var recs []IndexRecord
+	err := database.InTx(ctx, r.querier(ctx), func(ctx context.Context, tx database.Querier) error {
+		// PostgreSQL locks the rows in the order that ORDER BY sorts them, and the C collation sorts by bytes, as
+		// Lock does. A row deleted by the transaction that held its lock is left out.
+		var names []string
+		err := tx.SelectContext(ctx, &names, `
+			SELECT distribution FROM indexes WHERE repository_id = $1
+			ORDER BY distribution COLLATE "C"
+			FOR UPDATE`, repositoryID)
+		if err != nil {
+			return fmt.Errorf("lock indexes: %w", translateError(err))
+		}
+
+		recs, err = getLocked(ctx, tx, repositoryID, names)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("lock all indexes: %w", err)
+	}
+
+	return recs, nil
+}
+
+// getLocked returns the index records of the distributions with the given names of the repository, which the
+// transaction tx has locked, with their current versions, in the byte order of the names. It reads them in a
+// statement of its own: a statement that waited for a lock gets the row that it locked as the transaction that
+// held the lock left it, but joined with the rows that it read before it waited, such as the version that was
+// current then.
+func getLocked(
+	ctx context.Context, tx database.Querier, repositoryID uuid.UUID, names []string,
+) ([]IndexRecord, error) {
+	recs := make([]IndexRecord, 0, len(names))
+	if len(names) == 0 {
+		return recs, nil
+	}
+
+	var rows []lockedRow
+	err := tx.SelectContext(ctx, &rows, `
+		SELECT i.repository_id, i.distribution, v.id, v.number, v.generator_version, v.release_date
+		FROM indexes i LEFT JOIN index_versions v ON v.id = i.current_version_id
+		WHERE i.repository_id = $1 AND i.distribution = ANY($2::text[])
+		ORDER BY i.distribution COLLATE "C"`, repositoryID, names)
+	if err != nil {
+		return nil, fmt.Errorf("get locked indexes: %w", translateError(err))
+	}
+	for _, row := range rows {
+		recs = append(recs, row.toRecord())
 	}
 
 	return recs, nil
@@ -274,6 +342,21 @@ func (r *PostgresRepository) ListGeneratorVersions(ctx context.Context) ([]Gener
 	}
 
 	return recs, nil
+}
+
+// ListVersionIDs returns the IDs of the versions of the distribution's index, oldest first.
+func (r *PostgresRepository) ListVersionIDs(
+	ctx context.Context, repositoryID uuid.UUID, distribution string,
+) ([]uuid.UUID, error) {
+	ids := []uuid.UUID{}
+	err := r.querier(ctx).SelectContext(ctx, &ids, `
+		SELECT id FROM index_versions WHERE repository_id = $1 AND distribution = $2 ORDER BY number`,
+		repositoryID, distribution)
+	if err != nil {
+		return nil, fmt.Errorf("list index version IDs: %w", translateError(err))
+	}
+
+	return ids, nil
 }
 
 // querier returns the transaction in ctx, or the repository's db outside one.

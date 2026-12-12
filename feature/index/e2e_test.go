@@ -12,7 +12,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -336,12 +338,34 @@ func TestIndexes_DistributionDeleted(t *testing.T) {
 	api.Post(internal.distributions, `{"name":"stable"}`).AssertStatus(http.StatusCreated)
 	hello := upload(t, api, internal, "hello").DecodeResource[packageapi.PackageResponse](http.StatusCreated)
 	indexDir := filepath.Join(storageDir, internal.id.String(), "index", "stable")
-	assert.DirExists(t, indexDir)
+	assert.NotEmpty(t, filesIn(t, indexDir))
 
 	// 2. Delete.
 	api.Delete(internal.distributions + "/stable").AssertNoContent()
-	assert.NoDirExists(t, indexDir)
+	assert.Empty(t, filesIn(t, indexDir))
 	assert.FileExists(t, filepath.Join(storageDir, internal.id.String(), hello.ID.String()))
+}
+
+// filesIn returns the paths of the files in the directory and below it, none if it doesn't exist. The blob store
+// may leave a directory behind empty, which holds no blob.
+func filesIn(t *testing.T, dir string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && path == dir {
+			return filepath.SkipDir
+		}
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() {
+			files = append(files, path)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+
+	return files
 }
 
 // The problems of the index endpoint, which are the repository feature's, and the tool errors of index_get,

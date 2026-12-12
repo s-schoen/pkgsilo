@@ -23,9 +23,6 @@ type FileRepository interface {
 	// DeleteVersion deletes the content of every file of the version with the given ID of the distribution of the
 	// repository. A version without files is no error.
 	DeleteVersion(ctx context.Context, repositoryID uuid.UUID, distribution string, versionID uuid.UUID) error
-	// DeleteDistribution deletes the content of every file of every version of the distribution of the
-	// repository. A distribution without files is no error.
-	DeleteDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error
 }
 
 // BlobFileRepository stores the content of index files in a blob store, under the key
@@ -79,17 +76,6 @@ func (r *BlobFileRepository) DeleteVersion(
 ) error {
 	if err := r.store.DeletePrefix(ctx, versionPrefix(repositoryID, distribution, versionID)); err != nil {
 		return fmt.Errorf("delete index version files: %w", translateFileError(err))
-	}
-
-	return nil
-}
-
-// DeleteDistribution deletes the content of the files of every version of a distribution: its prefix.
-func (r *BlobFileRepository) DeleteDistribution(
-	ctx context.Context, repositoryID uuid.UUID, distribution string,
-) error {
-	if err := r.store.DeletePrefix(ctx, distributionPrefix(repositoryID, distribution)); err != nil {
-		return fmt.Errorf("delete index distribution files: %w", translateFileError(err))
 	}
 
 	return nil

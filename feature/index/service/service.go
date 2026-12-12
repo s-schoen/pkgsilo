@@ -40,17 +40,24 @@ type IndexService interface {
 	// rolls back; those of the versions past the kept ones are deleted after it commits, and a file that can't be
 	// deleted is logged and left behind.
 	Rebuild(ctx context.Context, repositoryID uuid.UUID, distributions []string) error
+	// RebuildAll builds a new version of the index of every distribution of the repository with the given ID, as
+	// Rebuild does, locking them as LockAll does. A distribution deleted while it waits for its lock is skipped.
+	RebuildAll(ctx context.Context, repositoryID uuid.UUID) error
 	// Lock locks the indexes of the distributions with the given names of the repository with the given ID until
 	// the transaction in ctx ends, in the order of their names, as Rebuild does, for a change to lock them before
 	// it changes what they hold. It returns ErrDistributionNotFound for a name that the repository has no
-	// distribution with.
+	// distribution with, such as one deleted while it waited for the lock.
 	Lock(ctx context.Context, repositoryID uuid.UUID, distributions []string) error
-	// LockAll locks the indexes of every distribution of the repository with the given ID, as Lock does, or
-	// returns ErrRepositoryNotFound for a missing repository.
+	// LockAll locks the indexes of every distribution of the repository with the given ID, as Lock does. A
+	// distribution deleted while it waits for its lock is skipped, and a missing repository has none to lock.
 	LockAll(ctx context.Context, repositoryID uuid.UUID) error
-	// RemoveDistribution deletes the files of every version of the index of the distribution with the name of the
-	// repository with the given ID, for a distribution that's gone: its rows went with it. A distribution without
-	// files is not an error.
+	// RemoveDistribution readies the index of the distribution with the name of the repository with the given ID
+	// for the distribution's deletion, which the caller runs next in the transaction in ctx, and whose cascade
+	// deletes the index's rows. It locks the index as Lock does, so that the deletion waits for the builds that
+	// hold the lock instead of deadlocking with them, and deletes the files of the index's versions once the
+	// transaction commits: those of the versions alone, since a distribution created with the same name right
+	// after builds its own under the same prefix. A file that can't be deleted is logged and left behind. It
+	// returns ErrDistributionNotFound for a missing distribution.
 	RemoveDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error
 	// BuildOutdated builds every distribution whose index has no version yet, or one built by an older
 	// GeneratorVersion, for the start of the application, each in a transaction of its own. A build that fails,
@@ -95,26 +102,22 @@ func (s *indexService) Rebuild(ctx context.Context, repositoryID uuid.UUID, dist
 		return nil
 	}
 
-	err := s.tx.Run(ctx, func(ctx context.Context) error {
-		// The repository is read under the lock, so that a build that waited for one that changed the signing key
-		// signs with the new key.
-		indexes, err := s.repo.Lock(ctx, repositoryID, distributions)
-		if err != nil {
-			return translateError(err)
-		}
-		target, err := s.target(ctx, repositoryID)
-		if err != nil {
-			return err
-		}
-		for _, index := range indexes {
-			if err := s.build(ctx, target, index); err != nil {
-				return fmt.Errorf("distribution %s: %w", index.Distribution, err)
-			}
-		}
-		return nil
+	err := s.buildLocked(ctx, repositoryID, func(ctx context.Context) ([]repository.IndexRecord, error) {
+		return s.repo.Lock(ctx, repositoryID, distributions)
 	})
 	if err != nil {
 		return fmt.Errorf("rebuild index: %w", err)
+	}
+
+	return nil
+}
+
+func (s *indexService) RebuildAll(ctx context.Context, repositoryID uuid.UUID) error {
+	err := s.buildLocked(ctx, repositoryID, func(ctx context.Context) ([]repository.IndexRecord, error) {
+		return s.repo.LockAll(ctx, repositoryID)
+	})
+	if err != nil {
+		return fmt.Errorf("rebuild all indexes: %w", err)
 	}
 
 	return nil
@@ -132,19 +135,34 @@ func (s *indexService) Lock(ctx context.Context, repositoryID uuid.UUID, distrib
 }
 
 func (s *indexService) LockAll(ctx context.Context, repositoryID uuid.UUID) error {
-	names, err := s.repositories.DistributionNames(ctx, audit.SystemActor(), repositoryID)
-	if err != nil {
-		return fmt.Errorf("lock all indexes: list distributions: %w", translateError(err))
-	}
-	if err := s.Lock(ctx, repositoryID, names); err != nil {
-		return fmt.Errorf("lock all indexes: %w", err)
+	if _, err := s.repo.LockAll(ctx, repositoryID); err != nil {
+		return fmt.Errorf("lock all indexes: %w", translateError(err))
 	}
 
 	return nil
 }
 
 func (s *indexService) RemoveDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error {
-	if err := s.files.DeleteDistribution(ctx, repositoryID, distribution); err != nil {
+	err := s.tx.Run(ctx, func(ctx context.Context) error {
+		if _, err := s.repo.Lock(ctx, repositoryID, []string{distribution}); err != nil {
+			return translateError(err)
+		}
+		// Under the lock, so that no build adds a version.
+		ids, err := s.repo.ListVersionIDs(ctx, repositoryID, distribution)
+		if err != nil {
+			return fmt.Errorf("list versions: %w", err)
+		}
+		s.tx.AfterCommit(ctx, func(ctx context.Context) {
+			for _, id := range ids {
+				if err := s.files.DeleteVersion(ctx, repositoryID, distribution, id); err != nil {
+					s.logger.ErrorContext(ctx, "the files of a deleted distribution's index version are left behind",
+						"error", err, "repository_id", repositoryID, "distribution", distribution, "version_id", id)
+				}
+			}
+		})
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("remove distribution index: %w", err)
 	}
 
@@ -175,6 +193,35 @@ func (s *indexService) BuildOutdated(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// buildLocked builds a new version of each of the indexes of the repository with the given ID that lock locks, in
+// the order that lock returns them, in the transaction in ctx or one of its own.
+func (s *indexService) buildLocked(
+	ctx context.Context, repositoryID uuid.UUID, lock func(context.Context) ([]repository.IndexRecord, error),
+) error {
+	//nolint:wrapcheck // The callers wrap it.
+	return s.tx.Run(ctx, func(ctx context.Context) error {
+		indexes, err := lock(ctx)
+		if err != nil {
+			return translateError(err)
+		}
+		if len(indexes) == 0 {
+			return nil
+		}
+		// The repository is read under the lock, so that a build that waited for one that changed the signing key
+		// signs with the new key.
+		target, err := s.target(ctx, repositoryID)
+		if err != nil {
+			return err
+		}
+		for _, index := range indexes {
+			if err := s.build(ctx, target, index); err != nil {
+				return fmt.Errorf("distribution %s: %w", index.Distribution, err)
+			}
+		}
+		return nil
+	})
 }
 
 // buildOutdated builds the distributions of the repository whose current version isn't one of built, the

@@ -49,69 +49,6 @@ func (_m *MockFileRepository) EXPECT() *MockFileRepository_Expecter {
 	return &MockFileRepository_Expecter{mock: &_m.Mock}
 }
 
-// DeleteDistribution provides a mock function for the type MockFileRepository
-func (_mock *MockFileRepository) DeleteDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error {
-	ret := _mock.Called(ctx, repositoryID, distribution)
-
-	if len(ret) == 0 {
-		panic("no return value specified for DeleteDistribution")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) error); ok {
-		r0 = returnFunc(ctx, repositoryID, distribution)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockFileRepository_DeleteDistribution_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteDistribution'
-type MockFileRepository_DeleteDistribution_Call struct {
-	*mock.Call
-}
-
-// DeleteDistribution is a helper method to define mock.On call
-//   - ctx context.Context
-//   - repositoryID uuid.UUID
-//   - distribution string
-func (_e *MockFileRepository_Expecter) DeleteDistribution(ctx any, repositoryID any, distribution any) *MockFileRepository_DeleteDistribution_Call {
-	return &MockFileRepository_DeleteDistribution_Call{Call: _e.mock.On("DeleteDistribution", ctx, repositoryID, distribution)}
-}
-
-func (_c *MockFileRepository_DeleteDistribution_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, distribution string)) *MockFileRepository_DeleteDistribution_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 uuid.UUID
-		if args[1] != nil {
-			arg1 = args[1].(uuid.UUID)
-		}
-		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *MockFileRepository_DeleteDistribution_Call) Return(err error) *MockFileRepository_DeleteDistribution_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockFileRepository_DeleteDistribution_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, distribution string) error) *MockFileRepository_DeleteDistribution_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // DeleteVersion provides a mock function for the type MockFileRepository
 func (_mock *MockFileRepository) DeleteVersion(ctx context.Context, repositoryID uuid.UUID, distribution string, versionID uuid.UUID) error {
 	ret := _mock.Called(ctx, repositoryID, distribution, versionID)
@@ -833,6 +770,80 @@ func (_c *MockRepository_ListPackageDistributions_Call) RunAndReturn(run func(ct
 	return _c
 }
 
+// ListVersionIDs provides a mock function for the type MockRepository
+func (_mock *MockRepository) ListVersionIDs(ctx context.Context, repositoryID uuid.UUID, distribution string) ([]uuid.UUID, error) {
+	ret := _mock.Called(ctx, repositoryID, distribution)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListVersionIDs")
+	}
+
+	var r0 []uuid.UUID
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) ([]uuid.UUID, error)); ok {
+		return returnFunc(ctx, repositoryID, distribution)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) []uuid.UUID); ok {
+		r0 = returnFunc(ctx, repositoryID, distribution)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]uuid.UUID)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, string) error); ok {
+		r1 = returnFunc(ctx, repositoryID, distribution)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepository_ListVersionIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListVersionIDs'
+type MockRepository_ListVersionIDs_Call struct {
+	*mock.Call
+}
+
+// ListVersionIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+//   - distribution string
+func (_e *MockRepository_Expecter) ListVersionIDs(ctx any, repositoryID any, distribution any) *MockRepository_ListVersionIDs_Call {
+	return &MockRepository_ListVersionIDs_Call{Call: _e.mock.On("ListVersionIDs", ctx, repositoryID, distribution)}
+}
+
+func (_c *MockRepository_ListVersionIDs_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, distribution string)) *MockRepository_ListVersionIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepository_ListVersionIDs_Call) Return(uUIDs []uuid.UUID, err error) *MockRepository_ListVersionIDs_Call {
+	_c.Call.Return(uUIDs, err)
+	return _c
+}
+
+func (_c *MockRepository_ListVersionIDs_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, distribution string) ([]uuid.UUID, error)) *MockRepository_ListVersionIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Lock provides a mock function for the type MockRepository
 func (_mock *MockRepository) Lock(ctx context.Context, repositoryID uuid.UUID, distributions []string) ([]repository.IndexRecord, error) {
 	ret := _mock.Called(ctx, repositoryID, distributions)
@@ -903,6 +914,74 @@ func (_c *MockRepository_Lock_Call) Return(indexRecords []repository.IndexRecord
 }
 
 func (_c *MockRepository_Lock_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, distributions []string) ([]repository.IndexRecord, error)) *MockRepository_Lock_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// LockAll provides a mock function for the type MockRepository
+func (_mock *MockRepository) LockAll(ctx context.Context, repositoryID uuid.UUID) ([]repository.IndexRecord, error) {
+	ret := _mock.Called(ctx, repositoryID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LockAll")
+	}
+
+	var r0 []repository.IndexRecord
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) ([]repository.IndexRecord, error)); ok {
+		return returnFunc(ctx, repositoryID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) []repository.IndexRecord); ok {
+		r0 = returnFunc(ctx, repositoryID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]repository.IndexRecord)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, repositoryID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepository_LockAll_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LockAll'
+type MockRepository_LockAll_Call struct {
+	*mock.Call
+}
+
+// LockAll is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+func (_e *MockRepository_Expecter) LockAll(ctx any, repositoryID any) *MockRepository_LockAll_Call {
+	return &MockRepository_LockAll_Call{Call: _e.mock.On("LockAll", ctx, repositoryID)}
+}
+
+func (_c *MockRepository_LockAll_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID)) *MockRepository_LockAll_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepository_LockAll_Call) Return(indexRecords []repository.IndexRecord, err error) *MockRepository_LockAll_Call {
+	_c.Call.Return(indexRecords, err)
+	return _c
+}
+
+func (_c *MockRepository_LockAll_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID) ([]repository.IndexRecord, error)) *MockRepository_LockAll_Call {
 	_c.Call.Return(run)
 	return _c
 }

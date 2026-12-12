@@ -54,16 +54,21 @@ func readFile(
 	return string(content), nil
 }
 
+// TestBlobFileRepository_PutAndOpen checks that a file is stored under its distribution and its version.
 func TestBlobFileRepository_PutAndOpen(t *testing.T) {
 	t.Parallel()
 	files := newTestFiles(t)
 	repositoryID, versionID := uuid.NewV4(), uuid.NewV4()
 	putFile(t, files, repositoryID, "stable", versionID, "aa", "Release")
+	putFile(t, files, repositoryID, "testing", versionID, "aa", "testing's Release")
 
 	content, err := readFile(t, files, repositoryID, "stable", versionID, "aa")
 
 	require.NoError(t, err)
 	assert.Equal(t, "Release", content)
+	content, err = readFile(t, files, repositoryID, "testing", versionID, "aa")
+	require.NoError(t, err)
+	assert.Equal(t, "testing's Release", content, "another distribution's")
 	_, err = readFile(t, files, repositoryID, "stable", uuid.NewV4(), "aa")
 	assert.ErrorIs(t, err, ErrFileNotFound, "another version's")
 }
@@ -100,23 +105,4 @@ func TestBlobFileRepository_DeleteVersion(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "current", content)
 	assert.NoError(t, files.DeleteVersion(t.Context(), repositoryID, "stable", old), "a version without files")
-}
-
-// TestBlobFileRepository_DeleteDistribution checks that deleting a distribution deletes the files of its versions
-// alone.
-func TestBlobFileRepository_DeleteDistribution(t *testing.T) {
-	t.Parallel()
-	files := newTestFiles(t)
-	repositoryID, versionID := uuid.NewV4(), uuid.NewV4()
-	putFile(t, files, repositoryID, "stable", versionID, "aa", "stable")
-	putFile(t, files, repositoryID, "testing", versionID, "aa", "testing")
-
-	require.NoError(t, files.DeleteDistribution(t.Context(), repositoryID, "stable"))
-
-	_, err := readFile(t, files, repositoryID, "stable", versionID, "aa")
-	require.ErrorIs(t, err, ErrFileNotFound)
-	content, err := readFile(t, files, repositoryID, "testing", versionID, "aa")
-	require.NoError(t, err)
-	assert.Equal(t, "testing", content)
-	assert.NoError(t, files.DeleteDistribution(t.Context(), repositoryID, "stable"), "a distribution without files")
 }

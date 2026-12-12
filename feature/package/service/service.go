@@ -117,7 +117,8 @@ type Indexer interface {
 	// the transaction in ctx ends, in the order of their names. It returns ErrDistributionNotFound for a missing
 	// distribution.
 	Lock(ctx context.Context, repositoryID uuid.UUID, distributions []string) error
-	// LockAll locks the indexes of every distribution of the repository with the given ID, as Lock does.
+	// LockAll locks the indexes of every distribution of the repository with the given ID, as Lock does, skipping
+	// one that's deleted while it waits for the lock.
 	LockAll(ctx context.Context, repositoryID uuid.UUID) error
 	// Rebuild builds a new version of the index of each of the distributions with the given names of the
 	// repository with the given ID, in the transaction in ctx, so that it commits with the change that caused it.

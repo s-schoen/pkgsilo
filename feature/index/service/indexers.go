@@ -55,8 +55,18 @@ func (i *RepositoryIndexer) Rebuild(ctx context.Context, repositoryID uuid.UUID,
 	return toRepositoryError(i.indexes.Rebuild(ctx, repositoryID, distributions))
 }
 
-// RemoveDistribution deletes the index files of the distribution with the name of the repository with the given
-// ID.
+// RebuildAll builds the index of every distribution of the repository with the given ID.
+func (i *RepositoryIndexer) RebuildAll(ctx context.Context, repositoryID uuid.UUID) error {
+	return toRepositoryError(i.indexes.RebuildAll(ctx, repositoryID))
+}
+
+// LockAll locks the indexes of every distribution of the repository with the given ID.
+func (i *RepositoryIndexer) LockAll(ctx context.Context, repositoryID uuid.UUID) error {
+	return toRepositoryError(i.indexes.LockAll(ctx, repositoryID))
+}
+
+// RemoveDistribution locks the index of the distribution with the name of the repository with the given ID for
+// its deletion, and deletes the index's files once the deletion commits.
 func (i *RepositoryIndexer) RemoveDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error {
 	return toRepositoryError(i.indexes.RemoveDistribution(ctx, repositoryID, distribution))
 }
