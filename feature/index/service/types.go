@@ -85,6 +85,39 @@ type PublicKeys interface {
 	Get(ctx context.Context, actor, id uuid.UUID) (signingkeyservice.SigningKey, error)
 }
 
+// Distributions are the distributions whose indexes the view service shows, as it needs them. The repository
+// service, built with the application's authorizer, implements it.
+type Distributions interface {
+	// GetDistribution returns the distribution with the name of the repository with the given ID, for an actor
+	// that may read the repository's distributions. It returns repositoryservice.ErrRepositoryNotFound for a
+	// repository that is missing or that the actor may not read, authz.ErrDenied for one whose distributions it
+	// may not read, and repositoryservice.ErrDistributionNotFound for a missing distribution.
+	GetDistribution(
+		ctx context.Context, actor, repositoryID uuid.UUID, name string,
+	) (repositoryservice.Distribution, error)
+}
+
+// Index is the current version of a distribution's index, as the users of the API see it.
+type Index struct {
+	// Version counts the versions of the distribution's index up, from 1.
+	Version int64
+	BuiltAt time.Time
+	// SigningKeyID and Fingerprint name the key that signed the version, both nil for an unsigned one.
+	SigningKeyID *uuid.UUID
+	Fingerprint  *string
+	// Files are the files that clients read, ordered by path.
+	Files []IndexFile
+}
+
+// IndexFile is a file of an index version.
+type IndexFile struct {
+	// Path is relative to the distribution's directory, such as Release or repodata/repomd.xml.
+	Path string
+	Size int64
+	// SHA256 is the content's SHA-256, in lowercase hex.
+	SHA256 string
+}
+
 // ClientFile is a file that a package client fetches, open for reading. The caller closes Content.
 type ClientFile struct {
 	Content     io.ReadSeekCloser

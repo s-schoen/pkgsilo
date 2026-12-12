@@ -44,6 +44,7 @@ import (
 	indexapi "pkgsilo/feature/index/api"
 	indexrepo "pkgsilo/feature/index/repository"
 	indexservice "pkgsilo/feature/index/service"
+	indextools "pkgsilo/feature/index/tools"
 	packageapi "pkgsilo/feature/package/api"
 	packagerepo "pkgsilo/feature/package/repository"
 	packageservice "pkgsilo/feature/package/service"
@@ -87,6 +88,7 @@ const (
 	policiesPath     = "/policies"
 	repositoriesPath = "/repositories"
 	packagesPath     = "/repositories/{repositoryID}/packages"
+	indexPath        = "/repositories/{repositoryID}/distributions/{name}/index"
 	signingKeysPath  = "/signing-keys"
 	// specPath is the path of the OpenAPI document, under apiPath.
 	specPath = "/openapi.json"
@@ -136,8 +138,8 @@ func NewHandler(
 	repositories, packages := newPackaging(db, storage, secrets, signingKeys, authorizer, logger, meterProvider,
 		tracerProvider)
 	permissions := permissionservice.NewPermissionService(typeActions(), authorizer, owners)
-	// After the repositories, which decide what a client may pull.
-	clients := newClientService(db, storage, secrets, repositories, logger, meterProvider, tracerProvider)
+	// After the repositories, which decide what a client may pull and who may read an index.
+	clients, indexes := newIndexReaders(db, storage, secrets, repositories, logger, meterProvider, tracerProvider)
 
 	opts.UnmeasuredPaths = slices.Concat(opts.UnmeasuredPaths, []string{apiPath + healthPath})
 	// API keys first, so that an API key wins when a request carries a session cookie too. Only the API takes
@@ -158,6 +160,7 @@ func NewHandler(
 		identitytools.New(identities), grouptools.New(groups), policytools.New(policies),
 		apikeytools.New(apiKeys), passwordtools.New(passwords), permissiontools.New(permissions),
 		repositorytools.New(repositories), packagetools.New(packages), signingkeytools.New(signingKeys),
+		indextools.New(indexes),
 	))
 	r.Route(apiPath, func(r chi.Router) {
 		// Only the API: MCP clients aren't browsers, and the session cookie authenticates only the API.
@@ -176,6 +179,7 @@ func NewHandler(
 			r.Mount(policiesPath, policyapi.NewHandler(policies, logger).Routes())
 			r.Mount(repositoriesPath, repositoryapi.NewHandler(repositories, logger).Routes())
 			r.Mount(packagesPath, packageapi.NewHandler(packages, logger).Routes())
+			r.Mount(indexPath, indexapi.NewViewHandler(indexes, logger).Routes())
 			r.Mount(signingKeysPath, signingkeyapi.NewHandler(signingKeys, logger).Routes())
 		})
 	})
@@ -291,21 +295,24 @@ func newIndexService(
 		}, parser, logger, meterProvider, tracerProvider)
 }
 
-// newClientService returns the service of the files that package clients read, on db and storage. It decides what
-// an actor may pull with repositories, built with the application's authorizer, and reads the packages' files and
-// the public keys as the system (see newSystemServices), since the policies of packages and signing keys don't
-// govern what clients read.
-func newClientService(
+// newIndexReaders returns the services that read the indexes on db and storage: that of the files that package
+// clients read, and that of the indexes that the API shows. They decide what an actor may pull, and whether it may
+// read a repository's distributions, with repositories, built with the application's authorizer. The client
+// service reads the packages' files and the public keys as the system (see newSystemServices), since the policies
+// of packages and signing keys don't govern what clients read.
+func newIndexReaders(
 	db *sqlx.DB, storage Storage, secrets Secrets, repositories repositoryservice.RepositoryService,
 	logger *slog.Logger, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
-) indexservice.ClientService {
+) (indexservice.ClientService, indexservice.ViewService) {
 	system := newSystemServices(db, storage, secrets, packagefile.NewParser(tracerProvider), logger, meterProvider,
 		tracerProvider)
-
-	return indexservice.NewClientService(indexrepo.NewPostgresRepository(db),
-		indexrepo.NewBlobFileRepository(storage.Files), indexservice.ClientDependencies{
+	repo := indexrepo.NewPostgresRepository(db)
+	clients := indexservice.NewClientService(repo, indexrepo.NewBlobFileRepository(storage.Files),
+		indexservice.ClientDependencies{
 			Pulls: repositories, Packages: system.packages, SigningKeys: system.signingKeys,
 		})
+
+	return clients, indexservice.NewViewService(repo, repositories)
 }
 
 // systemServices are the services that the index feature reads through as the system.
@@ -373,6 +380,7 @@ func Docs() *openapi.Document {
 	spec.Mount(apiPath+policiesPath, policyapi.Docs())
 	spec.Mount(apiPath+repositoriesPath, repositoryapi.Docs())
 	spec.Mount(apiPath+packagesPath, packageapi.Docs())
+	spec.Mount(apiPath+indexPath, indexapi.Docs())
 	spec.Mount(apiPath+signingKeysPath, signingkeyapi.Docs())
 
 	doc, err := spec.Build()

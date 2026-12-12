@@ -1,7 +1,8 @@
 // Package api serves what package clients read from the repositories under /repos/: the index files of the
 // distributions, the packages' files in the pool and the repositories' public keys, in the layouts that apt and
 // rpm-md clients expect. These routes are for package clients, not for the API, so they're not in the OpenAPI
-// document.
+// document. It also serves a distribution's current index to the users of the API under /api/v1 (ViewHandler),
+// which Docs describes.
 package api
 
 import (

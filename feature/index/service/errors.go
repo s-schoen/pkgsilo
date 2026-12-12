@@ -17,6 +17,8 @@ var (
 	// ErrDistributionNotFound is returned when the repository has no distribution with a name that a request
 	// names.
 	ErrDistributionNotFound = errors.New("distribution not found")
+	// ErrIndexNotFound is returned when a distribution's index hasn't been built yet.
+	ErrIndexNotFound = errors.New("index not found")
 	// ErrFileNotFound is returned when an index has no file at the path that a client asks for, or a repository no
 	// public key.
 	ErrFileNotFound = errors.New("file not found")
