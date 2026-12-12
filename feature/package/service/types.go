@@ -4,8 +4,11 @@ package service
 
 import (
 	"io"
+	"slices"
 	"time"
 	"uuid"
+
+	validation "github.com/go-ozzo/ozzo-validation/v4"
 
 	"pkgsilo/core/authz"
 )
@@ -80,3 +83,40 @@ type ListFilter struct {
 	// actor may read their distributions.
 	Distribution *string
 }
+
+// PublicationChange changes which packages of a repository one of its distributions holds, in one step.
+type PublicationChange struct {
+	// Distribution is the name of the distribution.
+	Distribution string
+	// Publish are the IDs of the packages to publish into the distribution, and Unpublish those to take out of
+	// it. An ID may be listed twice, but not in both. Callers validate them with PublishRules and UnpublishRules.
+	Publish, Unpublish []uuid.UUID
+}
+
+// PublishRules returns the rules of the IDs of the packages to publish in a change whose packages to unpublish are
+// unpublish, for the inputs of every transport that changes publications: at least one ID, unless unpublish holds
+// one. Callers must not modify them.
+func PublishRules(unpublish []uuid.UUID) []validation.Rule {
+	return []validation.Rule{
+		validation.When(len(unpublish) == 0, validation.Required.Error("must hold an ID, unless unpublish does")),
+	}
+}
+
+// UnpublishRules returns the rules of the IDs of the packages to unpublish in a change whose packages to publish
+// are publish: at least one ID, unless publish holds one, and none that publish holds too.
+func UnpublishRules(publish []uuid.UUID) []validation.Rule {
+	return []validation.Rule{
+		validation.When(len(publish) == 0, validation.Required.Error("must hold an ID, unless publish does")),
+		validation.By(func(value any) error {
+			unpublish, _ := value.([]uuid.UUID)
+			if slices.ContainsFunc(unpublish, func(id uuid.UUID) bool { return slices.Contains(publish, id) }) {
+				return errPublishedAndUnpublished
+			}
+			return nil
+		}),
+	}
+}
+
+// errPublishedAndUnpublished is the validation error of a package that a change both publishes and unpublishes.
+var errPublishedAndUnpublished = validation.NewError("validation_published_and_unpublished",
+	"must not hold an ID that publish holds too")

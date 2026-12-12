@@ -74,6 +74,27 @@ func Docs() openapi.Section {
 				},
 			},
 			{
+				Method: http.MethodPost, Pattern: "/publications", ID: "updatePublications",
+				Summary: "Publish and unpublish packages",
+				Description: "Publishes packages into a distribution of the repository and takes others out of it in " +
+					"one step, which rebuilds the distribution's index once, so that clients never see a state " +
+					"in between, such as when replacing old versions with new ones. Every package is checked " +
+					"first, as publishPackage and unpublishPackage check it: if any is missing, may not be read, " +
+					"published or unpublished, or isn't published in the distribution to take it out of, the " +
+					"request answers as those routes do, and nothing changes. A package that the distribution " +
+					"holds already stays, and changes nothing. A distribution that the caller may not read is " +
+					"answered like a missing one.",
+				Parameters: []openapi.Parameter{repositoryID},
+				Body:       openapi.JSONBody[UpdatePublicationsRequest]("The distribution and the packages to change."),
+				Responses: []openapi.Response{
+					openapi.NoContent("The distribution holds the packages to publish, and none to unpublish."),
+				},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType, distributionNotFoundType,
+					packageNotPublishedType, signingKeyExpiredType,
+				},
+			},
+			{
 				Method: http.MethodGet, Pattern: "/{packageID}", ID: "getPackage", Summary: "Get a package",
 				Description: "Returns a package of a repository. One that the caller may not read is answered like a " +
 					"missing one.",

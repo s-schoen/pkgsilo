@@ -4,6 +4,8 @@ import (
 	"time"
 	"uuid"
 
+	validation "github.com/go-ozzo/ozzo-validation/v4"
+
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/packagefile"
 	"pkgsilo/feature/package/service"
@@ -73,4 +75,25 @@ func toPackageResponse(p service.Package) PackageResponse {
 		CreatedAt:      envelope.NewField(p.CreatedAt.Get()),
 		AllowedActions: envelope.NewActions[PackageAction](p.AllowedActions),
 	}
+}
+
+// UpdatePublicationsRequest is the body of a request that publishes packages into a distribution and takes others
+// out of it, in one step.
+type UpdatePublicationsRequest struct {
+	Distribution string `json:"distribution" jsonschema:"The name of the distribution of the repository, such as stable."`
+	// Publish and Unpublish are absent for a change that only unpublishes or only publishes.
+	Publish   []uuid.UUID `json:"publish,omitzero" jsonschema:"The IDs of the packages of the repository to publish into the distribution. A package that it holds already stays. At least one ID in publish or unpublish, and none in both."`
+	Unpublish []uuid.UUID `json:"unpublish,omitzero" jsonschema:"The IDs of the packages of the repository to take out of the distribution, each published there. At least one ID in publish or unpublish, and none in both."`
+}
+
+// Validate reports the invalid members of r as validation.Errors.
+func (r UpdatePublicationsRequest) Validate() error {
+	return validation.ValidateStruct(&r,
+		validation.Field(&r.Publish, service.PublishRules(r.Unpublish)...),
+		validation.Field(&r.Unpublish, service.UnpublishRules(r.Publish)...),
+	)
+}
+
+func (r UpdatePublicationsRequest) toChange() service.PublicationChange {
+	return service.PublicationChange{Distribution: r.Distribution, Publish: r.Publish, Unpublish: r.Unpublish}
 }

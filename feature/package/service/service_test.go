@@ -14,6 +14,7 @@ import (
 	"time"
 	"uuid"
 
+	validation "github.com/go-ozzo/ozzo-validation/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -1560,8 +1561,8 @@ func TestPackageService_Publish(t *testing.T) {
 	decider.EXPECT().Can(in(publishAction, "stable"), storedResource).Return(true, nil)
 	mock.InOrder(
 		svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
-		svc.repo.EXPECT().Publish(inTx, repositoryID, stored.ID, []string{"stable"}).Return([]string{"stable"}, nil).
-			Once(),
+		svc.repo.EXPECT().ChangePublications(inTx, repositoryID, "stable", []uuid.UUID{stored.ID}, []uuid.UUID{}).
+			Return(true, nil).Once(),
 		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
 	)
 
@@ -1579,7 +1580,8 @@ func TestPackageService_Publish_Already(t *testing.T) {
 	svc.expectDistributions(distributions...)
 	decider.EXPECT().Can(in(publishAction, "testing"), storedResource).Return(true, nil)
 	svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"testing"}).Return(nil)
-	svc.repo.EXPECT().Publish(inTx, repositoryID, stored.ID, []string{"testing"}).Return([]string{}, nil)
+	svc.repo.EXPECT().ChangePublications(inTx, repositoryID, "testing", []uuid.UUID{stored.ID}, []uuid.UUID{}).
+		Return(false, nil)
 
 	assert.NoError(t, svc.Publish(t.Context(), actor, repositoryID, stored.ID, "testing"))
 }
@@ -1593,11 +1595,28 @@ func TestPackageService_Unpublish(t *testing.T) {
 	decider.EXPECT().Can(in(unpublishAction, "testing"), storedResource).Return(true, nil)
 	mock.InOrder(
 		svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"testing"}).Return(nil).Once(),
-		svc.repo.EXPECT().Unpublish(inTx, repositoryID, stored.ID, "testing").Return(nil).Once(),
+		svc.repo.EXPECT().ChangePublications(inTx, repositoryID, "testing", []uuid.UUID{}, []uuid.UUID{stored.ID}).
+			Return(true, nil).Once(),
 		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"testing"}).Return(nil).Once(),
 	)
 
 	assert.NoError(t, svc.Unpublish(t.Context(), actor, repositoryID, stored.ID, "testing"))
+}
+
+// TestPackageService_Unpublish_NotPublished checks that unpublishing a package from a distribution that doesn't
+// hold it fails after the decision, without writing anything.
+func TestPackageService_Unpublish_NotPublished(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test on a write.
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	svc.expectDistributions(distributions...)
+	decider.EXPECT().Can(in(unpublishAction, "stable"), storedResource).Return(true, nil)
+
+	err := svc.Unpublish(t.Context(), actor, repositoryID, stored.ID, "stable")
+
+	assert.ErrorIs(t, err, ErrPackageNotPublished)
 }
 
 // TestPackageService_Publication_IndexFails checks that publishing or unpublishing fails with the error of the
@@ -1626,9 +1645,8 @@ func TestPackageService_Publication_IndexFails(t *testing.T) {
 				distribution := map[string]string{"publish": "stable", "unpublish": "testing"}[call]
 				svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{distribution}).Return(tt.lockErr)
 				if tt.lockErr == nil {
-					svc.repo.EXPECT().Publish(inTx, repositoryID, stored.ID, []string{distribution}).
-						Return([]string{distribution}, nil).Maybe()
-					svc.repo.EXPECT().Unpublish(inTx, repositoryID, stored.ID, distribution).Return(nil).Maybe()
+					svc.repo.EXPECT().ChangePublications(inTx, repositoryID, distribution, mock.Anything, mock.Anything).
+						Return(true, nil)
 					svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{distribution}).Return(tt.buildErr)
 				}
 
@@ -1708,6 +1726,7 @@ func TestPackageService_Publication_TranslatesRepositoryErrors(t *testing.T) {
 		// The package was deleted after it was read.
 		{"publish package", "publish", repository.ErrNotFound, ErrPackageNotFound},
 		{"publish unexpected", "publish", errDB, errDB},
+		// The package was unpublished after it was read.
 		{"unpublish not published", "unpublish", repository.ErrNotPublished, ErrPackageNotPublished},
 		{"unpublish unexpected", "unpublish", errDB, errDB},
 	}
@@ -1720,14 +1739,234 @@ func TestPackageService_Publication_TranslatesRepositoryErrors(t *testing.T) {
 			svc.expectDistributions(distributions...)
 			decider.EXPECT().Can(mock.Anything, storedResource).Return(true, nil)
 			svc.indexer.EXPECT().Lock(inTx, repositoryID, mock.Anything).Return(nil)
-			svc.repo.EXPECT().Publish(mock.Anything, repositoryID, stored.ID, []string{"stable"}).
-				Return(nil, tt.repoErr).Maybe()
-			svc.repo.EXPECT().Unpublish(mock.Anything, repositoryID, stored.ID, "testing").
-				Return(tt.repoErr).Maybe()
+			svc.repo.EXPECT().ChangePublications(inTx, repositoryID, mock.Anything, mock.Anything, mock.Anything).
+				Return(false, tt.repoErr)
 
 			err := calls(t)[tt.call](svc.packageService)
 
 			servicetest.AssertTranslated(t, err, tt.wantErr, tt.repoErr)
+		})
+	}
+}
+
+// batch is a change of three packages, two published and one unpublished, as the repository returns them.
+type batch struct {
+	a, b, c repository.Record
+}
+
+// newBatch returns the packages of a change to stable: a and b, published nowhere, and c, published in stable.
+func newBatch() batch {
+	record := func(last byte, distributions ...string) repository.Record {
+		rec := stored
+		rec.ID[15] = last
+		rec.Distributions = distributions
+		return rec
+	}
+
+	return batch{a: record(1), b: record(2), c: record(3, "stable")}
+}
+
+// change returns the change that publishes a and b, and unpublishes c.
+func (b batch) change() PublicationChange {
+	return PublicationChange{
+		Distribution: "stable", Publish: []uuid.UUID{b.a.ID, b.b.ID}, Unpublish: []uuid.UUID{b.c.ID},
+	}
+}
+
+// expectReadable makes the repository a readable deb repository with the packages of the batch, and the decider
+// allow reading them, in their order.
+func (b batch) expectReadable(svc *testService, decider *authzmocks.MockDecider) {
+	svc.expectFormat(packagefile.FormatDeb)
+	for _, rec := range []repository.Record{b.a, b.b, b.c} {
+		svc.repo.EXPECT().Get(mock.Anything, repositoryID, rec.ID).Return(rec, nil).Once()
+		decider.EXPECT().Can(actions.Read(), toResource(rec)).Return(true, nil).Once()
+	}
+}
+
+// TestPackageService_UpdatePublications checks that a change checks every package, and then publishes and
+// unpublishes them in one transaction that rebuilds the distribution's index once.
+func TestPackageService_UpdatePublications(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	b := newBatch()
+	b.expectReadable(svc, decider)
+	svc.expectDistributions(distributions...)
+	decider.EXPECT().Can(in(publishAction, "stable"), toResource(b.a)).Return(true, nil).Once()
+	decider.EXPECT().Can(in(publishAction, "stable"), toResource(b.b)).Return(true, nil).Once()
+	decider.EXPECT().Can(in(unpublishAction, "stable"), toResource(b.c)).Return(true, nil).Once()
+	mock.InOrder(
+		svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
+		svc.repo.EXPECT().ChangePublications(inTx, repositoryID, "stable", []uuid.UUID{b.a.ID, b.b.ID},
+			[]uuid.UUID{b.c.ID}).Return(true, nil).Once(),
+		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
+	)
+
+	change := b.change()
+	// Each package counts once.
+	change.Publish = append(change.Publish, b.a.ID)
+	change.Unpublish = append(change.Unpublish, b.c.ID)
+	assert.NoError(t, svc.UpdatePublications(t.Context(), actor, repositoryID, change))
+}
+
+// TestPackageService_UpdatePublications_Fails checks that a change that fails a check for any of its packages
+// answers as Publish and Unpublish do, and writes nothing.
+func TestPackageService_UpdatePublications_Fails(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// expect sets up the decisions and reads after the repository's read.
+		expect  func(svc *testService, decider *authzmocks.MockDecider, b batch)
+		wantErr error
+	}{
+		{
+			name: "package hidden",
+			expect: func(svc *testService, decider *authzmocks.MockDecider, b batch) {
+				svc.repo.EXPECT().Get(mock.Anything, repositoryID, b.a.ID).Return(b.a, nil)
+				decider.EXPECT().Can(actions.Read(), toResource(b.a)).Return(true, nil)
+				svc.repo.EXPECT().Get(mock.Anything, repositoryID, b.b.ID).Return(b.b, nil)
+				decider.EXPECT().Can(actions.Read(), toResource(b.b)).Return(false, nil)
+			},
+			wantErr: ErrPackageNotFound,
+		},
+		{
+			name: "package missing",
+			expect: func(svc *testService, decider *authzmocks.MockDecider, b batch) {
+				svc.repo.EXPECT().Get(mock.Anything, repositoryID, b.a.ID).Return(b.a, nil)
+				decider.EXPECT().Can(actions.Read(), toResource(b.a)).Return(true, nil)
+				svc.repo.EXPECT().Get(mock.Anything, repositoryID, b.b.ID).Return(b.b, nil)
+				decider.EXPECT().Can(actions.Read(), toResource(b.b)).Return(true, nil)
+				svc.repo.EXPECT().Get(mock.Anything, repositoryID, b.c.ID).Return(repository.Record{},
+					repository.ErrNotFound)
+			},
+			wantErr: ErrPackageNotFound,
+		},
+		{
+			name: "distribution missing",
+			expect: func(svc *testService, decider *authzmocks.MockDecider, b batch) {
+				b.expectRest(svc, decider)
+				svc.expectDistributions("testing")
+			},
+			wantErr: ErrDistributionNotFound,
+		},
+		{
+			name: "publish denied",
+			expect: func(svc *testService, decider *authzmocks.MockDecider, b batch) {
+				b.expectRest(svc, decider)
+				svc.expectDistributions(distributions...)
+				decider.EXPECT().Can(in(publishAction, "stable"), toResource(b.a)).Return(true, nil)
+				decider.EXPECT().Can(in(publishAction, "stable"), toResource(b.b)).Return(false, nil)
+			},
+			wantErr: authz.ErrDenied,
+		},
+		{
+			name: "unpublish denied",
+			expect: func(svc *testService, decider *authzmocks.MockDecider, b batch) {
+				b.expectRest(svc, decider)
+				svc.expectDistributions(distributions...)
+				decider.EXPECT().Can(in(publishAction, "stable"), mock.Anything).Return(true, nil)
+				decider.EXPECT().Can(in(unpublishAction, "stable"), toResource(b.c)).Return(false, nil)
+			},
+			wantErr: authz.ErrDenied,
+		},
+		{
+			name: "decision fails",
+			expect: func(svc *testService, decider *authzmocks.MockDecider, b batch) {
+				b.expectRest(svc, decider)
+				svc.expectDistributions(distributions...)
+				decider.EXPECT().Can(in(publishAction, "stable"), toResource(b.a)).Return(false, errDB)
+			},
+			wantErr: errDB,
+		},
+		{
+			name: "not published",
+			expect: func(svc *testService, decider *authzmocks.MockDecider, b batch) {
+				b.c.Distributions = []string{"testing"}
+				b.expectRest(svc, decider)
+				svc.expectDistributions(distributions...)
+				decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil)
+			},
+			wantErr: ErrPackageNotPublished,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on a lock, a write or a rebuild.
+			svc := newTestServiceWith(t, authorizer)
+			b := newBatch()
+			svc.expectFormat(packagefile.FormatDeb)
+			tt.expect(svc, decider, b)
+
+			err := svc.UpdatePublications(t.Context(), actor, repositoryID, b.change())
+
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
+// expectRest makes the repository return the packages of the batch, and the decider allow reading them, after
+// the repository's read.
+func (b batch) expectRest(svc *testService, decider *authzmocks.MockDecider) {
+	for _, rec := range []repository.Record{b.a, b.b, b.c} {
+		svc.repo.EXPECT().Get(mock.Anything, repositoryID, rec.ID).Return(rec, nil)
+		decider.EXPECT().Can(actions.Read(), toResource(rec)).Return(true, nil)
+	}
+}
+
+// TestPackageService_UpdatePublications_Both checks that a change that both publishes and unpublishes a package
+// fails before anything is read or decided.
+func TestPackageService_UpdatePublications_Both(t *testing.T) {
+	t.Parallel()
+	// The mocks fail the test on any call.
+	svc := newTestServiceWith(t, authzmocks.NewMockAuthorizer(t))
+
+	err := svc.UpdatePublications(t.Context(), actor, repositoryID, PublicationChange{
+		Distribution: "stable", Publish: []uuid.UUID{stored.ID}, Unpublish: []uuid.UUID{stored.ID},
+	})
+
+	assert.Error(t, err)
+}
+
+// TestPackageService_UpdatePublications_Empty checks that a change without packages checks the repository and the
+// distribution, but writes nothing.
+func TestPackageService_UpdatePublications_Empty(t *testing.T) {
+	t.Parallel()
+	authorizer, _ := newDeciding(t)
+	// The mocks fail the test on a lock, a write or a rebuild.
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectFormat(packagefile.FormatDeb)
+	svc.expectDistributions(distributions...)
+
+	require.NoError(t, svc.UpdatePublications(t.Context(), actor, repositoryID,
+		PublicationChange{Distribution: "stable"}))
+	assert.ErrorIs(t, svc.UpdatePublications(t.Context(), actor, repositoryID,
+		PublicationChange{Distribution: "unstable"}), ErrDistributionNotFound)
+}
+
+// TestPublicationRules checks the rules of the IDs of a change.
+func TestPublicationRules(t *testing.T) {
+	t.Parallel()
+	a, b := uuid.NewV4(), uuid.NewV4()
+	tests := []struct {
+		name               string
+		publish, unpublish []uuid.UUID
+		wantPublish        bool
+		wantUnpublish      bool
+	}{
+		{name: "publish only", publish: []uuid.UUID{a}},
+		{name: "unpublish only", unpublish: []uuid.UUID{a}},
+		{name: "both", publish: []uuid.UUID{a}, unpublish: []uuid.UUID{b}},
+		{name: "none", wantPublish: true, wantUnpublish: true},
+		{name: "in both", publish: []uuid.UUID{a, b}, unpublish: []uuid.UUID{b}, wantUnpublish: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.wantPublish, validation.Validate(tt.publish, PublishRules(tt.unpublish)...) != nil)
+			assert.Equal(t, tt.wantUnpublish,
+				validation.Validate(tt.unpublish, UnpublishRules(tt.publish)...) != nil)
 		})
 	}
 }

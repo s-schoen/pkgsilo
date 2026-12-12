@@ -52,6 +52,7 @@ func (h *Handler) Routes() chi.Router {
 	r := chi.NewRouter()
 	r.Get("/", h.list)
 	r.Post("/", h.upload)
+	r.Post("/publications", h.updatePublications)
 	r.Get("/{"+packageIDParam+"}", h.get)
 	r.Delete("/{"+packageIDParam+"}", h.delete)
 	r.Get("/{"+packageIDParam+"}/file", h.download)
@@ -210,6 +211,26 @@ func (h *Handler) unpublish(w http.ResponseWriter, r *http.Request) {
 	// A name that breaks the rules of a distribution name is no distribution's, which the service reports.
 	distribution := chi.URLParam(r, distributionNameParam)
 	if err := h.service.Unpublish(r.Context(), authn.Actor(r), repositoryID, packageID, distribution); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) updatePublications(w http.ResponseWriter, r *http.Request) {
+	repositoryID, ok := repositoryID(w, r)
+	if !ok {
+		return
+	}
+
+	var body UpdatePublicationsRequest
+	if !request.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	// A name that breaks the rules of a distribution name is no distribution's, which the service reports.
+	if err := h.service.UpdatePublications(r.Context(), authn.Actor(r), repositoryID, body.toChange()); err != nil {
 		h.writeError(w, r, err)
 		return
 	}

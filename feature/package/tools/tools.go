@@ -76,6 +76,11 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 			keyExpired + "; nothing is deleted then.",
 		Kind: mcpserver.Delete,
 	}, t.delete)
+	t.registerPublications(reg)
+}
+
+// registerPublications adds the tools that change the distributions that packages are published in to reg.
+func (t *Tools) registerPublications(reg *mcpserver.Registry) {
 	reg.Add(mcpserver.Tool{
 		Name: "package_publish",
 		Description: "Publishes a package into a distribution of its repository, such as to promote it from " +
@@ -99,6 +104,22 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 			"changed then.",
 		Kind: mcpserver.Delete,
 	}, t.unpublish)
+	reg.Add(mcpserver.Tool{
+		Name: "package_update_publications",
+		Description: "Publishes packages into a distribution of their repository and takes others out of it in " +
+			"one step, which rebuilds the distribution's index once, so that clients never see a state in " +
+			"between, such as when replacing old versions of packages with new ones. Prefer it to several calls " +
+			"of package_publish and package_unpublish for the same distribution. " + packageTerm +
+			distributionTerm + "Every package is checked first, as package_publish and package_unpublish check " +
+			"it, and if any check fails, nothing is changed. A package that the distribution holds already " +
+			"stays, and changes nothing. The output is empty. Fails with repository_not_found if the repository " +
+			"does not exist, and with package_not_found if it has no package with one of the IDs; either also if " +
+			"the policies do not allow you to read it, which looks the same. Fails with distribution_not_found " +
+			"like package_publish, with forbidden if the policies do not allow you to publish one of the " +
+			"packages into the distribution or take one out of it, with package_not_published if the " +
+			"distribution does not hold a package to take out of it, and with " + keyExpired + ".",
+		Kind: mcpserver.Write,
+	}, t.updatePublications)
 }
 
 func (t *Tools) list(
@@ -140,6 +161,16 @@ func (t *Tools) publish(ctx context.Context, actor uuid.UUID, in PublicationInpu
 
 func (t *Tools) unpublish(ctx context.Context, actor uuid.UUID, in PublicationInput) (mcpserver.DoneOutput, error) {
 	if err := t.service.Unpublish(ctx, actor, in.RepositoryID, in.ID, in.Distribution); err != nil {
+		return mcpserver.DoneOutput{}, translateError(err)
+	}
+
+	return mcpserver.DoneOutput{}, nil
+}
+
+func (t *Tools) updatePublications(
+	ctx context.Context, actor uuid.UUID, in UpdatePublicationsInput,
+) (mcpserver.DoneOutput, error) {
+	if err := t.service.UpdatePublications(ctx, actor, in.RepositoryID, in.toChange()); err != nil {
 		return mcpserver.DoneOutput{}, translateError(err)
 	}
 

@@ -387,26 +387,116 @@ func TestPostgresPackageRepository_Publish_NotFound(t *testing.T) {
 	}
 }
 
-func TestPostgresPackageRepository_Unpublish(t *testing.T) {
+// TestPostgresPackageRepository_ChangePublications checks that a change publishes and unpublishes packages of a
+// distribution together, keeps a package that the distribution already holds, and reports whether anything
+// changed.
+func TestPostgresPackageRepository_ChangePublications(t *testing.T) {
 	t.Parallel()
 	db := databasetest.New(t)
 	repo := NewPostgresPackageRepository(db)
 	repositoryID := insertRepository(t, db, "internal")
 	insertDistributions(t, db, repositoryID, "stable", "testing")
-	rec := newRecord(repositoryID)
-	rec.Distributions = []string{"stable", "testing"}
-	_, err := repo.Insert(t.Context(), rec)
+	ids := insertVersions(t, repo, repositoryID, "1.0-1", "1.0-2", "1.0-3")
+	a, b, c := ids[0], ids[1], ids[2]
+	_, err := repo.Publish(t.Context(), repositoryID, a, []string{"stable", "testing"})
+	require.NoError(t, err)
+	_, err = repo.Publish(t.Context(), repositoryID, b, []string{"stable"})
 	require.NoError(t, err)
 
-	require.NoError(t, repo.Unpublish(t.Context(), repositoryID, rec.ID, "testing"))
-
-	got, err := repo.Get(t.Context(), repositoryID, rec.ID)
+	changed, err := repo.ChangePublications(t.Context(), repositoryID, "stable",
+		[]uuid.UUID{b, c, c}, []uuid.UUID{a, a})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"stable"}, got.Distributions)
-	require.ErrorIs(t, repo.Unpublish(t.Context(), repositoryID, rec.ID, "testing"), ErrNotPublished)
-	require.ErrorIs(t, repo.Unpublish(t.Context(), repositoryID, uuid.NewV4(), "stable"), ErrNotPublished)
-	assert.ErrorIs(t, repo.Unpublish(t.Context(), insertRepository(t, db, "external"), rec.ID, "stable"),
-		ErrNotPublished)
+	assert.True(t, changed)
+
+	assertDistributions(t, repo, repositoryID, map[uuid.UUID][]string{
+		a: {"testing"}, b: {"stable"}, c: {"stable"},
+	})
+
+	changed, err = repo.ChangePublications(t.Context(), repositoryID, "stable", []uuid.UUID{b, c}, nil)
+	require.NoError(t, err)
+	assert.False(t, changed, "the distribution holds them already")
+	changed, err = repo.ChangePublications(t.Context(), repositoryID, "stable", nil, []uuid.UUID{b})
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assertDistributions(t, repo, repositoryID, map[uuid.UUID][]string{a: {"testing"}, b: {}, c: {"stable"}})
+}
+
+// TestPostgresPackageRepository_ChangePublications_Fails checks that a change that fails for one package changes
+// none.
+func TestPostgresPackageRepository_ChangePublications_Fails(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresPackageRepository(db)
+	repositoryID := insertRepository(t, db, "internal")
+	otherRepositoryID := insertRepository(t, db, "external")
+	insertDistributions(t, db, repositoryID, "stable", "testing")
+	insertDistributions(t, db, otherRepositoryID, "stable")
+	ids := insertVersions(t, repo, repositoryID, "1.0-1", "1.0-2")
+	published, unpublished := ids[0], ids[1]
+	_, err := repo.Publish(t.Context(), repositoryID, published, []string{"stable"})
+	require.NoError(t, err)
+	_, err = repo.Publish(t.Context(), repositoryID, unpublished, []string{"testing"})
+	require.NoError(t, err)
+	want := map[uuid.UUID][]string{published: {"stable"}, unpublished: {"testing"}}
+
+	tests := []struct {
+		name               string
+		repositoryID       uuid.UUID
+		distribution       string
+		publish, unpublish []uuid.UUID
+		want               error
+	}{
+		{
+			"not published", repositoryID, "stable",
+			[]uuid.UUID{unpublished},
+			[]uuid.UUID{published, unpublished},
+			ErrNotPublished,
+		},
+		{"missing package", repositoryID, "stable", []uuid.UUID{uuid.NewV4()}, []uuid.UUID{published}, ErrNotFound},
+		{"package in another repository", otherRepositoryID, "stable", []uuid.UUID{unpublished}, nil, ErrNotFound},
+		{"missing distribution", repositoryID, "unstable", []uuid.UUID{unpublished}, nil, ErrDistributionNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			changed, err := repo.ChangePublications(t.Context(), tt.repositoryID, tt.distribution, tt.publish,
+				tt.unpublish)
+			require.ErrorIs(t, err, tt.want)
+			assert.False(t, changed)
+			// Every change fails, so none of them, running at the same time, may change anything.
+			assertDistributions(t, repo, repositoryID, want)
+		})
+	}
+}
+
+// insertVersions inserts a package hello of each of the versions into the repository, published nowhere, and
+// returns their IDs.
+func insertVersions(
+	t *testing.T, repo *PostgresPackageRepository, repositoryID uuid.UUID, versions ...string,
+) []uuid.UUID {
+	t.Helper()
+	ids := make([]uuid.UUID, len(versions))
+	for i, version := range versions {
+		rec := newRecord(repositoryID)
+		rec.Version = version
+		_, err := repo.Insert(t.Context(), rec)
+		require.NoError(t, err)
+		ids[i] = rec.ID
+	}
+
+	return ids
+}
+
+// assertDistributions checks the distributions of the packages of the repository, by ID.
+func assertDistributions(
+	t *testing.T, repo *PostgresPackageRepository, repositoryID uuid.UUID, want map[uuid.UUID][]string,
+) {
+	t.Helper()
+	for id, distributions := range want {
+		got, err := repo.Get(t.Context(), repositoryID, id)
+		require.NoError(t, err)
+		assert.Equal(t, distributions, got.Distributions, "the distributions of %s", id)
+	}
 }
 
 // TestPostgresPackageRepository_DistributionDeleted checks that deleting a distribution takes its packages out of

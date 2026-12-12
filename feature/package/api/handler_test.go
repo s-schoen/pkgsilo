@@ -588,6 +588,88 @@ func TestHandler_Unpublish_NotPublished(t *testing.T) {
 	api.Delete(stablePath).AssertProblem(packageNotPublishedProblem)
 }
 
+// publicationsPath is the path of the changes to the publications of the repository's packages.
+const publicationsPath = packagesPath + "/publications"
+
+func TestHandler_UpdatePublications(t *testing.T) {
+	t.Parallel()
+	other := uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e")
+	tests := map[string]struct {
+		body string
+		want service.PublicationChange
+	}{
+		"both": {
+			body: `{"distribution":"stable","publish":["` + hello.ID.String() + `"],"unpublish":["` +
+				other.String() + `"]}`,
+			want: service.PublicationChange{
+				Distribution: "stable", Publish: []uuid.UUID{hello.ID}, Unpublish: []uuid.UUID{other},
+			},
+		},
+		"publish only": {
+			body: `{"distribution":"stable","publish":["` + hello.ID.String() + `"]}`,
+			want: service.PublicationChange{Distribution: "stable", Publish: []uuid.UUID{hello.ID}},
+		},
+		"unpublish only": {
+			body: `{"distribution":"stable","publish":[],"unpublish":["` + other.String() + `"]}`,
+			want: service.PublicationChange{
+				Distribution: "stable", Publish: []uuid.UUID{}, Unpublish: []uuid.UUID{other},
+			},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().UpdatePublications(mock.Anything, apitest.Actor, internalID, tt.want).Return(nil)
+
+			api.Post(publicationsPath, tt.body).AssertNoContent()
+		})
+	}
+}
+
+// TestHandler_UpdatePublications_InvalidBody checks that a change without IDs, or with an ID in both lists, is
+// answered without calling the service.
+func TestHandler_UpdatePublications_InvalidBody(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	api, _ := newTestClient(t, loggertest.Discard())
+
+	api.Post(publicationsPath, `{"distribution":"stable","publish":[]}`).AssertInvalidBody(
+		envelope.ValidationError{Pointer: "#/publish", Detail: "must hold an ID, unless unpublish does"},
+		envelope.ValidationError{Pointer: "#/unpublish", Detail: "must hold an ID, unless publish does"},
+	)
+	id := `"` + hello.ID.String() + `"`
+	api.Post(publicationsPath, `{"distribution":"stable","publish":[`+id+`],"unpublish":[`+id+`]}`).
+		AssertInvalidBody(envelope.ValidationError{
+			Pointer: "#/unpublish", Detail: "must not hold an ID that publish holds too",
+		})
+}
+
+func TestHandler_UpdatePublications_Errors(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		err  error
+		want envelope.Problem
+	}{
+		"repository not found":   {err: service.ErrRepositoryNotFound, want: repositoryNotFoundProblem},
+		"package not found":      {err: service.ErrPackageNotFound, want: packageNotFoundProblem},
+		"distribution not found": {err: service.ErrDistributionNotFound, want: distributionNotFoundProblem},
+		"not published":          {err: service.ErrPackageNotPublished, want: packageNotPublishedProblem},
+		"denied":                 {err: authz.ErrDenied, want: forbiddenProblem},
+		"signing key expired":    {err: errKeyExpired, want: signingKeyExpiredProblem(keyID)},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().UpdatePublications(mock.Anything, apitest.Actor, internalID, mock.Anything).Return(tt.err)
+
+			api.Post(publicationsPath, `{"distribution":"stable","publish":["`+hello.ID.String()+`"]}`).
+				AssertProblem(tt.want)
+		})
+	}
+}
+
 func TestHandler_UnexpectedErrorIsLogged(t *testing.T) {
 	t.Parallel()
 	logger, buf := loggertest.NewJSON()

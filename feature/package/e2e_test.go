@@ -49,6 +49,7 @@ var (
 		"distribution-not-found", "Distribution not found", http.StatusNotFound)
 	packageNotPublished = envelope.DefineProblemType(
 		"package-not-published", "Package not published", http.StatusNotFound)
+	invalidBody = envelope.DefineProblemType("invalid-body", "Invalid request body", http.StatusUnprocessableEntity)
 )
 
 // The tool errors of the package tools, written out independently of the code, like the problem types.
@@ -660,6 +661,66 @@ func TestPackages_Publish(t *testing.T) {
 	api.Delete(helloPath).AssertNoContent()
 	assert.Equal(t, []uuid.UUID{hello11.ID},
 		ids(api.Get(internal + "?distribution=stable").DecodeCollection[pkg](http.StatusOK).Data))
+}
+
+// TestPackages_UpdatePublications publishes and unpublishes several packages of a distribution in one step, as
+// admin:
+//
+//  1. Create internal (deb) with the distributions stable and testing. Upload hello 1.0 into testing, and hello
+//     1.1 into the pool.
+//  2. Publish both into stable: 204. Both are in stable, hello 1.0 in testing too. Again: 204.
+//  3. Send no IDs: 422 invalid-body. Send hello 1.1 in both lists: 422 invalid-body.
+//  4. Publish hello 1.1 into testing and unpublish a missing package: package-not-found. Into unstable:
+//     distribution-not-found. Unpublish hello 1.0 and hello 1.1 from testing, which doesn't hold 1.1:
+//     package-not-published. Nothing changed: hello 1.1 is in stable only, hello 1.0 in stable and testing.
+//  5. With package_update_publications, publish hello 1.1 into testing and unpublish hello 1.0 from it: empty
+//     output. hello 1.0 is in stable only, hello 1.1 in stable and testing. Again: package_not_published.
+func TestPackages_UpdatePublications(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Upload.
+	internal := createRepository(api, "internal", "deb")
+	createDistributions(api, internal, "stable", "testing")
+	hello10 := upload(t, api, internal+"?distribution=testing", "application/octet-stream",
+		packagetest.NewDeb("hello", "1.0", "amd64").Build(t)).DecodeResource[pkg](http.StatusCreated).ID.String()
+	hello11 := upload(t, api, internal, "application/octet-stream",
+		packagetest.NewDeb("hello", "1.1", "amd64").Build(t)).DecodeResource[pkg](http.StatusCreated).ID.String()
+	publications := internal + "/publications"
+	assertDistributions := func(hello10Distributions, hello11Distributions []string) {
+		t.Helper()
+		assert.Equal(t, envelope.Visible(hello10Distributions), distributionsOf(api, internal+"/"+hello10))
+		assert.Equal(t, envelope.Visible(hello11Distributions), distributionsOf(api, internal+"/"+hello11))
+	}
+
+	// 2. Publish both.
+	both := `{"distribution":"stable","publish":["` + hello10 + `","` + hello11 + `"]}`
+	api.Post(publications, both).AssertNoContent()
+	assertDistributions([]string{"stable", "testing"}, []string{"stable"})
+	api.Post(publications, both).AssertNoContent()
+
+	// 3. Invalid.
+	api.Post(publications, `{"distribution":"stable"}`).AssertProblemType(invalidBody)
+	api.Post(publications, `{"distribution":"stable","publish":["`+hello11+`"],"unpublish":["`+hello11+`"]}`).
+		AssertProblemType(invalidBody)
+
+	// 4. Nothing changes.
+	api.Post(publications, `{"distribution":"testing","publish":["`+hello11+`"],"unpublish":["`+
+		uuid.NewV4().String()+`"]}`).AssertProblemType(packageNotFound)
+	api.Post(publications, `{"distribution":"unstable","publish":["`+hello11+`"]}`).
+		AssertProblemType(distributionNotFound)
+	api.Post(publications, `{"distribution":"testing","unpublish":["`+hello10+`","`+hello11+`"]}`).
+		AssertProblemType(packageNotPublished)
+	assertDistributions([]string{"stable", "testing"}, []string{"stable"})
+
+	// 5. MCP.
+	mcp := apptest.MCP(t, api)
+	repositoryID := internal[len("/api/v1/repositories/") : len(internal)-len("/packages")]
+	args := `{"repositoryId":"` + repositoryID + `","distribution":"testing","publish":["` + hello11 +
+		`"],"unpublish":["` + hello10 + `"]}`
+	mcp.Call("package_update_publications", args).AssertOutput(`{}`)
+	assertDistributions([]string{"stable"}, []string{"stable", "testing"})
+	mcp.Call("package_update_publications", args).AssertToolError(errPackageNotPublished)
 }
 
 // TestPackages_PublishByPolicy publishes packages as ada, an identity outside the administrators group, in the

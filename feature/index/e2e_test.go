@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,6 +44,9 @@ import (
 // out independently of the code: clients tell problems apart by it.
 var signingKeyExpired = envelope.DefineProblemType(
 	"signing-key-expired", "Signing key expired", http.StatusUnprocessableEntity)
+
+// forbidden is the problem of a change that the policies don't allow.
+var forbidden = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
 
 const (
 	repositoriesPath = "/api/v1/repositories"
@@ -186,6 +190,66 @@ func TestIndexes_RebuiltOnChange(t *testing.T) {
 	assert.Equal(t, int64(4), ix.current("testing").Number)
 	assert.Empty(t, ix.listed("testing"))
 	assert.Equal(t, int64(4), ix.current("stable").Number)
+}
+
+// TestIndexes_UpdatePublications changes which packages a distribution holds in one step, and checks that it
+// builds one index version, or none if a check fails:
+//
+//  1. Create the deb repository internal and its distribution stable: version 1. Upload alpha, beta and gamma
+//     into the pool, and delta into stable: version 2, which lists delta.
+//  2. As admin, publish alpha, beta and gamma into stable and unpublish delta, in one request: 204, and stable is
+//     version 3, which lists alpha, beta and gamma.
+//  3. Create ada, who may read internal, its distributions and its packages, and publish and unpublish them, but
+//     not publish epsilon. Upload epsilon and zeta into the pool. As ada, publish zeta and epsilon and unpublish
+//     alpha: 403. stable stays at version 3 with alpha, beta and gamma, and zeta is in no distribution.
+func TestIndexes_UpdatePublications(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+
+	// 1. Create.
+	internal := createRepository(api, "internal", "deb", nil)
+	ix := indexes{t: t, db: db, repo: repository.NewPostgresRepository(db), id: internal.id}
+	api.Post(internal.distributions, `{"name":"stable"}`).AssertStatus(http.StatusCreated)
+	alpha, beta, gamma := uploadToPool(t, api, internal, "alpha"), uploadToPool(t, api, internal, "beta"),
+		uploadToPool(t, api, internal, "gamma")
+	upload(t, api, internal, "delta").AssertStatus(http.StatusCreated)
+	assert.Equal(t, int64(2), ix.current("stable").Number)
+	delta := ix.listed("stable")
+	require.Len(t, delta, 1)
+	publications := internal.pkgs + "/publications"
+
+	// 2. One step.
+	api.Post(publications, `{"distribution":"stable","publish":["`+alpha.String()+`","`+beta.String()+`","`+
+		gamma.String()+`"],"unpublish":["`+delta[0].String()+`"]}`).AssertNoContent()
+	assert.Equal(t, int64(3), ix.current("stable").Number)
+	want := []uuid.UUID{alpha, beta, gamma}
+	slices.SortFunc(want, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	assert.Equal(t, want, ix.listed("stable"))
+
+	// 3. One denied.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	addPolicy(t, api, `permit (principal == Identity::"`+ada.ID.String()+`", action in [`+
+		`Action::"repository:read", Action::"repository:readDistributions", Action::"package:read", `+
+		`Action::"package:read:distributions", Action::"package:publish", Action::"package:unpublish"], resource);`)
+	addPolicy(t, api, `forbid (principal, action == Action::"package:publish", resource) `+
+		`when { resource.name == "epsilon" };`)
+	epsilon, zeta := uploadToPool(t, api, internal, "epsilon"), uploadToPool(t, api, internal, "zeta")
+	asAda.Post(publications, `{"distribution":"stable","publish":["`+zeta.String()+`","`+epsilon.String()+
+		`"],"unpublish":["`+alpha.String()+`"]}`).AssertProblemType(forbidden)
+	assert.Equal(t, int64(3), ix.current("stable").Number)
+	assert.Equal(t, want, ix.listed("stable"))
+	got := api.Get(internal.pkgs + "/" + zeta.String()).DecodeResource[packageapi.PackageResponse](http.StatusOK)
+	assert.Equal(t, envelope.Visible([]string{}), got.Distributions)
+}
+
+// uploadToPool uploads a deb with the name into the pool of the repository, published nowhere, and returns its ID.
+func uploadToPool(t *testing.T, api *apitest.Client, repo testRepository, name string) uuid.UUID {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, repo.pkgs,
+		bytes.NewReader(packagetest.NewDeb(name, "1.0-1", "amd64").Build(t)))
+	req.Header.Set("Content-Type", "application/vnd.debian.binary-package")
+
+	return api.Do(req).DecodeResource[packageapi.PackageResponse](http.StatusCreated).ID
 }
 
 // TestIndexes_SigningKeyExpired lets the signing key of a repository expire, as admin, and checks that nothing
