@@ -43,7 +43,8 @@ var (
 	ErrUnknownFormat = errors.New("unknown package format")
 )
 
-// Metadata holds the fields that every format has in common, as the format's own Metadata holds them.
+// Metadata holds the fields that every format has in common, as the format's own Metadata holds them, and the
+// format's own Metadata with every field read, such as for rendering an index.
 type Metadata struct {
 	Name         string
 	Version      string
@@ -53,6 +54,10 @@ type Metadata struct {
 	Maintainer   string
 	Homepage     string
 	Filename     string
+	// Deb is what package deb read, for a .deb, and nil otherwise.
+	Deb *deb.Metadata
+	// RPM is what package rpm read, for an .rpm, and nil otherwise.
+	RPM *rpm.Metadata
 }
 
 // Parser parses the files of every format, in spans.
@@ -95,6 +100,7 @@ func parse(format string, r io.ReaderAt, size int64) (Metadata, error) {
 		return Metadata{
 			Name: m.Name, Version: m.Version, Architecture: m.Architecture, Summary: m.Summary,
 			Description: m.Description, Maintainer: m.Maintainer, Homepage: m.Homepage, Filename: m.Filename,
+			Deb: &m,
 		}, nil
 	case FormatRPM:
 		m, err := rpm.Parse(r, size)
@@ -104,6 +110,7 @@ func parse(format string, r io.ReaderAt, size int64) (Metadata, error) {
 		return Metadata{
 			Name: m.Name, Version: m.Version, Architecture: m.Architecture, Summary: m.Summary,
 			Description: m.Description, Maintainer: m.Maintainer, Homepage: m.Homepage, Filename: m.Filename,
+			RPM: &m,
 		}, nil
 	default:
 		return Metadata{}, fmt.Errorf("%w: %q", ErrUnknownFormat, format)

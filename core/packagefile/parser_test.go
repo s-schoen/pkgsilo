@@ -65,6 +65,17 @@ func TestParser_Parse(t *testing.T) {
 				Parse(t.Context(), tt.format, bytes.NewReader(tt.file), int64(len(tt.file)))
 
 			require.NoError(t, err)
+			// The format's own metadata is its parser's, which its tests cover.
+			if tt.format == packagefile.FormatDeb {
+				require.NotNil(t, got.Deb)
+				assert.Nil(t, got.RPM)
+				assert.Equal(t, tt.want.Name, got.Deb.Name)
+			} else {
+				require.NotNil(t, got.RPM)
+				assert.Nil(t, got.Deb)
+				assert.Equal(t, tt.want.Name, got.RPM.Name)
+			}
+			got.Deb, got.RPM = nil, nil
 			assert.Equal(t, tt.want, got)
 			spans := recorder.Spans()
 			require.Len(t, spans, 1)
