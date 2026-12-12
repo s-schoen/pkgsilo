@@ -137,7 +137,7 @@ func (h *Handler) publicKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // serve answers with the file, its content type and caching, and closes it. It answers ranges and conditional
-// requests by its modification time.
+// requests by its hash, as its ETag, or else by its modification time.
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, file service.ClientFile) {
 	defer func() {
 		if err := file.Content.Close(); err != nil {
@@ -154,6 +154,10 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, file service.Cli
 	default:
 		w.Header().Set("Cache-Control", cacheRevalidate)
 	}
-	// Sets Content-Length and Last-Modified. A package takes as long to send as it's large.
+	if file.SHA256 != "" {
+		w.Header().Set("ETag", `"`+file.SHA256+`"`)
+	}
+	// Sets Content-Length, and Last-Modified unless the time is zero. A package takes as long to send as it's
+	// large.
 	http.ServeContent(server.LongResponse(w), r, "", file.ModifiedAt, file.Content)
 }

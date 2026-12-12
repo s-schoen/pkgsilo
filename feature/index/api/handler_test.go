@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -273,8 +274,8 @@ func TestHandler_Range(t *testing.T) {
 	assert.Equal(t, "bytes 5-11/12", resp.Header().Get("Content-Range"))
 }
 
-// TestHandler_IfModifiedSince checks that a client with a current copy, as apt keeps of Release, gets a 304
-// without the body, and one with an older copy the file.
+// TestHandler_IfModifiedSince checks that a client with a current copy of a file with a modification time, as apt
+// keeps of a package, gets a 304 without the body, and one with an older copy the file.
 func TestHandler_IfModifiedSince(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -289,16 +290,57 @@ func TestHandler_IfModifiedSince(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			api, svc := newTestClient(t)
-			file, _ := newFile("file content", "text/plain; charset=utf-8", false)
-			svc.EXPECT().IndexFile(mock.Anything, apitest.Actor, "releases", "stable", "InRelease").Return(file, nil)
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/repos/releases/dists/stable/InRelease",
-				nil)
+			file, _ := newFile("file content", "application/vnd.debian.binary-package", true)
+			svc.EXPECT().PoolFile(mock.Anything, apitest.Actor, "releases", packageID, "hello.deb").Return(file, nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+				"/repos/releases/pool/"+packageID.String()+"/hello.deb", nil)
 			req.Header.Set("If-Modified-Since", tt.since)
 
 			resp := api.For(t).Do(req)
 
 			resp.AssertStatus(tt.wantStatus)
 			assert.Equal(t, tt.wantBody, resp.Body.String())
+		})
+	}
+}
+
+// TestHandler_ETag checks that a file with a hash and without a modification time, as an index's Release is, has
+// its hash as its ETag and no Last-Modified, so that a client with a copy of its current content gets a 304
+// without the body, and any other client the file, whatever time it asks about.
+func TestHandler_ETag(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, header, value string
+		wantStatus          int
+		wantBody            string
+	}{
+		{name: "current", header: "If-None-Match", value: `"` + hash + `"`, wantStatus: http.StatusNotModified},
+		{
+			name: "other", header: "If-None-Match", value: `"` + strings.Repeat("f", 64) + `"`,
+			wantStatus: http.StatusOK, wantBody: "file content",
+		},
+		{
+			name: "modified since", header: "If-Modified-Since", value: "Sat, 12 Dec 2026 12:00:01 GMT",
+			wantStatus: http.StatusOK, wantBody: "file content",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t)
+			file, _ := newFile("file content", "text/plain; charset=utf-8", false)
+			file.ModifiedAt, file.SHA256 = time.Time{}, hash
+			svc.EXPECT().IndexFile(mock.Anything, apitest.Actor, "releases", "stable", "InRelease").Return(file, nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/repos/releases/dists/stable/InRelease",
+				nil)
+			req.Header.Set(tt.header, tt.value)
+
+			resp := api.For(t).Do(req)
+
+			resp.AssertStatus(tt.wantStatus)
+			assert.Equal(t, tt.wantBody, resp.Body.String())
+			assert.Equal(t, `"`+hash+`"`, resp.Header().Get("ETag"))
+			assert.Empty(t, resp.Header().Get("Last-Modified"))
 		})
 	}
 }

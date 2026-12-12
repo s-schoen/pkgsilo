@@ -106,6 +106,8 @@ func readAll(t *testing.T, f ClientFile) string {
 	return string(content)
 }
 
+// TestClientService_IndexFile checks that each kind of path finds its file, with its hash, and with its build time
+// only if it's immutable.
 func TestClientService_IndexFile(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -149,7 +151,12 @@ func TestClientService_IndexFile(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.stored.ContentType, got.ContentType)
-			assert.Equal(t, builtAt, got.ModifiedAt)
+			assert.Equal(t, hash, got.SHA256)
+			if tt.wantImmutable {
+				assert.Equal(t, builtAt, got.ModifiedAt)
+			} else {
+				assert.True(t, got.ModifiedAt.IsZero(), "a file that changes at its path has no time to the second")
+			}
 			assert.Equal(t, tt.wantImmutable, got.Immutable)
 			assert.False(t, got.Public)
 			assert.Equal(t, "content", readAll(t, got))

@@ -119,9 +119,15 @@ func (s *clientService) IndexFile(
 		}
 	}
 
-	return ClientFile{
-		Content: blob, ContentType: f.ContentType, ModifiedAt: f.BuiltAt, Immutable: immutable, Public: public,
-	}, nil
+	file := ClientFile{
+		Content: blob, ContentType: f.ContentType, SHA256: f.SHA256, Immutable: immutable, Public: public,
+	}
+	if immutable {
+		// When the newest version that holds it was built.
+		file.ModifiedAt = f.BuiltAt
+	}
+
+	return file, nil
 }
 
 func (s *clientService) PoolFile(
