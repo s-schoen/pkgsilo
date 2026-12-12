@@ -39,14 +39,20 @@ func (*Authenticator) Challenge() string {
 }
 
 // Authenticate returns the principal of the API key in the request's header, and adds the API key's
-// ID to the request's logs, so that the requests of a leaked key can be told from the identity's others.
+// ID to the request's logs.
 func (a *Authenticator) Authenticate(r *http.Request) (authn.Principal, error) {
 	presented := r.Header.Get(keyHeader)
 	if presented == "" {
 		return authn.Principal{}, authn.ErrNoCredentials
 	}
 
-	key, err := a.service.Authenticate(r.Context(), presented)
+	return authenticateKey(r, a.service, presented)
+}
+
+// authenticateKey returns the principal of the presented API key, and adds the API key's ID to the
+// request's logs, so that the requests of a leaked key can be told from the identity's others.
+func authenticateKey(r *http.Request, svc service.APIKeyService, presented string) (authn.Principal, error) {
+	key, err := svc.Authenticate(r.Context(), presented)
 	switch {
 	case err == nil:
 		middleware.AddLogAttrs(r.Context(), slog.String("api_key_id", key.ID.String()))
