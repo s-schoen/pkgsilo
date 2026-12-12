@@ -10,8 +10,9 @@ default_stages = ["pre-commit"]
 repo = "builtin"
 hooks = [
   { id = "trailing-whitespace" },
-  # The golden Packages files end with the blank line that each stanza's end writes, which the test compares byte for byte.
-  { id = "end-of-file-fixer", exclude = '^core/repoindex/deb/testdata/' },
+  # The repository indexes' golden files are compared byte for byte: the Packages files end with the blank line that
+  # each stanza's end writes, and the rpm-md files without a line break, as createrepo_c writes them.
+  { id = "end-of-file-fixer", exclude = '^core/repoindex/(deb|rpm)/testdata/' },
   { id = "mixed-line-ending", args = ["--fix=lf"] },
   { id = "check-yaml" },
   { id = "check-toml" },
