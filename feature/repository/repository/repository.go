@@ -31,6 +31,10 @@ type Repository interface {
 	// writes no other column, so that concurrent patches of other fields are kept. It returns
 	// ErrSigningKeyNotFound for a signing key that doesn't exist.
 	Patch(ctx context.Context, patch Patch) (Record, bool, error)
+	// Lock locks the record with the given ID against the writes of other transactions until the transaction in
+	// ctx ends, as Update and Patch do, without blocking the records that refer to it. It returns ErrNotFound for
+	// a missing record.
+	Lock(ctx context.Context, id uuid.UUID) error
 	// Delete removes the record with the given ID and its distribution records.
 	Delete(ctx context.Context, id uuid.UUID) error
 	// InsertDistribution stores a new distribution record and returns it as stored.
@@ -180,6 +184,20 @@ type updatedRow struct {
 	Record
 
 	SigningKeyChanged bool `db:"signing_key_changed"`
+}
+
+// Lock locks the record with the given ID with the lock that an update of a column other than its key takes.
+func (r *PostgresRepository) Lock(ctx context.Context, id uuid.UUID) error {
+	var locked bool
+	err := r.querier(ctx).GetContext(ctx, &locked, `SELECT true FROM repositories WHERE id = $1 FOR NO KEY UPDATE`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("lock repository: %w", ErrNotFound)
+	}
+	if err != nil {
+		return fmt.Errorf("lock repository: %w", err)
+	}
+
+	return nil
 }
 
 // Delete removes the record with the given ID and, by the foreign key's cascade, its distribution records.

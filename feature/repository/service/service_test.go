@@ -1077,16 +1077,22 @@ func TestRepositoryService_SigningKeyFieldDenied(t *testing.T) {
 	}
 }
 
-// TestRepositoryService_Delete checks that the repository's files are removed after its record.
+// TestRepositoryService_Delete checks that the repository's row and then the indexes are locked before its records
+// are deleted, in one transaction, and that its files are removed only once the transaction committed.
 func TestRepositoryService_Delete(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
-	svc, repo, files := newTestServiceWithFiles(t, authorizer)
-	expectAllowed(repo, decider, actions.Delete())
-	deleted := repo.EXPECT().Delete(mock.Anything, stored.ID).Return(nil).Call
-	files.EXPECT().RemoveRepositoryFiles(mock.Anything, stored.ID).Return(nil).NotBefore(deleted)
+	svc, m := newTestServiceWithMocks(t, authorizer)
+	expectAllowed(m.repo, decider, actions.Delete())
+	locked := m.repo.EXPECT().Lock(inTx, stored.ID).Return(nil).Call
+	indexesLocked := m.indexer.EXPECT().LockAll(inTx, stored.ID).Return(nil).NotBefore(locked)
+	m.repo.EXPECT().Delete(inTx, stored.ID).Return(nil).NotBefore(indexesLocked)
 
-	assert.NoError(t, svc.Delete(t.Context(), actor, stored.ID))
+	require.NoError(t, svc.Delete(t.Context(), actor, stored.ID))
+
+	// The mock fails the test on files removed before.
+	m.files.EXPECT().RemoveRepositoryFiles(mock.Anything, stored.ID).Return(nil).Once()
+	m.tx.commit(t.Context())
 }
 
 // TestRepositoryService_Delete_RemoveFilesFails checks that files that can't be removed are logged and don't
@@ -1094,15 +1100,18 @@ func TestRepositoryService_Delete(t *testing.T) {
 func TestRepositoryService_Delete_RemoveFilesFails(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
-	svc, repo, files := newTestServiceWithFiles(t, authorizer)
+	svc, m := newTestServiceWithMocks(t, authorizer)
 	logger, logs := loggertest.NewJSON()
 	svc.logger = logger
-	expectAllowed(repo, decider, actions.Delete())
-	repo.EXPECT().Delete(mock.Anything, stored.ID).Return(nil)
+	expectAllowed(m.repo, decider, actions.Delete())
+	m.repo.EXPECT().Lock(inTx, stored.ID).Return(nil)
+	m.indexer.EXPECT().LockAll(inTx, stored.ID).Return(nil)
+	m.repo.EXPECT().Delete(inTx, stored.ID).Return(nil)
 	errDisk := errors.New("read-only file system")
-	files.EXPECT().RemoveRepositoryFiles(mock.Anything, stored.ID).Return(errDisk)
+	m.files.EXPECT().RemoveRepositoryFiles(mock.Anything, stored.ID).Return(errDisk)
 
 	require.NoError(t, svc.Delete(t.Context(), actor, stored.ID))
+	m.tx.commit(t.Context())
 
 	entries := loggertest.Entries(t, logs)
 	require.Len(t, entries, 1)
@@ -1111,15 +1120,37 @@ func TestRepositoryService_Delete_RemoveFilesFails(t *testing.T) {
 	assert.Equal(t, errDisk.Error(), entries[0]["error"])
 }
 
-// TestRepositoryService_Delete_Fails checks that the files stay when the record can't be deleted.
+// TestRepositoryService_Delete_Fails checks that nothing is deleted when a lock fails, and that the files stay when
+// the record can't be deleted.
 func TestRepositoryService_Delete_Fails(t *testing.T) {
 	t.Parallel()
-	authorizer, decider := newDeciding(t)
-	svc, repo := newTestServiceWith(t, authorizer)
-	expectAllowed(repo, decider, actions.Delete())
-	repo.EXPECT().Delete(mock.Anything, stored.ID).Return(errDB)
+	tests := map[string]func(m testMocks){
+		"lock": func(m testMocks) {
+			m.repo.EXPECT().Lock(inTx, stored.ID).Return(errDB)
+		},
+		"lock indexes": func(m testMocks) {
+			m.repo.EXPECT().Lock(inTx, stored.ID).Return(nil)
+			m.indexer.EXPECT().LockAll(inTx, stored.ID).Return(errDB)
+		},
+		"delete": func(m testMocks) {
+			m.repo.EXPECT().Lock(inTx, stored.ID).Return(nil)
+			m.indexer.EXPECT().LockAll(inTx, stored.ID).Return(nil)
+			m.repo.EXPECT().Delete(inTx, stored.ID).Return(errDB)
+		},
+	}
+	for name, expect := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on a call that they don't expect.
+			svc, m := newTestServiceWithMocks(t, authorizer)
+			expectAllowed(m.repo, decider, actions.Delete())
+			expect(m)
 
-	assert.ErrorIs(t, svc.Delete(t.Context(), actor, stored.ID), errDB)
+			require.ErrorIs(t, svc.Delete(t.Context(), actor, stored.ID), errDB)
+			assert.Empty(t, m.tx.committed)
+		})
+	}
 }
 
 // TestRepositoryService_Get_DistributionActions checks that allowedActions holds the actions on the
@@ -1444,8 +1475,7 @@ func TestRepositoryService_ChangesSigningKey(t *testing.T) {
 				m.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
 				m.keys.EXPECT().CheckUse(mock.Anything, actor, otherKeyID).Return(nil)
 				if tt.changed {
-					m.repo.EXPECT().ListDistributionNames(inTx, stored.ID).Return([]string{"bookworm", "trixie"}, nil)
-					m.indexer.EXPECT().Rebuild(inTx, stored.ID, []string{"bookworm", "trixie"}).Return(tt.buildErr)
+					m.indexer.EXPECT().RebuildAll(inTx, stored.ID).Return(tt.buildErr)
 				}
 
 				err := write(svc, m, tt.changed)
@@ -1460,36 +1490,32 @@ func TestRepositoryService_ChangesSigningKey(t *testing.T) {
 	}
 }
 
-// TestRepositoryService_DeleteDistribution checks that the index's files of a deleted distribution are removed
-// only once the transaction committed, and that a failure to remove them is logged and doesn't fail the delete.
+// TestRepositoryService_DeleteDistribution checks that the index is readied for the deletion, which locks it,
+// before the distribution's record is deleted, in one transaction.
 func TestRepositoryService_DeleteDistribution(t *testing.T) {
 	t.Parallel()
-	for _, removeErr := range []error{nil, errDB} {
-		t.Run(fmt.Sprint(removeErr), func(t *testing.T) {
-			t.Parallel()
-			authorizer, decider := newDeciding(t)
-			svc, m := newTestServiceWithMocks(t, authorizer)
-			logger, logs := loggertest.NewJSON()
-			svc.logger = logger
-			expectAllowed(m.repo, decider, actionDeleteDistribution)
-			m.repo.EXPECT().DeleteDistribution(inTx, stored.ID, "bookworm").Return(nil)
+	authorizer, decider := newDeciding(t)
+	svc, m := newTestServiceWithMocks(t, authorizer)
+	expectAllowed(m.repo, decider, actionDeleteDistribution)
+	removed := m.indexer.EXPECT().RemoveDistribution(inTx, stored.ID, "bookworm").Return(nil).Call
+	m.repo.EXPECT().DeleteDistribution(inTx, stored.ID, "bookworm").Return(nil).NotBefore(removed)
 
-			require.NoError(t, svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm"))
+	require.NoError(t, svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm"))
+}
 
-			// The mock fails the test on files removed before.
-			m.indexer.EXPECT().RemoveDistribution(mock.Anything, stored.ID, "bookworm").Return(removeErr).Once()
-			m.tx.commit(t.Context())
-			entries := loggertest.Entries(t, logs)
-			if removeErr == nil {
-				assert.Empty(t, entries)
-				return
-			}
-			require.Len(t, entries, 1)
-			assert.Equal(t, "ERROR", entries[0]["level"])
-			assert.Equal(t, "bookworm", entries[0]["distribution"])
-			assert.Equal(t, errDB.Error(), entries[0]["error"])
-		})
-	}
+// TestRepositoryService_DeleteDistribution_RemoveFails checks that a distribution whose index can't be readied
+// for the deletion, such as a missing one, isn't deleted.
+func TestRepositoryService_DeleteDistribution_RemoveFails(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mock fails the test on a deletion.
+	svc, m := newTestServiceWithMocks(t, authorizer)
+	expectAllowed(m.repo, decider, actionDeleteDistribution)
+	m.indexer.EXPECT().RemoveDistribution(inTx, stored.ID, "bookworm").Return(ErrDistributionNotFound)
+
+	err := svc.DeleteDistribution(t.Context(), actor, stored.ID, "bookworm")
+
+	assert.ErrorIs(t, err, ErrDistributionNotFound)
 }
 
 func TestRepositoryService_DistributionNames(t *testing.T) {
@@ -1701,8 +1727,14 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
 		return svc.Delete(ctx, actor, stored.ID)
 	}
+	delLock := func(ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().Lock(mock.Anything, stored.ID).Return(repoErr)
+		return svc.Delete(ctx, actor, stored.ID)
+	}
 	del := func(ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error) error {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().Lock(mock.Anything, stored.ID).Return(nil)
 		repo.EXPECT().Delete(mock.Anything, stored.ID).Return(repoErr)
 		return svc.Delete(ctx, actor, stored.ID)
 	}
@@ -1805,6 +1837,9 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		{name: "patch unexpected", call: patchCall, repoErr: errDB, wantErr: errDB},
 		{name: "delete get not found", call: delGet, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
 		{name: "delete get unexpected", call: delGet, repoErr: errDB, wantErr: errDB},
+		// Deleted after it was read.
+		{name: "delete lock not found", call: delLock, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
+		{name: "delete lock unexpected", call: delLock, repoErr: errDB, wantErr: errDB},
 		{name: "delete not found", call: del, repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound},
 		{name: "delete unexpected", call: del, repoErr: errDB, wantErr: errDB},
 		{
@@ -1865,9 +1900,11 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			svc, repo := newTestService(t)
+			svc, m := newTestServiceWithMocks(t, authz.AllowAll())
+			m.indexer.EXPECT().LockAll(inTx, stored.ID).Return(nil).Maybe()
+			m.indexer.EXPECT().RemoveDistribution(inTx, stored.ID, "bookworm").Return(nil).Maybe()
 			// The repository wraps its errors with context.
-			err := tt.call(t.Context(), svc, repo, fmt.Errorf("query: %w", tt.repoErr))
+			err := tt.call(t.Context(), svc, m.repo, fmt.Errorf("query: %w", tt.repoErr))
 
 			servicetest.AssertTranslated(t, err, tt.wantErr, tt.repoErr)
 		})

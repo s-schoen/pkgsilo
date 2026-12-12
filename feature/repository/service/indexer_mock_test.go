@@ -47,6 +47,63 @@ func (_m *MockIndexer) EXPECT() *MockIndexer_Expecter {
 	return &MockIndexer_Expecter{mock: &_m.Mock}
 }
 
+// LockAll provides a mock function for the type MockIndexer
+func (_mock *MockIndexer) LockAll(ctx context.Context, repositoryID uuid.UUID) error {
+	ret := _mock.Called(ctx, repositoryID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LockAll")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) error); ok {
+		r0 = returnFunc(ctx, repositoryID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockIndexer_LockAll_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LockAll'
+type MockIndexer_LockAll_Call struct {
+	*mock.Call
+}
+
+// LockAll is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+func (_e *MockIndexer_Expecter) LockAll(ctx any, repositoryID any) *MockIndexer_LockAll_Call {
+	return &MockIndexer_LockAll_Call{Call: _e.mock.On("LockAll", ctx, repositoryID)}
+}
+
+func (_c *MockIndexer_LockAll_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID)) *MockIndexer_LockAll_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockIndexer_LockAll_Call) Return(err error) *MockIndexer_LockAll_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockIndexer_LockAll_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID) error) *MockIndexer_LockAll_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Rebuild provides a mock function for the type MockIndexer
 func (_mock *MockIndexer) Rebuild(ctx context.Context, repositoryID uuid.UUID, distributions []string) error {
 	ret := _mock.Called(ctx, repositoryID, distributions)
@@ -106,6 +163,63 @@ func (_c *MockIndexer_Rebuild_Call) Return(err error) *MockIndexer_Rebuild_Call 
 }
 
 func (_c *MockIndexer_Rebuild_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, distributions []string) error) *MockIndexer_Rebuild_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RebuildAll provides a mock function for the type MockIndexer
+func (_mock *MockIndexer) RebuildAll(ctx context.Context, repositoryID uuid.UUID) error {
+	ret := _mock.Called(ctx, repositoryID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RebuildAll")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) error); ok {
+		r0 = returnFunc(ctx, repositoryID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockIndexer_RebuildAll_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RebuildAll'
+type MockIndexer_RebuildAll_Call struct {
+	*mock.Call
+}
+
+// RebuildAll is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+func (_e *MockIndexer_Expecter) RebuildAll(ctx any, repositoryID any) *MockIndexer_RebuildAll_Call {
+	return &MockIndexer_RebuildAll_Call{Call: _e.mock.On("RebuildAll", ctx, repositoryID)}
+}
+
+func (_c *MockIndexer_RebuildAll_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID)) *MockIndexer_RebuildAll_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockIndexer_RebuildAll_Call) Return(err error) *MockIndexer_RebuildAll_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockIndexer_RebuildAll_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID) error) *MockIndexer_RebuildAll_Call {
 	_c.Call.Return(run)
 	return _c
 }

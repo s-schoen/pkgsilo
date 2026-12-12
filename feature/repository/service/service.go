@@ -107,13 +107,26 @@ type FileRemover interface {
 
 // Indexer builds the indexes of the distributions, the files that package clients read, as the repository service
 // needs it. The index feature implements it, so that it may need the repository service without an import cycle.
+//
+// A change locks a repository's row, if it writes it, before the indexes of its distributions, and those before it
+// deletes the rows: a build that holds the lock of an index stores rows that refer to the repository and the
+// distribution, which wait for a deletion of theirs, and a change of the signing key holds the repository's row
+// while it rebuilds every index.
 type Indexer interface {
 	// Rebuild builds a new version of the index of each of the distributions with the given names of the
 	// repository with the given ID, in the transaction in ctx, so that it commits with the change that caused it.
 	// It returns a *SigningKeyExpiredError if the repository's signing key has expired.
 	Rebuild(ctx context.Context, repositoryID uuid.UUID, distributions []string) error
-	// RemoveDistribution removes the files of every version of the index of the distribution with the name of the
-	// repository with the given ID, once the distribution is gone. A distribution without files is not an error.
+	// RebuildAll builds a new version of the index of every distribution of the repository with the given ID, as
+	// Rebuild does, skipping one that's deleted while it waits for the lock of the index.
+	RebuildAll(ctx context.Context, repositoryID uuid.UUID) error
+	// LockAll locks the index of every distribution of the repository with the given ID until the transaction in
+	// ctx ends.
+	LockAll(ctx context.Context, repositoryID uuid.UUID) error
+	// RemoveDistribution locks the index of the distribution with the name of the repository with the given ID
+	// for the distribution's deletion, which the caller runs next in the transaction in ctx, and removes the files
+	// of every version of the index once the transaction commits. It returns ErrDistributionNotFound for a
+	// missing distribution.
 	RemoveDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error
 }
 
@@ -384,13 +397,28 @@ func (s *repositoryService) Delete(ctx context.Context, actor, id uuid.UUID) err
 		return fmt.Errorf("delete repository: %w", err)
 	}
 
-	// The rows go first, with the database's cascade, so that no package is left without its file.
-	if err := s.repo.Delete(ctx, id); err != nil {
-		return fmt.Errorf("delete repository: %w", translateError(err))
-	}
-	if err := s.files.RemoveRepositoryFiles(ctx, id); err != nil {
-		s.logger.ErrorContext(ctx, "the files of a deleted repository are left behind",
-			"error", err, "repository_id", id)
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
+		// The row, then the indexes, then the rows go, as the Indexer describes.
+		if err := s.repo.Lock(ctx, id); err != nil {
+			return translateError(err)
+		}
+		if err := s.indexer.LockAll(ctx, id); err != nil {
+			return fmt.Errorf("lock indexes: %w", err)
+		}
+		// The rows go first, with the database's cascade, so that no package is left without its file.
+		if err := s.repo.Delete(ctx, id); err != nil {
+			return translateError(err)
+		}
+		s.tx.AfterCommit(ctx, func(ctx context.Context) {
+			if err := s.files.RemoveRepositoryFiles(ctx, id); err != nil {
+				s.logger.ErrorContext(ctx, "the files of a deleted repository are left behind",
+					"error", err, "repository_id", id)
+			}
+		})
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("delete repository: %w", err)
 	}
 
 	return nil
@@ -490,16 +518,14 @@ func (s *repositoryService) DeleteDistribution(
 	}
 
 	err = s.tx.Run(ctx, func(ctx context.Context) error {
-		// The index's rows go with the distribution's, and its files once they're gone for good.
+		// The index is locked before the distribution's row goes, as the Indexer describes. The index's rows go
+		// with the distribution's, and its files once they're gone for good.
+		if err := s.indexer.RemoveDistribution(ctx, repositoryID, name); err != nil {
+			return fmt.Errorf("remove index: %w", err)
+		}
 		if err := s.repo.DeleteDistribution(ctx, repositoryID, name); err != nil {
 			return translateError(err)
 		}
-		s.tx.AfterCommit(ctx, func(ctx context.Context) {
-			if err := s.indexer.RemoveDistribution(ctx, repositoryID, name); err != nil {
-				s.logger.ErrorContext(ctx, "the index files of a deleted distribution are left behind",
-					"error", err, "repository_id", repositoryID, "distribution", name)
-			}
-		})
 		return nil
 	})
 	if err != nil {
@@ -605,12 +631,11 @@ func (s *repositoryService) resign(ctx context.Context, id uuid.UUID, changed bo
 	if !changed {
 		return nil
 	}
-	names, err := s.repo.ListDistributionNames(ctx, id)
-	if err != nil {
-		return fmt.Errorf("list distribution names: %w", err)
+	if err := s.indexer.RebuildAll(ctx, id); err != nil {
+		return fmt.Errorf("rebuild indexes: %w", err)
 	}
 
-	return s.rebuild(ctx, id, names)
+	return nil
 }
 
 // rebuild rebuilds the indexes of the distributions with the given names of the repository with the given ID.
