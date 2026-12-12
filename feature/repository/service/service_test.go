@@ -58,6 +58,8 @@ var (
 		UpdatedAt:      authz.Visible(stored.UpdatedAt),
 		AllowedActions: authz.AllowedActions(actions.Allowable()),
 	}
+	// createdRepository is storedRepository as Create returns it: a new repository has no distribution to pull.
+	createdRepository = withoutPull(storedRepository)
 	// storedResource is stored as a resource of decisions.
 	storedResource = authz.Resource{Type: "Repository", ID: stored.ID}
 
@@ -154,13 +156,40 @@ func (tx *testTx) commit(ctx context.Context) {
 // txKey is the key of the value that the test transactor puts into the context of fn.
 type txKey struct{}
 
-// inTx matches the context of a call in the test transactor's transaction.
-var inTx = mock.MatchedBy(func(ctx context.Context) bool { return ctx.Value(txKey{}) != nil })
+// inTx matches the context of a call in the test transactor's transaction, and notInTx that of one outside.
+var (
+	inTx    = mock.MatchedBy(func(ctx context.Context) bool { return ctx.Value(txKey{}) != nil })
+	notInTx = mock.MatchedBy(func(ctx context.Context) bool { return ctx.Value(txKey{}) == nil })
+)
 
-// newTestServiceWithMocks returns a service that asks authorizer, on a mock repository, file remover, indexer and
+// defaultDistributions are the distributions of every repository of the mock repository that
+// newTestServiceWithMocks returns, outside the transaction, unless a test expects others, for hinting
+// repository:pull.
+var defaultDistributions = []string{"bookworm"}
+
+// newTestServiceWithMocks returns a service like newBareTestService, whose repository returns
+// defaultDistributions as the distributions of every repository outside the transaction.
+func newTestServiceWithMocks(t *testing.T, authorizer authz.Authorizer) (*repositoryService, testMocks) {
+	t.Helper()
+
+	svc, m := newBareTestService(t, authorizer)
+	m.repo.EXPECT().ListDistributionNames(notInTx, mock.Anything).Return(defaultDistributions, nil).Maybe()
+	m.repo.EXPECT().ListDistributionNamesOf(notInTx, mock.Anything).RunAndReturn(
+		func(_ context.Context, ids []uuid.UUID) (map[uuid.UUID][]string, error) {
+			names := make(map[uuid.UUID][]string, len(ids))
+			for _, id := range ids {
+				names[id] = defaultDistributions
+			}
+			return names, nil
+		}).Maybe()
+
+	return svc, m
+}
+
+// newBareTestService returns a service that asks authorizer, on a mock repository, file remover, indexer and
 // signing keys, which fail a test that they aren't expected to be called in, and a transactor that runs fn with a
 // context that inTx matches, and keeps the hooks.
-func newTestServiceWithMocks(t *testing.T, authorizer authz.Authorizer) (*repositoryService, testMocks) {
+func newBareTestService(t *testing.T, authorizer authz.Authorizer) (*repositoryService, testMocks) {
 	t.Helper()
 
 	m := testMocks{
@@ -219,6 +248,15 @@ func isReadField(action authz.Action) bool {
 func expectAllowed(repo *mocks.MockRepository, decider *authzmocks.MockDecider, action authz.Action) {
 	expectReadable(repo, decider)
 	decider.EXPECT().Can(action, storedResource).Return(true, nil)
+}
+
+// withoutPull returns the repository without repository:pull in its allowed actions.
+func withoutPull(repo Repository) Repository {
+	repo.AllowedActions = slices.DeleteFunc(slices.Clone(repo.AllowedActions), func(name string) bool {
+		return name == actionPull.Name()
+	})
+
+	return repo
 }
 
 // newRecords returns stored records with the given IDs' last bytes, in order, each named after its byte.
@@ -345,7 +383,7 @@ func TestRepositoryService_Create(t *testing.T) {
 				UpdatedAt:   now,
 			}, inserted)
 			// The repository as stored is returned, not the one sent to the repository.
-			assert.Equal(t, storedRepository, got)
+			assert.Equal(t, createdRepository, got)
 		})
 	}
 }
@@ -462,7 +500,7 @@ func TestRepositoryService_Create_ReadableFields(t *testing.T) {
 	}{
 		{
 			name: "all", canRead: true, readable: actions.ReadFields().Fields(), allowed: actions.Allowable(),
-			want: storedRepository,
+			want: createdRepository,
 		},
 		{
 			name: "some", canRead: true, readable: []string{"name"}, allowed: []string{"repository:delete"},
@@ -1103,6 +1141,175 @@ func TestRepositoryService_Get_DistributionActions(t *testing.T) {
 	}, got.AllowedActions)
 }
 
+// pullIn returns repository:pull with the distribution as its context.
+func pullIn(distribution string) authz.Action {
+	return authz.NewAction("repository:pull").WithContext("distribution").
+		With(authz.Context{"distribution": distribution})
+}
+
+// TestRepositoryService_Get_PullHints checks that repository:pull is hinted with each of the repository's
+// distributions until one allows it, and isn't allowed for a repository without distributions.
+func TestRepositoryService_Get_PullHints(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		distributions []string
+		allowed       []authz.Action
+		wantHinted    []authz.Action
+		wantAllowed   authz.AllowedActions
+	}{
+		{
+			name:          "pull from one",
+			distributions: []string{"bookworm", "trixie", "unstable"},
+			allowed:       []authz.Action{pullIn("trixie")},
+			wantHinted:    []authz.Action{pullIn("bookworm"), pullIn("trixie")},
+			wantAllowed:   authz.AllowedActions{"repository:pull"},
+		},
+		{
+			name:          "pull from none",
+			distributions: []string{"bookworm", "trixie"},
+			wantHinted:    []authz.Action{pullIn("bookworm"), pullIn("trixie")},
+			wantAllowed:   authz.AllowedActions{},
+		},
+		{name: "no distributions", distributions: []string{}, wantAllowed: authz.AllowedActions{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, m := newBareTestService(t, authorizer)
+			expectReadable(m.repo, decider)
+			m.repo.EXPECT().ListDistributionNames(mock.Anything, stored.ID).Return(tt.distributions, nil)
+			servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource)
+			var hinted []authz.Action
+			decider.EXPECT().Hint(mock.Anything, storedResource).RunAndReturn(
+				func(action authz.Action, _ authz.Resource) (bool, error) {
+					if len(action.ContextMembers()) == 0 {
+						return false, nil
+					}
+					hinted = append(hinted, action)
+					return slices.ContainsFunc(tt.allowed, func(a authz.Action) bool {
+						return assert.ObjectsAreEqual(a, action)
+					}), nil
+				})
+
+			got, err := svc.Get(t.Context(), actor, stored.ID)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantAllowed, got.AllowedActions)
+			assert.Equal(t, tt.wantHinted, hinted)
+		})
+	}
+}
+
+// TestRepositoryService_List_PullHints checks that a list loads the distributions of the rows on its page in one
+// call, and hints repository:pull of each row with its own.
+func TestRepositoryService_List_PullHints(t *testing.T) {
+	t.Parallel()
+	recs := newRecords(1, 2, 3)
+	authorizer := authzmocks.NewMockAuthorizer(t)
+	decider := authzmocks.NewMockDecider(t)
+	authorizer.EXPECT().For(mock.Anything, actor).Return(decider, nil)
+	svc, m := newBareTestService(t, authorizer)
+	m.repo.EXPECT().ListAll(mock.Anything).Return(recs, nil)
+	decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil)
+	// The page holds the first two rows only.
+	m.repo.EXPECT().ListDistributionNamesOf(mock.Anything, []uuid.UUID{recs[0].ID, recs[1].ID}).
+		Return(map[uuid.UUID][]string{recs[1].ID: {"trixie"}}, nil).Once()
+	decider.EXPECT().Hint(mock.Anything, mock.Anything).RunAndReturn(
+		func(action authz.Action, resource authz.Resource) (bool, error) {
+			return assert.ObjectsAreEqual(pullIn("trixie"), action) && resource.ID == recs[1].ID, nil
+		})
+
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 2)
+	require.NoError(t, err)
+
+	require.Len(t, got.Items, 2)
+	assert.Empty(t, got.Items[0].AllowedActions)
+	assert.Equal(t, authz.AllowedActions{"repository:pull"}, got.Items[1].AllowedActions)
+}
+
+// TestRepositoryService_Pullable checks that a repository is found by its name, with the distributions that the
+// actor may pull, without checking that it may read the repository.
+func TestRepositoryService_Pullable(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, m := newBareTestService(t, authorizer)
+	m.repo.EXPECT().GetByName(mock.Anything, "public").Return(stored, nil)
+	m.repo.EXPECT().ListDistributionNames(mock.Anything, stored.ID).
+		Return([]string{"bookworm", "trixie", "unstable"}, nil)
+	decider.EXPECT().Can(pullIn("bookworm"), storedResource).Return(true, nil).Once()
+	decider.EXPECT().Can(pullIn("trixie"), storedResource).Return(false, nil).Once()
+	decider.EXPECT().Can(pullIn("unstable"), storedResource).Return(true, nil).Once()
+
+	got, err := svc.Pullable(t.Context(), actor, "public")
+	require.NoError(t, err)
+
+	assert.Equal(t, Pullable{
+		ID: stored.ID, Format: FormatRPM, SigningKeyID: stored.SigningKeyID, UpdatedAt: stored.UpdatedAt,
+		Distributions: []string{"bookworm", "unstable"},
+	}, got)
+}
+
+// TestRepositoryService_Pullable_NotFound checks that a repository that the actor may pull no distribution of is
+// reported like a missing one.
+func TestRepositoryService_Pullable_NotFound(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		getErr        error
+		distributions []string
+	}{
+		{name: "missing", getErr: repository.ErrNotFound},
+		{name: "denied", distributions: []string{"bookworm", "trixie"}},
+		{name: "no distributions", distributions: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, m := newBareTestService(t, authorizer)
+			m.repo.EXPECT().GetByName(mock.Anything, "public").Return(stored, tt.getErr)
+			if tt.getErr == nil {
+				m.repo.EXPECT().ListDistributionNames(mock.Anything, stored.ID).Return(tt.distributions, nil)
+				decider.EXPECT().Can(mock.Anything, storedResource).Return(false, nil).Maybe()
+			}
+
+			_, err := svc.Pullable(t.Context(), actor, "public")
+
+			assert.ErrorIs(t, err, ErrRepositoryNotFound)
+		})
+	}
+}
+
+// TestRepositoryService_Pullable_Fails checks that a failed load or decision fails the call, rather than counting
+// as a denial.
+func TestRepositoryService_Pullable_Fails(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name                string
+		namesErr, decideErr error
+	}{
+		{name: "names", namesErr: errDB},
+		{name: "decision", decideErr: errDB},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, m := newBareTestService(t, authorizer)
+			m.repo.EXPECT().GetByName(mock.Anything, "public").Return(stored, nil)
+			m.repo.EXPECT().ListDistributionNames(mock.Anything, stored.ID).Return([]string{"bookworm"}, tt.namesErr)
+			decider.EXPECT().Can(mock.Anything, storedResource).Return(false, tt.decideErr).Maybe()
+
+			_, err := svc.Pullable(t.Context(), actor, "public")
+
+			require.ErrorIs(t, err, errDB)
+			assert.NotErrorIs(t, err, ErrRepositoryNotFound)
+		})
+	}
+}
+
 // TestRepositoryService_CreateDistribution checks that a new distribution is stored with an index, built in the
 // same transaction.
 func TestRepositoryService_CreateDistribution(t *testing.T) {
@@ -1288,7 +1495,8 @@ func TestRepositoryService_DeleteDistribution(t *testing.T) {
 func TestRepositoryService_DistributionNames(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
-	svc, repo := newTestServiceWith(t, authorizer)
+	svc, m := newBareTestService(t, authorizer)
+	repo := m.repo
 	expectAllowed(repo, decider, actionReadDistributions)
 	repo.EXPECT().ListDistributionNames(mock.Anything, stored.ID).Return([]string{"bookworm", "trixie"}, nil)
 
@@ -1304,7 +1512,8 @@ func TestRepositoryService_DistributionNames_Hidden(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
 	// The repository mock fails the test on loading the names.
-	svc, repo := newTestServiceWith(t, authorizer)
+	svc, m := newBareTestService(t, authorizer)
+	repo := m.repo
 	expectReadable(repo, decider)
 	decider.EXPECT().Can(actionReadDistributions, storedResource).Return(false, nil)
 
@@ -1318,7 +1527,8 @@ func TestRepositoryService_DistributionNames_Hidden(t *testing.T) {
 func TestRepositoryService_DistributionNames_Error(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
-	svc, repo := newTestServiceWith(t, authorizer)
+	svc, m := newBareTestService(t, authorizer)
+	repo := m.repo
 	expectAllowed(repo, decider, actionReadDistributions)
 	repo.EXPECT().ListDistributionNames(mock.Anything, stored.ID).Return(nil, assert.AnError)
 

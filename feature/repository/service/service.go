@@ -80,6 +80,11 @@ type RepositoryService interface {
 	// that refer to distributions, such as the packages published in them, which report a distribution that the
 	// actor may not read like a missing one.
 	DistributionNames(ctx context.Context, actor, repositoryID uuid.UUID) ([]string, error)
+	// Pullable returns the repository with the given name with the distributions that the actor may pull, for
+	// the features that serve package clients, such as the indexes. Pulling doesn't need reading the
+	// repository. It returns ErrRepositoryNotFound for a missing repository and for one that has no
+	// distribution that the actor may pull, so that a denial looks like a missing repository.
+	Pullable(ctx context.Context, actor uuid.UUID, name string) (Pullable, error)
 }
 
 // SigningKeys are the signing keys that repositories link, as the repository service needs them. The signing key
@@ -209,7 +214,7 @@ func (s *repositoryService) Get(ctx context.Context, actor, id uuid.UUID) (Repos
 		return Repository{}, fmt.Errorf("get repository: %w", err)
 	}
 
-	access, err := actions.Access(decider, toResource(id))
+	access, err := s.access(ctx, decider, id)
 	if err != nil {
 		return Repository{}, fmt.Errorf("get repository: %w", err)
 	}
@@ -246,9 +251,17 @@ func (s *repositoryService) List(
 
 	// Only the fields of the rows on the page are checked.
 	page := pagination.FromAll(readable, offset, limit)
+	ids := make([]uuid.UUID, len(page.Items))
+	for i, rec := range page.Items {
+		ids[i] = rec.ID
+	}
+	names, err := s.repo.ListDistributionNamesOf(ctx, ids)
+	if err != nil {
+		return pagination.Page[Repository]{}, fmt.Errorf("list repositories: %w", err)
+	}
 	repositories := make([]Repository, len(page.Items))
 	for i, rec := range page.Items {
-		access, err := actions.Access(decider, toResource(rec.ID))
+		access, err := actions.AccessWith(decider, toResource(rec.ID), pullContexts(names[rec.ID]))
 		if err != nil {
 			return pagination.Page[Repository]{}, fmt.Errorf("list repositories: %w", err)
 		}
@@ -280,7 +293,7 @@ func (s *repositoryService) Replace(
 	}
 
 	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
-	access, err := actions.Access(decider, toResource(id))
+	access, err := s.access(ctx, decider, id)
 	if err != nil {
 		return Repository{}, fmt.Errorf("replace repository: %w", err)
 	}
@@ -331,7 +344,7 @@ func (s *repositoryService) Patch(
 	}
 
 	// Checked before writing, so that a failed decision can't fail a request whose write succeeded.
-	access, err := actions.Access(decider, toResource(id))
+	access, err := s.access(ctx, decider, id)
 	if err != nil {
 		return Repository{}, fmt.Errorf("patch repository: %w", err)
 	}
@@ -518,6 +531,72 @@ func (s *repositoryService) DistributionNames(
 	}
 
 	return names, nil
+}
+
+func (s *repositoryService) Pullable(ctx context.Context, actor uuid.UUID, name string) (Pullable, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return Pullable{}, fmt.Errorf("get pullable repository: %w", err)
+	}
+
+	rec, err := s.repo.GetByName(ctx, name)
+	if err != nil {
+		return Pullable{}, fmt.Errorf("get pullable repository: %w", translateError(err))
+	}
+	names, err := s.repo.ListDistributionNames(ctx, rec.ID)
+	if err != nil {
+		return Pullable{}, fmt.Errorf("get pullable repository: %w", err)
+	}
+
+	pullable := Pullable{
+		ID: rec.ID, Format: rec.Format, SigningKeyID: rec.SigningKeyID, UpdatedAt: rec.UpdatedAt,
+		Distributions: []string{},
+	}
+	for _, distribution := range names {
+		can, err := decider.Can(withDistribution(actionPull, distribution), toResource(rec.ID))
+		if err != nil {
+			return Pullable{}, fmt.Errorf("get pullable repository: check pull: %w", err)
+		}
+		if can {
+			pullable.Distributions = append(pullable.Distributions, distribution)
+		}
+	}
+	if len(pullable.Distributions) == 0 {
+		return Pullable{}, fmt.Errorf("get pullable repository: %w", ErrRepositoryNotFound)
+	}
+
+	return pullable, nil
+}
+
+// access returns what the decider allows on the repository with the given ID, with repository:pull hinted with
+// each of its distributions.
+func (s *repositoryService) access(ctx context.Context, decider authz.Decider, id uuid.UUID) (authz.Access, error) {
+	names, err := s.repo.ListDistributionNames(ctx, id)
+	if err != nil {
+		return authz.Access{}, fmt.Errorf("list distribution names: %w", err)
+	}
+
+	access, err := actions.AccessWith(decider, toResource(id), pullContexts(names))
+	if err != nil {
+		return authz.Access{}, fmt.Errorf("check access: %w", err)
+	}
+
+	return access, nil
+}
+
+// pullContexts returns the contexts to hint repository:pull with: each of the distributions with the given names.
+func pullContexts(distributions []string) authz.HintContexts {
+	contexts := make([]authz.Context, len(distributions))
+	for i, name := range distributions {
+		contexts[i] = authz.Context{contextDistribution: name}
+	}
+
+	return authz.HintContexts{actionPull.Name(): contexts}
+}
+
+// withDistribution returns repository:pull with the distribution as its context.
+func withDistribution(action authz.Action, distribution string) authz.Action {
+	return action.With(authz.Context{contextDistribution: distribution})
 }
 
 // resign rebuilds the index of every distribution of the repository with the given ID, if its signing key changed,

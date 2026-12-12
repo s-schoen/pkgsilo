@@ -873,6 +873,78 @@ func (_c *MockRepositoryService_Patch_Call) RunAndReturn(run func(ctx context.Co
 	return _c
 }
 
+// Pullable provides a mock function for the type MockRepositoryService
+func (_mock *MockRepositoryService) Pullable(ctx context.Context, actor uuid.UUID, name string) (service.Pullable, error) {
+	ret := _mock.Called(ctx, actor, name)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Pullable")
+	}
+
+	var r0 service.Pullable
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) (service.Pullable, error)); ok {
+		return returnFunc(ctx, actor, name)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) service.Pullable); ok {
+		r0 = returnFunc(ctx, actor, name)
+	} else {
+		r0 = ret.Get(0).(service.Pullable)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, string) error); ok {
+		r1 = returnFunc(ctx, actor, name)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepositoryService_Pullable_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Pullable'
+type MockRepositoryService_Pullable_Call struct {
+	*mock.Call
+}
+
+// Pullable is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - name string
+func (_e *MockRepositoryService_Expecter) Pullable(ctx any, actor any, name any) *MockRepositoryService_Pullable_Call {
+	return &MockRepositoryService_Pullable_Call{Call: _e.mock.On("Pullable", ctx, actor, name)}
+}
+
+func (_c *MockRepositoryService_Pullable_Call) Run(run func(ctx context.Context, actor uuid.UUID, name string)) *MockRepositoryService_Pullable_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepositoryService_Pullable_Call) Return(pullable service.Pullable, err error) *MockRepositoryService_Pullable_Call {
+	_c.Call.Return(pullable, err)
+	return _c
+}
+
+func (_c *MockRepositoryService_Pullable_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, name string) (service.Pullable, error)) *MockRepositoryService_Pullable_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Replace provides a mock function for the type MockRepositoryService
 func (_mock *MockRepositoryService) Replace(ctx context.Context, actor uuid.UUID, id uuid.UUID, in service.RepositoryReplacement) (service.Repository, error) {
 	ret := _mock.Called(ctx, actor, id, in)

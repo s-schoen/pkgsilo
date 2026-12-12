@@ -18,6 +18,8 @@ type Repository interface {
 	Insert(ctx context.Context, rec Record) (Record, error)
 	// Get returns the record with the given ID.
 	Get(ctx context.Context, id uuid.UUID) (Record, error)
+	// GetByName returns the record with the name.
+	GetByName(ctx context.Context, name string) (Record, error)
 	// ListAll returns all records, ordered by creation time.
 	ListAll(ctx context.Context) ([]Record, error)
 	// Update overwrites the description, the signing key, UpdatedBy and UpdatedAt of the record with update.ID
@@ -38,6 +40,9 @@ type Repository interface {
 	ListDistributions(ctx context.Context, repositoryID uuid.UUID, offset, limit int) ([]DistributionRecord, error)
 	// ListDistributionNames returns the names of every distribution of the repository, in order.
 	ListDistributionNames(ctx context.Context, repositoryID uuid.UUID) ([]string, error)
+	// ListDistributionNamesOf returns the names of every distribution of each of the repositories with the given
+	// IDs, in order, by repository ID. A repository without distributions has no entry.
+	ListDistributionNamesOf(ctx context.Context, repositoryIDs []uuid.UUID) (map[uuid.UUID][]string, error)
 	// GetDistribution returns the distribution record with the name from the repository.
 	GetDistribution(ctx context.Context, repositoryID uuid.UUID, name string) (DistributionRecord, error)
 	// DeleteDistribution removes the distribution record with the name from the repository.
@@ -86,6 +91,18 @@ func (r *PostgresRepository) Get(ctx context.Context, id uuid.UUID) (Record, err
 	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+repositoryColumns+` FROM repositories WHERE id = $1`, id)
 	if err != nil {
 		return Record{}, fmt.Errorf("get repository: %w", translateError(err))
+	}
+
+	return rec, nil
+}
+
+// GetByName returns the record with the name.
+func (r *PostgresRepository) GetByName(ctx context.Context, name string) (Record, error) {
+	var rec Record
+	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+repositoryColumns+` FROM repositories WHERE name = $1`,
+		name)
+	if err != nil {
+		return Record{}, fmt.Errorf("get repository by name: %w", translateError(err))
 	}
 
 	return rec, nil
@@ -233,6 +250,32 @@ func (r *PostgresRepository) ListDistributionNames(ctx context.Context, reposito
 	return names, nil
 }
 
+// distributionNameRow is a distribution's name with its repository's ID.
+type distributionNameRow struct {
+	RepositoryID uuid.UUID `db:"repository_id"`
+	Name         string    `db:"name"`
+}
+
+// ListDistributionNamesOf returns the names of the distributions of each of the repositories, in one query.
+func (r *PostgresRepository) ListDistributionNamesOf(
+	ctx context.Context, repositoryIDs []uuid.UUID,
+) (map[uuid.UUID][]string, error) {
+	var rows []distributionNameRow
+	err := r.querier(ctx).SelectContext(ctx, &rows, `
+		SELECT repository_id, name FROM distributions WHERE repository_id = ANY($1)
+		ORDER BY repository_id, name`, nonNil(repositoryIDs))
+	if err != nil {
+		return nil, fmt.Errorf("list distribution names of repositories: %w", err)
+	}
+
+	names := make(map[uuid.UUID][]string)
+	for _, row := range rows {
+		names[row.RepositoryID] = append(names[row.RepositoryID], row.Name)
+	}
+
+	return names, nil
+}
+
 // GetDistribution returns the distribution record with the name from the repository.
 func (r *PostgresRepository) GetDistribution(
 	ctx context.Context, repositoryID uuid.UUID, name string,
@@ -276,4 +319,13 @@ func (r *PostgresRepository) DeleteDistribution(ctx context.Context, repositoryI
 // querier returns the transaction in ctx, or the repository's db outside one.
 func (r *PostgresRepository) querier(ctx context.Context) database.Querier {
 	return database.QuerierFrom(ctx, r.db)
+}
+
+// nonNil returns ids, or an empty slice for nil, which the driver would send as NULL.
+func nonNil(ids []uuid.UUID) []uuid.UUID {
+	if ids == nil {
+		return []uuid.UUID{}
+	}
+
+	return ids
 }
