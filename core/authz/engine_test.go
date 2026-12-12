@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
+	"pkgsilo/core/audit"
 	"pkgsilo/core/database"
 	"pkgsilo/test/databasetest"
 	"pkgsilo/test/telemetrytest"
@@ -753,4 +754,127 @@ func TestEngine_MissingContext(t *testing.T) {
 
 	assert.False(t, can)
 	assert.ErrorContains(t, err, "declares the context [distribution]")
+}
+
+// pullAction is an action that the anonymous principal may be permitted, like repository:pull.
+var pullAction = NewAction("repository:pull").WithContext("distribution").WithAnonymous()
+
+// TestEngine_Anonymous checks the rail of the anonymous principal: only the permits that name it apply, every
+// forbid does, and it's denied every action that isn't declared WithAnonymous.
+func TestEngine_Anonymous(t *testing.T) {
+	t.Parallel()
+	const permitAnonymous = `permit (principal is Anonymous, action, resource);`
+	toStable := Context{"distribution": "stable"}
+
+	tests := []struct {
+		name string
+		// source holds the policies, with $repository for the repository of the resource.
+		source string
+		action Action
+		// wantStable, wantTesting and wantOther are the anonymous decisions on the repository with the
+		// distributions stable and testing, and on another repository with stable.
+		wantStable, wantTesting, wantOther bool
+		wantSome                           bool
+	}{
+		{
+			name:   "an unconstrained permit",
+			source: `permit (principal, action, resource);`,
+			action: pullAction,
+		},
+		{
+			name: "a permit for an identity",
+			source: `permit (principal == Identity::"00000000-0000-0000-0000-000000000001", action,
+				resource);`,
+			action: pullAction,
+		},
+		{
+			name:       "a permit is Anonymous",
+			source:     permitAnonymous,
+			action:     pullAction,
+			wantStable: true, wantTesting: true, wantOther: true, wantSome: true,
+		},
+		{
+			name: "a permit == Anonymous on one distribution",
+			source: `permit (principal == Anonymous::"anonymous", action == Action::"repository:pull",
+				resource == Repository::"$repository") when { context.distribution == "stable" };`,
+			action:     pullAction,
+			wantStable: true, wantSome: true,
+		},
+		{
+			name:       "a permit in Anonymous",
+			source:     `permit (principal in Anonymous::"anonymous", action, resource);`,
+			action:     pullAction,
+			wantStable: true, wantTesting: true, wantOther: true, wantSome: true,
+		},
+		{
+			name:       "a permit is Anonymous in Anonymous",
+			source:     `permit (principal is Anonymous in Anonymous::"anonymous", action, resource);`,
+			action:     pullAction,
+			wantStable: true, wantTesting: true, wantOther: true, wantSome: true,
+		},
+		{
+			name:        "an unconstrained forbid",
+			source:      permitAnonymous + `forbid (principal, action, resource) when { context.distribution == "stable" };`,
+			action:      pullAction,
+			wantTesting: true, wantSome: true,
+		},
+		{
+			name:      "a forbid on the resource",
+			source:    permitAnonymous + `forbid (principal, action, resource == Repository::"$repository");`,
+			action:    pullAction,
+			wantOther: true, wantSome: true,
+		},
+		{
+			name:   "a forbid on the groups of identities",
+			source: permitAnonymous + `forbid (principal, action, resource) unless { principal is Identity };`,
+			action: pullAction,
+		},
+		{
+			name:   "an action not declared for it",
+			source: permitAnonymous,
+			action: NewAction("repository:read").WithContext("distribution"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db := databasetest.New(t)
+			removeSeededPolicies(t, db)
+			repository := uuid.NewV4()
+			addPolicy(t, db, strings.ReplaceAll(tt.source, "$repository", repository.String()))
+			engine := newEngine(db)
+			anonymous := audit.AnonymousActor()
+
+			assertCan(t, tt.wantStable, engine, anonymous, tt.action.With(toStable), repositoryResource(repository))
+			assertCan(t, tt.wantTesting, engine, anonymous, tt.action.With(Context{"distribution": "testing"}),
+				repositoryResource(repository))
+			assertCan(t, tt.wantOther, engine, anonymous, tt.action.With(toStable), repositoryResource(uuid.NewV4()))
+
+			decider, err := engine.For(t.Context(), anonymous)
+			require.NoError(t, err)
+			can, err := decider.CanSome(tt.action, "Repository")
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantSome, can, "CanSome")
+		})
+	}
+}
+
+// TestEngine_AnonymousRailSparesIdentities checks that the rail of the anonymous principal leaves the decisions
+// of identities as they are.
+func TestEngine_AnonymousRailSparesIdentities(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	removeSeededPolicies(t, db)
+	addPolicy(t, db, `permit (principal, action, resource);`)
+	engine := newEngine(db)
+	repository := repositoryResource(uuid.NewV4())
+	pull := pullAction.With(Context{"distribution": "stable"})
+
+	assertCan(t, true, engine, insertIdentity(t, db), pull, repository)
+	assertCan(t, false, engine, audit.AnonymousActor(), pull, repository)
+}
+
+// repositoryResource returns a resource without parent or attributes, like a repository.
+func repositoryResource(id uuid.UUID) Resource {
+	return Resource{Type: "Repository", ID: id}
 }

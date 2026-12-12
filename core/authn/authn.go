@@ -1,7 +1,8 @@
 // Package authn authenticates requests: it establishes which identity a request acts as.
 //
 // It knows no authentication method itself. Each method implements Authenticator in its own feature,
-// and the application passes all of them to Require.
+// and the application passes all of them to Require, or to RequireOrAnonymous for the routes that admit
+// requests without credentials as the anonymous actor.
 package authn
 
 import (
@@ -15,6 +16,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"pkgsilo/core/audit"
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/middleware"
 )
@@ -69,6 +71,10 @@ func rejectionReason(err error) string {
 	return reasonInvalid
 }
 
+// AnonymousMethod is the Method of the principal of a request that RequireOrAnonymous passed on without
+// credentials.
+const AnonymousMethod = "anonymous"
+
 // Principal is the caller that a request is authenticated as.
 type Principal struct {
 	IdentityID uuid.UUID
@@ -99,7 +105,10 @@ type Authenticator interface {
 	Challenge() string
 }
 
-type principalKey struct{}
+type (
+	principalKey  struct{}
+	challengesKey struct{}
+)
 
 // PrincipalFrom returns the principal of a request that passed Require. It panics if there is none:
 // a route that needs a principal but isn't behind Require is a wiring bug.
@@ -113,9 +122,10 @@ func PrincipalFrom(ctx context.Context) Principal {
 }
 
 // Actor returns the identity that a request that passed Require is authenticated as, which its handler
-// passes to the service as the actor. A service takes the actor as a parameter and never reads it from
-// the context, so that callers without a request, such as the first start, pass their own. It panics
-// like PrincipalFrom if there is no principal.
+// passes to the service as the actor, or audit.AnonymousActor() for one that RequireOrAnonymous passed on
+// without credentials. A service takes the actor as a parameter and never reads it from the context, so that
+// callers without a request, such as the first start, pass their own. It panics like PrincipalFrom if there is
+// no principal.
 func Actor(r *http.Request) uuid.UUID {
 	return PrincipalFrom(r.Context()).IdentityID
 }
@@ -140,6 +150,30 @@ func Require(
 	logger *slog.Logger, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
 	authenticators ...Authenticator,
 ) func(http.Handler) http.Handler {
+	return newRequire(logger, meterProvider, tracerProvider, false, authenticators)
+}
+
+// RequireOrAnonymous returns middleware like Require's, except that it passes on a request without credentials
+// as the anonymous actor, audit.AnonymousActor(), with the Method AnonymousMethod. It's only for routes that
+// read what may be public, such as package clients' under /repos/, whose authorization decides the anonymous
+// actor by the policies that name it. A request with a rejected credential still gets the 401, so that a
+// mistyped key never falls back to anonymous access.
+//
+// A request without credentials is counted as missing, like Require counts it, and sets no enduser.id. Its
+// handler answers a denial with Unauthorized, so that a client that sends credentials only after a challenge
+// sends them.
+func RequireOrAnonymous(
+	logger *slog.Logger, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
+	authenticators ...Authenticator,
+) func(http.Handler) http.Handler {
+	return newRequire(logger, meterProvider, tracerProvider, true, authenticators)
+}
+
+// newRequire returns the middleware of Require, or of RequireOrAnonymous if anonymous is set.
+func newRequire(
+	logger *slog.Logger, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider, anonymous bool,
+	authenticators []Authenticator,
+) func(http.Handler) http.Handler {
 	if len(authenticators) == 0 {
 		panic("authn: Require needs at least one authenticator")
 	}
@@ -156,6 +190,7 @@ func Require(
 		authenticators: authenticators,
 		methods:        methods,
 		challenges:     challenges,
+		anonymous:      anonymous,
 		attempts:       newAttempts(meterProvider, methods),
 		tracer:         tracerProvider.Tracer(tracerName),
 	}
@@ -176,9 +211,11 @@ type requireHandler struct {
 	methods []string
 	// challenges holds the challenges of the authenticators that have one.
 	challenges []string
-	attempts   attempts
-	tracer     trace.Tracer
-	next       http.Handler
+	// anonymous reports whether a request without credentials passes on as the anonymous actor.
+	anonymous bool
+	attempts  attempts
+	tracer    trace.Tracer
+	next      http.Handler
 }
 
 func (h requireHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -194,6 +231,11 @@ func (h requireHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.String("auth_method", principal.Method),
 		)
 		h.next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, principalKey{}, principal)))
+	case errors.Is(err, ErrNoCredentials) && h.anonymous:
+		middleware.AddLogAttrs(ctx, slog.String("auth_method", AnonymousMethod))
+		ctx = context.WithValue(ctx, principalKey{},
+			Principal{IdentityID: audit.AnonymousActor(), Method: AnonymousMethod})
+		h.next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, challengesKey{}, h.challenges)))
 	case errors.Is(err, ErrNoCredentials):
 		writeUnauthorized(w, h.challenges)
 	case errors.Is(err, ErrInvalidCredentials):
@@ -238,6 +280,24 @@ func (h requireHandler) authenticate(r *http.Request) (principal Principal, meth
 	h.attempts.missing(ctx, span)
 
 	return Principal{}, 0, ErrNoCredentials
+}
+
+// IsAnonymous reports whether a request that passed Require or RequireOrAnonymous acts as the anonymous actor,
+// since it holds no credentials. It panics like PrincipalFrom if there is no principal.
+func IsAnonymous(r *http.Request) bool {
+	return Actor(r) == audit.AnonymousActor()
+}
+
+// Unauthorized answers a request that RequireOrAnonymous passed on without credentials with the 401 and the
+// challenges of Require, for a handler that denies the anonymous actor, so that a client that sends credentials
+// only after a challenge, such as yum, sends them. It panics for a request that didn't pass on as the anonymous
+// actor, which is a bug in the handler: an authenticated actor that is denied gets the answer of a missing object.
+func Unauthorized(w http.ResponseWriter, r *http.Request) {
+	challenges, ok := r.Context().Value(challengesKey{}).([]string)
+	if !ok {
+		panic("authn: Unauthorized for a request that RequireOrAnonymous didn't pass on as the anonymous actor")
+	}
+	writeUnauthorized(w, challenges)
 }
 
 // writeUnauthorized answers a request without a valid credential.

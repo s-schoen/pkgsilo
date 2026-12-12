@@ -30,10 +30,11 @@ type Declaration struct {
 }
 
 // Schema returns the Cedar schema, in the human-readable format, that policies are validated against when
-// they're saved: the entity types Group and Identity, which is a member of groups, the declared types, and
-// the declared actions, each of which applies to an Identity as the principal and its declaration's type
-// as the resource. The action groups that the actions are members of are declared as actions that apply to
-// nothing, since they're never requested themselves.
+// they're saved: the entity types Group, Identity, which is a member of groups, and Anonymous, the declared
+// types, and the declared actions, each of which applies to an Identity as the principal, and to Anonymous too
+// if it's declared WithAnonymous, and its declaration's type as the resource. The action groups that the
+// actions are members of are declared as actions that apply to nothing, since they're never requested
+// themselves.
 //
 // A declared type is in its parent type, if it has one, and its attributes are the owner of the types
 // declared as Owned and the declared string attributes, all of which every resource of them carries: an
@@ -58,19 +59,20 @@ func Schema(declarations ...Declaration) string {
 	return b.String()
 }
 
-// writeEntityTypes writes the entity types of the schema to b: Group, Identity and each declared type once,
-// in the parents and with the attributes of all its declarations: an owner if any of them is Owned, then
+// writeEntityTypes writes the entity types of the schema to b: Group, Identity, Anonymous and each declared type
+// once, in the parents and with the attributes of all its declarations: an owner if any of them is Owned, then
 // their declared attributes.
 func writeEntityTypes(b *strings.Builder, declarations []Declaration) {
 	b.WriteString("entity " + GroupType + ";\n")
 	b.WriteString("entity " + IdentityType + " in [" + GroupType + "];\n")
+	b.WriteString("entity " + AnonymousType + ";\n")
 
 	var declared []string
 	owned := map[string]bool{}
 	parents := map[string][]string{}
 	attributes := map[string][]string{}
 	for _, declaration := range declarations {
-		if declaration.Type == GroupType || declaration.Type == IdentityType {
+		if declaration.Type == GroupType || declaration.Type == IdentityType || declaration.Type == AnonymousType {
 			continue
 		}
 		if !slices.Contains(declared, declaration.Type) {
@@ -156,7 +158,11 @@ func writeAction(b *strings.Builder, action Action, resourceType string) {
 		}
 		context = "{ " + strings.Join(members, ", ") + " }"
 	}
-	b.WriteString(" appliesTo { principal: " + IdentityType + ", resource: " + resourceType + ", context: " +
+	principal := IdentityType
+	if action.anonymous {
+		principal = "[" + IdentityType + ", " + AnonymousType + "]"
+	}
+	b.WriteString(" appliesTo { principal: " + principal + ", resource: " + resourceType + ", context: " +
 		context + " };\n")
 }
 

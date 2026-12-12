@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
@@ -58,13 +59,31 @@ type served struct {
 func serve(t *testing.T, logger *slog.Logger, authenticators ...authn.Authenticator) served {
 	t.Helper()
 
+	return serveThrough(t, authn.Require, logger, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}, authenticators...)
+}
+
+// requireFunc is Require or RequireOrAnonymous.
+type requireFunc func(
+	*slog.Logger, metric.MeterProvider, trace.TracerProvider, ...authn.Authenticator,
+) func(http.Handler) http.Handler
+
+// serveThrough sends a request like serve, through the middleware that authenticate returns, Require's or
+// RequireOrAnonymous's, to answer, which runs after the principal is recorded.
+func serveThrough(
+	t *testing.T, authenticate requireFunc, logger *slog.Logger, answer http.HandlerFunc,
+	authenticators ...authn.Authenticator,
+) served {
+	t.Helper()
+
 	got := served{rec: httptest.NewRecorder(), telemetry: telemetrytest.New(t)}
-	h := authn.Require(logger, got.telemetry.MeterProvider(), got.telemetry.TracerProvider(), authenticators...)(
+	h := authenticate(logger, got.telemetry.MeterProvider(), got.telemetry.TracerProvider(), authenticators...)(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			principal := authn.PrincipalFrom(r.Context())
 			got.principal = &principal
 			got.handlerSpan = trace.SpanFromContext(r.Context()).SpanContext()
-			w.WriteHeader(http.StatusNoContent)
+			answer(w, r)
 		}),
 	)
 	ctx, parent := got.telemetry.TracerProvider().Tracer("pkgsilo/test").Start(t.Context(), "parent")

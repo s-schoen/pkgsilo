@@ -8,10 +8,20 @@
 // may do, its AllowedActions, which only guide a client: they're decided as hints, not enforced. Everything
 // that no policy permits is denied.
 //
-// Its model has two types of its own: Identity, the principal of every decision and the owner of owned
-// resources, and Group, which identities and other resources are members of. Their features declare their
-// actions like any other, but core names the types, since every decision and the schema use them. Every
-// other resource type is a feature's own and never appears here.
+// Its model has three types of its own: Identity, the principal of every decision on behalf of a caller and
+// the owner of owned resources, Group, which identities and other resources are members of, and Anonymous,
+// whose one entity, Anonymous::"anonymous", is the principal of a request without credentials on the routes
+// that admit one. Their features declare their actions like any other, but core names the types, since every
+// decision and the schema use them. Every other resource type is a feature's own and never appears here.
+//
+// # The anonymous principal
+//
+// The actor audit.AnonymousActor() is decided as Anonymous::"anonymous", without groups, and only for the
+// actions declared with Action.WithAnonymous, such as repository:pull; every other action is denied to it.
+// Its decisions consider only the permits whose principal scope names Anonymous, such as `principal ==
+// Anonymous::"anonymous"` or `principal is Anonymous`, plus every forbid: a permit with an unconstrained
+// principal, such as `permit (principal, action, resource) when { … }`, never opens anything to it, so that
+// only a policy that says so makes something public.
 //
 // A type can declare what policies may read of its resources: an owner, a parent of another declared type,
 // such as a package's repository for `resource in Repository::"…"`, and string attributes, such as
@@ -51,6 +61,11 @@ const (
 	// IdentityType is the Cedar entity type of identities. Every decision's principal is one. The identity
 	// feature declares its actions with DeclareType, and stored policies use the name, so it can't change.
 	IdentityType = "Identity"
+	// AnonymousType is the Cedar entity type of the anonymous principal, whose one entity has the ID
+	// AnonymousID. Stored policies use the names, so they can't change.
+	AnonymousType = "Anonymous"
+	// AnonymousID is the ID of the one entity of AnonymousType, Anonymous::"anonymous".
+	AnonymousID = "anonymous"
 	// GroupType is the Cedar entity type of groups, which identities are members of. A group as a resource
 	// is the same entity as a group of the principal, so that `principal in resource` matches its members.
 	// The group feature declares its actions with DeclareType, and stored policies use the name, so it
@@ -84,6 +99,8 @@ type Action struct {
 	context types.Record
 	// bound reports whether With set the context.
 	bound bool
+	// anonymous reports whether the anonymous principal may be decided for the action.
+	anonymous bool
 }
 
 // NewAction returns the action with the given name, such as identity:read, as a member of the given
@@ -117,6 +134,15 @@ func (a Action) WithContext(members ...string) Action {
 		}
 	}
 	a.contextMembers = slices.Clone(members)
+
+	return a
+}
+
+// WithAnonymous returns the action declared for the anonymous principal too, besides identities, such as
+// repository:pull, so that policies can permit it to Anonymous::"anonymous". The anonymous principal is
+// denied every other action, whatever the policies say.
+func (a Action) WithAnonymous() Action {
+	a.anonymous = true
 
 	return a
 }

@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"pkgsilo/core/audit"
 	"pkgsilo/core/database"
 )
 
@@ -43,6 +44,8 @@ var _ Authorizer = (*Engine)(nil)
 type revisionedPolicies struct {
 	revision int64
 	policies *cedar.PolicySet
+	// anonymous holds the statements that decide for the anonymous principal (see anonymousPolicies).
+	anonymous *cedar.PolicySet
 }
 
 // policyRecord is a row of the policies table, as far as decisions need it.
@@ -58,7 +61,9 @@ func New(db database.Querier, meterProvider metric.MeterProvider, tracerProvider
 	return &Engine{db: db, decisions: newDecisions(meterProvider), tracer: tracerProvider.Tracer(tracerName)}
 }
 
-// For returns the Decider for the actor, with the current policies and the actor's groups.
+// For returns the Decider for the actor, with the current policies and the actor's groups. The actor
+// audit.AnonymousActor() gets the Decider of the anonymous principal, which has no groups and is decided only by
+// the statements that name it, plus every forbid (see the package doc).
 //
 // Its queries nest under the span pkgsilo.authz.load, whose attribute pkgsilo.authz.policies.reloaded tells
 // whether it parsed the policies again. The span's status is Error when a query or the parse fails.
@@ -83,18 +88,32 @@ func (e *Engine) load(ctx context.Context, span trace.Span, actor uuid.UUID) (De
 		return nil, err
 	}
 
+	if actor == audit.AnonymousActor() {
+		return &decider{
+			policies: policies.anonymous, principal: anonymousPrincipal, anonymous: true, decisions: e.decisions,
+		}, nil
+	}
+
 	var groups []uuid.UUID
 	err = e.db.SelectContext(ctx, &groups, `SELECT group_id FROM group_members WHERE identity_id = $1`, actor)
 	if err != nil {
 		return nil, fmt.Errorf("load groups of actor: %w", err)
 	}
 
-	return &decider{policies: policies, principal: toEntity(IdentityType, actor, groups), decisions: e.decisions}, nil
+	return &decider{
+		policies: policies.policies, principal: toEntity(IdentityType, actor, groups), decisions: e.decisions,
+	}, nil
+}
+
+// anonymousPrincipal is the principal of the anonymous actor's decisions, a member of no group.
+var anonymousPrincipal = types.Entity{
+	UID:     types.NewEntityUID(AnonymousType, AnonymousID),
+	Parents: types.NewEntityUIDSet(),
 }
 
 // currentPolicies returns the policies of the current revision, parsing them if that's not the loaded one,
 // and sets on span whether it did.
-func (e *Engine) currentPolicies(ctx context.Context, span trace.Span) (*cedar.PolicySet, error) {
+func (e *Engine) currentPolicies(ctx context.Context, span trace.Span) (*revisionedPolicies, error) {
 	// Read before the policies: policies newer than their revision only cause another parse, while policies
 	// older than their revision would stay in use.
 	var revision int64
@@ -105,7 +124,7 @@ func (e *Engine) currentPolicies(ctx context.Context, span trace.Span) (*cedar.P
 	if loaded := e.loaded.Load(); loaded != nil && loaded.revision == revision {
 		span.SetAttributes(reloadedKey.Bool(false))
 
-		return loaded.policies, nil
+		return loaded, nil
 	}
 	span.SetAttributes(reloadedKey.Bool(true))
 
@@ -118,9 +137,10 @@ func (e *Engine) currentPolicies(ctx context.Context, span trace.Span) (*cedar.P
 	if err != nil {
 		return nil, err
 	}
-	e.loaded.Store(&revisionedPolicies{revision: revision, policies: policies})
+	loaded := &revisionedPolicies{revision: revision, policies: policies, anonymous: anonymousPolicies(policies)}
+	e.loaded.Store(loaded)
 
-	return policies, nil
+	return loaded, nil
 }
 
 // parsePolicies returns the statements of the policies as one policy set. Each statement's ID is
@@ -140,10 +160,45 @@ func parsePolicies(recs []policyRecord) (*cedar.PolicySet, error) {
 	return policies, nil
 }
 
+// anonymousPolicies returns the statements that decide for the anonymous principal: the permits whose principal
+// scope names its type, `principal == Anonymous::"anonymous"`, `principal in Anonymous::"anonymous"`, `principal
+// is Anonymous` or `principal is Anonymous in …`, and every forbid. A permit with any other scope, an
+// unconstrained one included, is left out, so that only a policy that names the anonymous principal makes
+// something public, while every forbid still applies.
+func anonymousPolicies(policies *cedar.PolicySet) *cedar.PolicySet {
+	anonymous := cedar.NewPolicySet()
+	for id, statement := range policies.All() {
+		if statement.Effect() == cedar.Forbid || namesAnonymous((*ast.Policy)(statement.AST()).Principal) {
+			anonymous.Add(id, statement)
+		}
+	}
+
+	return anonymous
+}
+
+// namesAnonymous reports whether the principal scope names the anonymous principal's type.
+func namesAnonymous(scope ast.IsPrincipalScopeNode) bool {
+	switch scope := scope.(type) {
+	case ast.ScopeTypeEq:
+		return scope.Entity.Type == AnonymousType
+	case ast.ScopeTypeIn:
+		return scope.Entity.Type == AnonymousType
+	case ast.ScopeTypeIs:
+		return scope.Type == AnonymousType
+	case ast.ScopeTypeIsIn:
+		return scope.Type == AnonymousType
+	default:
+		return false
+	}
+}
+
 // decider decides by the policies for one principal.
 type decider struct {
 	policies  *cedar.PolicySet
 	principal types.Entity
+	// anonymous reports whether the principal is the anonymous one, which is denied every action that isn't
+	// declared WithAnonymous.
+	anonymous bool
 	decisions decisions
 }
 
@@ -181,6 +236,9 @@ func (d *decider) decide(action Action, resource Resource) (bool, error) {
 	if err := action.checkContext(); err != nil {
 		return false, fmt.Errorf("decide %s: %w", action.entity.UID, err)
 	}
+	if d.anonymous && !action.anonymous {
+		return false, nil
+	}
 
 	entities := requestEntities{list: [5]types.Entity{d.principal, action.entity}, n: 2}.withResource(resource)
 	resourceUID := entities.list[2].UID
@@ -204,6 +262,9 @@ func (d *decider) decide(action Action, resource Resource) (bool, error) {
 // therefore left out before, so that the answer errs only toward yes. The engine tests pin that behavior, so
 // that an upgrade that changes it fails them.
 func (d *decider) decideSome(action Action, resourceType string) (bool, error) {
+	if d.anonymous && !action.anonymous {
+		return false, nil
+	}
 	entities := requestEntities{list: [5]types.Entity{d.principal, action.entity}, n: 2}
 	request := batch.Request{
 		Principal: d.principal.UID,
