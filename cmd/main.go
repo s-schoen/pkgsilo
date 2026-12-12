@@ -105,6 +105,8 @@ func run() error {
 		return err
 	}
 
+	buildIndexes(ctx, cfg, db, storage, signingKeys, log, tel)
+
 	h := newHandler(cfg, db, storage, signingKeys, log, tel)
 
 	return serve(ctx, cfg, log, h, tel)
@@ -124,6 +126,20 @@ func newHandler(
 		app.Storage{Files: storage, MaxPackageSize: int64(cfg.MaxPackageSize)},
 		app.Secrets{APIKeyPepper: cfg.APIKeyPepper, SigningKeys: signingKeys}, sessionLifetimes,
 		log, tel.MeterProvider(), tel.TracerProvider())
+}
+
+// buildIndexes builds the outdated indexes with app.BuildIndexes, before pkgsilo serves clients. A failure is
+// logged and the start goes on: the distributions keep the indexes they had.
+func buildIndexes(
+	ctx context.Context, cfg config.Config, db *sqlx.DB, storage blobstore.Store, signingKeys *secretbox.Box,
+	log *slog.Logger, tel *telemetry.Telemetry,
+) {
+	err := app.BuildIndexes(ctx, db, app.Storage{Files: storage, MaxPackageSize: int64(cfg.MaxPackageSize)},
+		app.Secrets{APIKeyPepper: cfg.APIKeyPepper, SigningKeys: signingKeys}, log, tel.MeterProvider(),
+		tel.TracerProvider())
+	if err != nil {
+		log.ErrorContext(ctx, "building the outdated indexes failed", "error", err)
+	}
 }
 
 // openSigningKeys returns the secret box of the private signing keys, from SIGNING_KEY_SECRET, after checking that

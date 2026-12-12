@@ -61,6 +61,9 @@ component_management:
     - component_id: signingkey
       paths:
         - "feature/signingkey/**"
+    - component_id: index
+      paths:
+        - "feature/index/**"
     - component_id: app
       name: app and cmd
       paths:
