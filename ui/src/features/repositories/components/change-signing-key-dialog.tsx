@@ -10,6 +10,7 @@ import { showToast } from "@/components/ui/toast";
 import {
   optionOfSigningKeyId,
   signingKeyIdOfOption,
+  unsignedOption,
 } from "@/features/repositories/utils/repository-signing-key.ts";
 import { m } from "@/paraglide/messages.js";
 
@@ -34,8 +35,9 @@ type ChangeSigningKeyDialogProps = {
 };
 
 // The dialog that changes the key that signs a repository: a select of the keys that the actor may
-// link, with Unsigned first, which unlinks the key. It starts with the current key, and says that
-// clients need the new key's public key before the switch. An unchanged pick closes it without a
+// link, with Unsigned first, which unlinks the key. It starts with the current key, and warns that
+// clients need the new key's public key before the switch, and, once Unsigned is picked for a
+// signed repository, that apt refuses a repository that becomes unsigned. An unchanged pick closes it without a
 // request. Once saved, a toast says so and the dialog closes; a failure keeps it open, with the
 // API's rejection on the select or in a toast.
 export function ChangeSigningKeyDialog({
@@ -112,7 +114,15 @@ function ChangeSigningKeyForm({
       <form.Form layout="dialog">
         <ModalBody>
           <div className={styles.fields}>
-            <Alert variant="info">{m.repositorySigningKeyNote()}</Alert>
+            <Alert variant="warning">{m.repositorySigningKeyNote()}</Alert>
+            <form.Subscribe selector={(state) => state.values.option}>
+              {(option) =>
+                current !== unsignedOption &&
+                option === unsignedOption && (
+                  <Alert variant="warning">{m.repositorySigningKeyUnlinkWarning()}</Alert>
+                )
+              }
+            </form.Subscribe>
             <form.AppField name="option">
               {(field) => (
                 <field.Select label={m.repositorySigningKey()} items={options}>

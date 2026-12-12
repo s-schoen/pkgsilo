@@ -89,7 +89,8 @@ const meta = preview.meta({
   },
 });
 
-// A signed repository starts with its key, and the note says that clients need the new public key.
+// A signed repository starts with its key, and the warning says that clients need the new public
+// key.
 export const Signed = meta.story({
   play: async () => {
     const dialog = await findDialog();
@@ -97,12 +98,15 @@ export const Signed = meta.story({
   },
 });
 
-// An unsigned repository starts with Unsigned.
+// An unsigned repository starts with Unsigned, without the warning about unlinking.
 export const Unsigned = meta.story({
   args: { signingKeyId: null },
   play: async () => {
     const dialog = await findDialog();
     await expect(trigger(dialog)).toHaveTextContent("Unsigned");
+    await expect(
+      within(dialog).queryByText(m.repositorySigningKeyUnlinkWarning()),
+    ).not.toBeInTheDocument();
   },
 });
 
@@ -129,11 +133,15 @@ export const SwitchKey = meta.story({
   },
 });
 
-// Picking Unsigned unlinks the key: it saves null.
+// Picking Unsigned unlinks the key: it warns that apt refuses the repository then, and saves null.
 export const Unlink = meta.story({
   play: async ({ args, userEvent }) => {
     const dialog = await findDialog();
+    await expect(
+      within(dialog).queryByText(m.repositorySigningKeyUnlinkWarning()),
+    ).not.toBeInTheDocument();
     await pick(userEvent, dialog, "Unsigned");
+    await expect(within(dialog).getByText(m.repositorySigningKeyUnlinkWarning())).toBeVisible();
     await userEvent.click(
       within(dialog).getByRole("button", { name: m.repositoryChangeSigningKeySubmit() }),
     );
