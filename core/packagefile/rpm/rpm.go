@@ -63,8 +63,9 @@ func (m Metadata) Tag(id TagID) (Tag, bool) {
 	return findTag(m.Tags, id)
 }
 
-// Parse reads the metadata of the .rpm of the given size that r holds. A source package is rejected. An error about
-// the file's content wraps ErrInvalid; any other error is one of r.
+// Parse reads the metadata of the .rpm of the given size that r holds. A source package is rejected, and so is one
+// whose tags don't fit the accessors, such as Dependencies and Files, so that they never fail on what Parse returns. An
+// error about the file's content wraps ErrInvalid; any other error is one of r.
 func Parse(r io.ReaderAt, size int64) (Metadata, error) {
 	source, err := readLead(r, size)
 	if err != nil {
@@ -88,8 +89,15 @@ func Parse(r io.ReaderAt, size int64) (Metadata, error) {
 	}
 
 	m := Metadata{Tags: tags, SignatureTags: signature, HeaderStart: headerStart, HeaderEnd: headerEnd}
+	m, err = m.withCommon()
+	if err != nil {
+		return Metadata{}, err
+	}
+	if err := m.validateTags(); err != nil {
+		return Metadata{}, err
+	}
 
-	return m.withCommon()
+	return m, nil
 }
 
 // errSource is the error for a source package.

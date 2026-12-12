@@ -2,8 +2,10 @@
 # Builds the .rpm fixtures in this directory with the real rpmbuild, so that the parser's tests prove it against the
 # tool that builds RPM's packages. Run it from anywhere: it starts itself again in a Fedora container.
 #
-# The valid fixtures are hello (x86_64, with an epoch), greeting (noarch) and hello-signed (hello signed with a
-# throwaway key); hello.query and greeting.query hold what `rpm --query` prints for them. The broken and hostile
+# The valid fixtures are hello (x86_64, with an epoch), greeting (noarch), hello-signed (hello signed with a
+# throwaway key) and toolbox (x86_64, with directories, a ghost, a symlink, every kind of dependency, scriptlets and
+# more changelog entries than createrepo_c keeps); hello.query, greeting.query and toolbox.query hold what
+# `rpm --query` prints for them. The broken and hostile
 # fixtures are named after what's wrong with them; those that rpmbuild refuses to build are patched copies of hello.
 #
 # Rebuilding changes the signed fixture's bytes, since its key and signature are new each time; the others stay the
@@ -67,6 +69,78 @@ spec greeting 'BuildArch: noarch'
 rpmbuild -bb --quiet /tmp/rpmbuild/SPECS/greeting.spec
 cp /tmp/rpmbuild/RPMS/noarch/greeting-2.10-3.noarch.rpm greeting.rpm
 rpm --query --package --queryformat "$query" greeting.rpm >greeting.query
+
+# toolbox: the metadata that the repository indexes list beyond the common fields.
+cat >/tmp/rpmbuild/SPECS/toolbox.spec <<'EOF'
+Name: toolbox
+Version: 3.1
+Release: 2
+Epoch: 2
+Summary: tools & <things>
+License: MIT AND Apache-2.0
+Group: Applications/System
+Vendor: Exämple Corp
+URL: https://example.org/toolbox
+Packager: Jane Doe <jane@example.org>
+BuildArch: x86_64
+Provides: toolkit = 3.1-2
+Provides: toolbox-cli
+Requires: hello >= 1:2.10
+Requires: greeting < 3
+Requires: /usr/bin/toolbox
+Requires: /usr/share/toolbox/data
+Requires(pre): shadow-utils
+Requires(post): coreutils
+Requires(preun): grep
+Conflicts: oldtools <= 1.0-5
+Obsoletes: toolkit < 3
+Recommends: hello-doc
+Suggests: fancy-themes >= 2
+Supplements: (hello and greeting)
+Enhances: greeting
+
+%description
+Toolbox holds tools & <more> tools.
+
+%install
+mkdir -p %{buildroot}/usr/bin %{buildroot}/etc/toolbox %{buildroot}/usr/share/toolbox %{buildroot}/usr/lib/toolbox \
+	%{buildroot}/opt/toolbox/sbin %{buildroot}/var/log
+printf '#!/bin/sh\necho tool\n' >%{buildroot}/usr/bin/toolbox
+printf '#!/bin/sh\necho help\n' >%{buildroot}/opt/toolbox/sbin/helper
+echo 'a=1' >%{buildroot}/etc/toolbox/toolbox.conf
+echo 'data' >%{buildroot}/usr/share/toolbox/data
+touch %{buildroot}/var/log/toolbox.log
+ln -s ../../bin/toolbox %{buildroot}/usr/lib/toolbox/run
+
+%pre
+true
+
+%post
+true
+
+%files
+%dir /etc/toolbox
+%config(noreplace) /etc/toolbox/toolbox.conf
+/usr/bin/toolbox
+/opt/toolbox
+%dir /usr/share/toolbox
+/usr/share/toolbox/data
+/usr/lib/toolbox
+%ghost /var/log/toolbox.log
+
+%changelog
+EOF
+# 12 entries, newest first, the three newest on the same day.
+for i in 12 11 10 9 8 7 6 5 4 3 2 1; do
+	day=$((i > 10 ? 10 : i))
+	printf '* %s Jane Doe <jane@example.org> - 2:3.1-%s\n- Change %s: fixed the <angle> & ampersand handling.\n- Second line.\n\n' \
+		"$(date -u -d "2025-12-$(printf %02d "$day")" '+%a %b %d %Y')" "$i" "$i" >>/tmp/rpmbuild/SPECS/toolbox.spec
+done
+rpmbuild -bb --quiet --target x86_64 /tmp/rpmbuild/SPECS/toolbox.spec
+cp /tmp/rpmbuild/RPMS/x86_64/toolbox-3.1-2.x86_64.rpm toolbox.rpm
+# Each line of the query is KIND=fields separated by "|"; changelog texts span lines.
+rpm --query --package --queryformat 'EPOCH=%{EPOCH}\nVERSION=%{VERSION}\nRELEASE=%{RELEASE}\nBUILDTIME=%{BUILDTIME}\nLICENSE=%{LICENSE}\nVENDOR=%{VENDOR}\nGROUP=%{GROUP}\nBUILDHOST=%{BUILDHOST}\nSOURCERPM=%{SOURCERPM}\nSIZE=%{LONGSIZE}\nARCHIVESIZE=%{LONGARCHIVESIZE}\n[PROVIDE=%{PROVIDENAME}|%{PROVIDEFLAGS}|%{PROVIDEVERSION}\n][REQUIRE=%{REQUIRENAME}|%{REQUIREFLAGS}|%{REQUIREVERSION}\n][CONFLICT=%{CONFLICTNAME}|%{CONFLICTFLAGS}|%{CONFLICTVERSION}\n][OBSOLETE=%{OBSOLETENAME}|%{OBSOLETEFLAGS}|%{OBSOLETEVERSION}\n][RECOMMEND=%{RECOMMENDNAME}|%{RECOMMENDFLAGS}|%{RECOMMENDVERSION}\n][SUGGEST=%{SUGGESTNAME}|%{SUGGESTFLAGS}|%{SUGGESTVERSION}\n][SUPPLEMENT=%{SUPPLEMENTNAME}|%{SUPPLEMENTFLAGS}|%{SUPPLEMENTVERSION}\n][ENHANCE=%{ENHANCENAME}|%{ENHANCEFLAGS}|%{ENHANCEVERSION}\n][FILE=%{FILENAMES}|%{FILEMODES}|%{FILEFLAGS}\n][CHANGELOG=%{CHANGELOGTIME}|%{CHANGELOGNAME}|%{CHANGELOGTEXT}\n]' \
+	toolbox.rpm >toolbox.query
 
 # Signed with a throwaway key.
 gpg --batch --quiet --passphrase '' --quick-gen-key 'pkgsilo fixtures <fixtures@example.org>' rsa2048 sign never
