@@ -101,10 +101,10 @@ const (
 // NewHandler returns the HTTP API: the routes of every feature, backed by db and storage, mounted under /api/v1
 // on the router that opts configures, the MCP endpoint at /mcp, which serves the tools of the
 // features to agents, and the repositories' files under /repos, which package clients read with an API key, as
-// the password of Basic authentication or in X-API-Key, or with a session cookie. Every other path serves the
-// web UI of package ui, which needs no authentication. The
-// OpenAPI document of the API is at /api/v1/openapi.json. All routes but the health check, the document and
-// the UI need an authenticated request. The routes under /api/v1 reject state-changing
+// the password of Basic authentication or in X-API-Key, or with a session cookie, or without credentials where a
+// policy permits the anonymous principal. Every other path serves the web UI of package ui, which needs no
+// authentication. The OpenAPI document of the API is at /api/v1/openapi.json. All routes but the health check,
+// the document, the UI and /repos need an authenticated request. The routes under /api/v1 reject state-changing
 // requests that a browser sends from another origin, and no response is stored unless its handler says so.
 // API keys are hashed under secrets.APIKeyPepper, and private signing keys sealed with secrets.SigningKeys. A
 // login with a password creates a session, whose cookie authenticates the routes under /api/v1 and /repos, but
@@ -146,8 +146,10 @@ func NewHandler(
 	authenticate := authn.Require(logger, meterProvider, tracerProvider,
 		apikeyapi.NewAuthenticator(apiKeys), sessionapi.NewAuthenticator(sessions))
 	// Package clients send Basic credentials, scripts X-API-Key, and the web UI links to the files with its
-	// session. The routes only read, so the cookie can't change anything.
-	authenticateRepos := authn.Require(logger, meterProvider, tracerProvider,
+	// session. The routes only read, so the cookie can't change anything. A request without credentials acts as
+	// the anonymous actor, which only the policies that name it let pull a distribution; only these routes admit
+	// it.
+	authenticateRepos := authn.RequireOrAnonymous(logger, meterProvider, tracerProvider,
 		apikeyapi.NewAuthenticator(apiKeys), apikeyapi.NewBasicAuthenticator(apiKeys),
 		sessionapi.NewAuthenticator(sessions))
 	logins := authn.NewLoginRecorder(meterProvider, tracerProvider, "password")

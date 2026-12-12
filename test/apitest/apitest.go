@@ -44,6 +44,40 @@ func Mount(prefix string, routes http.Handler) http.Handler {
 	return r
 }
 
+// Credential is the Authorization header of a request that MountOrAnonymous authenticates as Actor.
+const Credential = "Test"
+
+// MountOrAnonymous returns the application router like Mount, with routes behind authn.RequireOrAnonymous, as
+// for package clients: a request whose Authorization header is Credential is authenticated as Actor, one without
+// an Authorization header acts as the anonymous actor, and any other is rejected. A denial of the anonymous actor
+// is challenged with "Test".
+func MountOrAnonymous(prefix string, routes http.Handler) http.Handler {
+	logger := loggertest.Discard()
+	meterProvider, tracerProvider := noop.NewMeterProvider(), tracenoop.NewTracerProvider()
+	r := router.New(router.Options{}, logger, meterProvider, tracerProvider)
+	r.With(authn.RequireOrAnonymous(logger, meterProvider, tracerProvider, credentialAuthenticator{})).
+		Mount(prefix, routes)
+
+	return r
+}
+
+// credentialAuthenticator authenticates a request whose Authorization header is Credential as Actor.
+type credentialAuthenticator struct {
+	actorAuthenticator
+}
+
+// Authenticate returns the principal of Actor for a request with Credential.
+func (credentialAuthenticator) Authenticate(r *http.Request) (authn.Principal, error) {
+	switch r.Header.Get("Authorization") {
+	case "":
+		return authn.Principal{}, authn.ErrNoCredentials
+	case Credential:
+		return authn.Principal{IdentityID: Actor}, nil
+	default:
+		return authn.Principal{}, authn.ErrUnknownCredentials
+	}
+}
+
 // actorAuthenticator authenticates every request as Actor.
 type actorAuthenticator struct{}
 
@@ -59,7 +93,8 @@ func (actorAuthenticator) Authenticate(*http.Request) (authn.Principal, error) {
 	return authn.Principal{IdentityID: Actor}, nil
 }
 
-// Challenge returns a challenge that no response uses, since every request is authenticated.
+// Challenge returns the challenge of the test's method, which only a request without credentials behind
+// MountOrAnonymous gets, since Mount authenticates every request.
 func (actorAuthenticator) Challenge() string {
 	return "Test"
 }

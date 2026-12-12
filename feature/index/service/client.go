@@ -111,7 +111,17 @@ func (s *clientService) IndexFile(
 		return ClientFile{}, fmt.Errorf("get index file: %w", err)
 	}
 
-	return ClientFile{Content: blob, ContentType: f.ContentType, ModifiedAt: f.BuiltAt, Immutable: immutable}, nil
+	public := false
+	if immutable {
+		public, err = s.anonymousMayPull(ctx, actor, repositoryName, pullable, []string{distribution})
+		if err != nil {
+			return ClientFile{}, errors.Join(fmt.Errorf("get index file: %w", err), closeErr(blob))
+		}
+	}
+
+	return ClientFile{
+		Content: blob, ContentType: f.ContentType, ModifiedAt: f.BuiltAt, Immutable: immutable, Public: public,
+	}, nil
 }
 
 func (s *clientService) PoolFile(
@@ -141,9 +151,14 @@ func (s *clientService) PoolFile(
 		return ClientFile{}, fmt.Errorf("get pool file: %w", ErrPackageNotFound)
 	}
 
+	public, err := s.anonymousMayPull(ctx, actor, repositoryName, pullable, listedIn)
+	if err != nil {
+		return ClientFile{}, errors.Join(fmt.Errorf("get pool file: %w", err), closeErr(file.Content))
+	}
+
 	return ClientFile{
 		Content: file.Content, ContentType: packageContentType(file.Format), ModifiedAt: file.CreatedAt,
-		Immutable: true,
+		Immutable: true, Public: public,
 	}, nil
 }
 
@@ -174,6 +189,37 @@ func (s *clientService) PublicKey(ctx context.Context, actor uuid.UUID, reposito
 		Content: nopCloser{bytes.NewReader([]byte(publicKey))}, ContentType: contentTypeKeys,
 		ModifiedAt: latest(updatedAt, pullable.UpdatedAt),
 	}, nil
+}
+
+// anonymousMayPull reports whether the anonymous principal may pull one of the distributions of the repository,
+// whose pullable the actor got, so that a file of them may be kept in shared caches.
+func (s *clientService) anonymousMayPull(
+	ctx context.Context, actor uuid.UUID, repositoryName string, pullable repositoryservice.Pullable,
+	distributions []string,
+) (bool, error) {
+	if actor != audit.AnonymousActor() {
+		var err error
+		pullable, err = s.pulls.Pullable(ctx, audit.AnonymousActor(), repositoryName)
+		if errors.Is(err, repositoryservice.ErrRepositoryNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("check anonymous pull: %w", err)
+		}
+	}
+
+	return slices.ContainsFunc(distributions, func(name string) bool {
+		return slices.Contains(pullable.Distributions, name)
+	}), nil
+}
+
+// closeErr closes the file, and returns the error of that, if any, for a request that fails after opening it.
+func closeErr(file io.Closer) error {
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }
 
 // lookup returns the file at the path of the distribution of the repository, and whether its path names its

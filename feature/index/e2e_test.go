@@ -444,3 +444,104 @@ func TestRepos_RPM(t *testing.T) {
 	// 4. The package.
 	assert.Equal(t, rpm, fetch(t, client, dists+location, "application/x-rpm", immutable))
 }
+
+// uploadInto uploads a deb with the name into the repository, published into the distribution, and returns it.
+func uploadInto(t *testing.T, api *apitest.Client, repo testRepository, name, distribution string) []byte {
+	t.Helper()
+	deb := packagetest.NewDeb(name, "1.0-1", "amd64").Build(t)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, repo.pkgs+"?distribution="+distribution,
+		bytes.NewReader(deb))
+	req.Header.Set("Content-Type", "application/vnd.debian.binary-package")
+	api.Do(req).AssertStatus(http.StatusCreated)
+
+	return deb
+}
+
+// addPolicy creates a policy with the given source, under a name of its own, through the client.
+func addPolicy(t *testing.T, api *apitest.Client, source string) {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"name": uuid.NewV4().String(), "source": source})
+	require.NoError(t, err)
+	api.Post("/api/v1/policies", string(body)).AssertStatus(http.StatusCreated)
+}
+
+// assertChallenged asserts that the response is a 401 that challenges for Basic authentication, as EL7 yum and
+// zypper need it before they send their credentials.
+func assertChallenged(t *testing.T, resp *apitest.Response) {
+	t.Helper()
+	resp.AssertProblem(envelope.UnauthorizedProblem.New(envelope.Occurrence{}))
+	assert.Contains(t, resp.Header().Values("WWW-Authenticate"), `Basic realm="pkgsilo"`)
+}
+
+// TestRepos_Anonymous reads a deb repository whose distribution stable a policy makes public, without credentials,
+// and its private distribution testing with Basic authentication, as a package client does:
+//
+//  1. Import a signing key and create the deb repository mixed linked to it, with the distributions stable and
+//     testing. Upload hello into stable and world into testing. Permit the anonymous principal repository:pull
+//     on mixed, for stable only.
+//  2. Without credentials, fetch stable's InRelease: 200, uncached. Its Packages.gz by hash and hello from the pool:
+//     200, immutable and public. key.asc: 200.
+//  3. Without credentials, fetch testing's InRelease, world from the pool, a missing file of stable and a missing
+//     repository's key.asc: 401, challenging for Basic.
+//  4. With Basic authentication, fetch testing's InRelease: 200; its Packages.gz by hash: immutable but private,
+//     since the anonymous principal may not pull it. stable's Packages.gz by hash: public.
+//  5. With a wrong API key, fetch stable's InRelease: 401, rather than anonymous access.
+//  6. Permit the anonymous principal everything that the schema lets a policy permit it. Without credentials, the
+//     API, MCP and the current session: 401.
+func TestRepos_Anonymous(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	client := basicClient(api)
+	anonymous := api.Anonymous()
+
+	// 1. Create.
+	key := importSigningKey(t, api)
+	mixed := createRepository(api, "mixed", "deb", &key.ID)
+	api.Post(mixed.distributions, `{"name":"stable"}`).AssertStatus(http.StatusCreated)
+	api.Post(mixed.distributions, `{"name":"testing"}`).AssertStatus(http.StatusCreated)
+	hello := uploadInto(t, api, mixed, "hello", "stable")
+	uploadInto(t, api, mixed, "world", "testing")
+	addPolicy(t, api, `permit (principal == Anonymous::"anonymous", action == Action::"repository:pull",
+		resource == Repository::"`+mixed.id.String()+`") when { context.distribution == "stable" };`)
+
+	// 2. The public distribution.
+	const stable, private = "/repos/mixed/dists/stable/", "/repos/mixed/dists/testing/"
+	const public = "public, max-age=31536000, immutable"
+	inRelease := string(fetch(t, anonymous, stable+"InRelease", "text/plain; charset=utf-8", noCache))
+	stableHash := match(t, `(?m)^ ([0-9a-f]{64}) +\d+ main/binary-amd64/Packages\.gz$`, inRelease)
+	packages := gunzip(t, fetch(t, anonymous, stable+"main/binary-amd64/by-hash/SHA256/"+stableHash,
+		"application/gzip", public))
+	helloPath := "/repos/mixed/" + match(t, `(?m)^Filename: (pool/\S+)$`, packages)
+	assert.Equal(t, hello, fetch(t, anonymous, helloPath, "application/vnd.debian.binary-package", public))
+	assert.Equal(t, key.PublicKey.Value, string(fetch(t, anonymous, "/repos/mixed/key.asc", "application/pgp-keys",
+		noCache)))
+
+	// 3. The private distribution and missing files.
+	testingRelease := string(fetch(t, client, private+"InRelease", "text/plain; charset=utf-8", noCache))
+	testingHash := match(t, `(?m)^ ([0-9a-f]{64}) +\d+ main/binary-amd64/Packages\.gz$`, testingRelease)
+	worldPath := "/repos/mixed/" + match(t, `(?m)^Filename: (pool/\S+)$`,
+		gunzip(t, client.Get(private+"main/binary-amd64/by-hash/SHA256/"+testingHash).Body.Bytes()))
+	for _, path := range []string{
+		private + "InRelease", worldPath, stable + "Release.gz", "/repos/other/key.asc",
+	} {
+		assertChallenged(t, anonymous.Get(path))
+	}
+
+	// 4. With Basic authentication.
+	fetch(t, client, private+"main/binary-amd64/by-hash/SHA256/"+testingHash, "application/gzip", immutable)
+	fetch(t, client, stable+"main/binary-amd64/by-hash/SHA256/"+stableHash, "application/gzip", public)
+
+	// 5. A wrong API key.
+	wrong := base64.StdEncoding.EncodeToString([]byte("token:wrong"))
+	assertChallenged(t, anonymous.WithHeader("Authorization", "Basic "+wrong).Get(stable+"InRelease"))
+
+	// 6. Nothing else.
+	addPolicy(t, api, `permit (principal is Anonymous, action, resource);`)
+	unauthorized := envelope.UnauthorizedProblem.New(envelope.Occurrence{})
+	for _, path := range []string{
+		repositoriesPath, repositoriesPath + "/" + mixed.id.String(), "/api/v1/identities", "/api/v1/sessions/current",
+	} {
+		anonymous.Get(path).AssertProblem(unauthorized)
+	}
+	anonymous.Post("/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`).AssertProblem(unauthorized)
+}
