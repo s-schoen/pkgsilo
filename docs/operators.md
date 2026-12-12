@@ -95,3 +95,32 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
   The username and the password are never logged.
   Logins are counted in `pkgsilo.authn.attempts` with the method `password`.
   There is no brute-force limit yet beyond the cost of the password hash.
+
+## Serving repositories
+
+Package clients read the repositories under `/repos/`, on the same listener as the API and the web UI; [the client guide](clients.md) sets them up.
+
+- **Behind a proxy,** forward `/repos/` along with `/api/` and `/` to the same address, and pass on:
+  - the `Authorization` header, which carries the clients' Basic credentials, and the `WWW-Authenticate` of `401` answers, which yum on EL7 and zypper wait for before they send theirs;
+  - `Range`, `If-Modified-Since` and `HEAD` requests, which apt uses to resume and revalidate;
+  - paths with `..` in them, or normalise them yourself: yum on EL7 asks for `dists/<dist>/../../pool/…` literally, and pkgsilo normalises it.
+- **Caching:** the indexes' entry points (`InRelease`, `Release`, `repomd.xml` and their signatures, `key.asc`) answer `Cache-Control: no-cache`, and the files named by their hash and the packages `max-age=31536000, immutable`.
+  The immutable files are `public` only where the anonymous principal may pull them, and `private` otherwise, so a shared cache in front of pkgsilo never keeps an authenticated answer.
+- **Clocks:** run NTP on every instance.
+  apt rejects a `Release` whose `Date` is more than 10 seconds in the future, and pkgsilo dates each new index after the previous one, so one instance whose clock runs ahead dates the indexes of every instance ahead of it.
+- **Public repositories are policies.**
+  A request without credentials on `/repos/` acts as the anonymous principal, which only a policy naming `Anonymous` lets pull a distribution; the API, MCP and the web UI always need credentials.
+  To find what's public, look for policies with `Anonymous` in their source; to close a repository, delete the policy.
+- **Indexes are rebuilt at startup** for every distribution whose index is missing or was built by an older version of pkgsilo.
+  A distribution that fails to build, for example because its repository's key expired, is logged at error level as `the index of a distribution failed to build at startup, and stays as it was`; startup goes on.
+
+### Orphaned files
+
+Every change to a distribution writes its new index files under `STORAGE_DIR/<repository id>/index/<distribution>/<version id>/`, and the database refers to them only once the change commits.
+pkgsilo keeps the current index version and the two before it, and deletes the files of older ones after the commit.
+
+- A crash between writing the files and the commit, or a delete that fails, leaves files that no row refers to.
+  Nothing removes them; they only take space.
+- Failed deletes are logged at error level, with the IDs and names that locate the files, as `the files of a dropped index version are left behind`, `a file of an index version that wasn't stored is left behind` or `the index files of a deleted distribution are left behind`.
+  Packages log `the file of a deleted package is left behind` and `the file of a package that wasn't stored is left behind` the same way.
+- To remove orphaned index files by hand, compare the version directories under a distribution's `index/` with the `id`s of its rows in `index_versions`, and delete the directories that have no row and are older than a day: a change that's still building has written its files but not yet committed its row.
