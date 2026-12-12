@@ -148,9 +148,11 @@ func TestKeys_Generate_Refused(t *testing.T) {
 			params: openpgp.GenerateParams{Name: "A", ExpiresAt: new(time.Now())},
 			want:   openpgp.ErrInvalidExpiry, text: "future",
 		},
+		// The subtest runs well after the table is built, next to tests that generate keys: the day keeps the
+		// expiry past the bound, however long it waits.
 		"an expiry past what a key holds": {
 			params: openpgp.GenerateParams{
-				Name: "A", ExpiresAt: new(time.Now().Add(time.Duration(math.MaxUint32+1) * time.Second)),
+				Name: "A", ExpiresAt: new(time.Now().Add(time.Duration(math.MaxUint32)*time.Second + 24*time.Hour)),
 			},
 			want: openpgp.ErrInvalidExpiry, text: "years ahead",
 		},
