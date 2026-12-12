@@ -46,6 +46,98 @@ func (_m *MockTransactor) EXPECT() *MockTransactor_Expecter {
 	return &MockTransactor_Expecter{mock: &_m.Mock}
 }
 
+// AfterCommit provides a mock function for the type MockTransactor
+func (_mock *MockTransactor) AfterCommit(ctx context.Context, fn func(ctx context.Context)) {
+	_mock.Called(ctx, fn)
+	return
+}
+
+// MockTransactor_AfterCommit_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AfterCommit'
+type MockTransactor_AfterCommit_Call struct {
+	*mock.Call
+}
+
+// AfterCommit is a helper method to define mock.On call
+//   - ctx context.Context
+//   - fn func(ctx context.Context)
+func (_e *MockTransactor_Expecter) AfterCommit(ctx any, fn any) *MockTransactor_AfterCommit_Call {
+	return &MockTransactor_AfterCommit_Call{Call: _e.mock.On("AfterCommit", ctx, fn)}
+}
+
+func (_c *MockTransactor_AfterCommit_Call) Run(run func(ctx context.Context, fn func(ctx context.Context))) *MockTransactor_AfterCommit_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 func(ctx context.Context)
+		if args[1] != nil {
+			arg1 = args[1].(func(ctx context.Context))
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockTransactor_AfterCommit_Call) Return() *MockTransactor_AfterCommit_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockTransactor_AfterCommit_Call) RunAndReturn(run func(ctx context.Context, fn func(ctx context.Context))) *MockTransactor_AfterCommit_Call {
+	_c.Run(run)
+	return _c
+}
+
+// AfterRollback provides a mock function for the type MockTransactor
+func (_mock *MockTransactor) AfterRollback(ctx context.Context, fn func(ctx context.Context)) {
+	_mock.Called(ctx, fn)
+	return
+}
+
+// MockTransactor_AfterRollback_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AfterRollback'
+type MockTransactor_AfterRollback_Call struct {
+	*mock.Call
+}
+
+// AfterRollback is a helper method to define mock.On call
+//   - ctx context.Context
+//   - fn func(ctx context.Context)
+func (_e *MockTransactor_Expecter) AfterRollback(ctx any, fn any) *MockTransactor_AfterRollback_Call {
+	return &MockTransactor_AfterRollback_Call{Call: _e.mock.On("AfterRollback", ctx, fn)}
+}
+
+func (_c *MockTransactor_AfterRollback_Call) Run(run func(ctx context.Context, fn func(ctx context.Context))) *MockTransactor_AfterRollback_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 func(ctx context.Context)
+		if args[1] != nil {
+			arg1 = args[1].(func(ctx context.Context))
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockTransactor_AfterRollback_Call) Return() *MockTransactor_AfterRollback_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockTransactor_AfterRollback_Call) RunAndReturn(run func(ctx context.Context, fn func(ctx context.Context))) *MockTransactor_AfterRollback_Call {
+	_c.Run(run)
+	return _c
+}
+
 // Run provides a mock function for the type MockTransactor
 func (_mock *MockTransactor) Run(ctx context.Context, fn func(ctx context.Context) error) error {
 	ret := _mock.Called(ctx, fn)

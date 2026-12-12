@@ -62,8 +62,10 @@ err := s.tx.Run(ctx, func(ctx context.Context) error {
   The service never sees SQL or a `Querier`.
 - A `Run` inside another joins the outer one, which alone commits or rolls back, so a service can call another that runs its own `Run`.
 - `fn` runs its calls one after another: the transaction is one connection.
+- A step that can't be part of the transaction, such as writing or deleting a blob, waits for its outcome with `AfterCommit` and `AfterRollback`: delete the files of rows that the change deleted after the commit, and discard the files written for rows that are gone with a rollback.
+  The hooks run once the outermost `Run` ends, with a context that isn't canceled with the request's.
 - `app/app.go` passes `database.NewPostgresTransactor(db)`.
-  Service tests use the mock from `core/database/mocks` and let it call `fn`: `tx.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) })`.
+  Service tests use the mock from `core/database/mocks` and let it call `fn`: `tx.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) })`, and keep the hooks of `AfterCommit` and `AfterRollback` to run them where the test commits or rolls back.
 
 ## API
 
