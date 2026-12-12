@@ -1,0 +1,71 @@
+EPOCH=2
+VERSION=3.1
+RELEASE=2
+BUILDTIME=1767225600
+LICENSE=MIT AND Apache-2.0
+VENDOR=Exämple Corp
+GROUP=Applications/System
+BUILDHOST=fixtures.pkgsilo
+SOURCERPM=toolbox-3.1-2.src.rpm
+SIZE=66
+ARCHIVESIZE=1508
+PROVIDE=config(toolbox)|268435464|2:3.1-2
+PROVIDE=toolbox|8|2:3.1-2
+PROVIDE=toolbox(x86-64)|8|2:3.1-2
+PROVIDE=toolbox-cli|0|
+PROVIDE=toolkit|8|3.1-2
+REQUIRE=/bin/sh|768|
+REQUIRE=/bin/sh|1280|
+REQUIRE=/usr/bin/toolbox|0|
+REQUIRE=/usr/share/toolbox/data|0|
+REQUIRE=config(toolbox)|268435464|2:3.1-2
+REQUIRE=coreutils|1024|
+REQUIRE=greeting|2|3
+REQUIRE=grep|2048|
+REQUIRE=hello|12|1:2.10
+REQUIRE=rpmlib(CompressedFileNames)|16777226|3.0.4-1
+REQUIRE=rpmlib(FileDigests)|16777226|4.6.0-1
+REQUIRE=rpmlib(PayloadFilesHavePrefix)|16777226|4.0-1
+REQUIRE=rpmlib(RichDependencies)|16777226|4.12.0-1
+REQUIRE=shadow-utils|512|
+CONFLICT=oldtools|10|1.0-5
+OBSOLETE=toolkit|2|3
+RECOMMEND=hello-doc|0|
+SUGGEST=fancy-themes|12|2
+SUPPLEMENT=(hello and greeting)|0|
+ENHANCE=greeting|0|
+FILE=/etc/toolbox|16877|0
+FILE=/etc/toolbox/toolbox.conf|33188|17
+FILE=/opt/toolbox|16877|0
+FILE=/opt/toolbox/sbin|16877|0
+FILE=/opt/toolbox/sbin/helper|33188|0
+FILE=/usr/bin/toolbox|33188|0
+FILE=/usr/lib/toolbox|16877|0
+FILE=/usr/lib/toolbox/run|41471|0
+FILE=/usr/share/toolbox|16877|0
+FILE=/usr/share/toolbox/data|33188|0
+FILE=/var/log/toolbox.log|33188|64
+CHANGELOG=1765368000|Jane Doe <jane@example.org> - 2:3.1-12|- Change 12: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1765368000|Jane Doe <jane@example.org> - 2:3.1-11|- Change 11: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1765368000|Jane Doe <jane@example.org> - 2:3.1-10|- Change 10: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1765281600|Jane Doe <jane@example.org> - 2:3.1-9|- Change 9: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1765195200|Jane Doe <jane@example.org> - 2:3.1-8|- Change 8: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1765108800|Jane Doe <jane@example.org> - 2:3.1-7|- Change 7: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1765022400|Jane Doe <jane@example.org> - 2:3.1-6|- Change 6: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1764936000|Jane Doe <jane@example.org> - 2:3.1-5|- Change 5: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1764849600|Jane Doe <jane@example.org> - 2:3.1-4|- Change 4: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1764763200|Jane Doe <jane@example.org> - 2:3.1-3|- Change 3: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1764676800|Jane Doe <jane@example.org> - 2:3.1-2|- Change 2: fixed the <angle> & ampersand handling.
+- Second line.
+CHANGELOG=1764590400|Jane Doe <jane@example.org> - 2:3.1-1|- Change 1: fixed the <angle> & ampersand handling.
+- Second line.
