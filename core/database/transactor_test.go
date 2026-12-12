@@ -195,3 +195,84 @@ func TestTransactor_Span(t *testing.T) {
 		tx.Attributes())
 	assert.Equal(t, []string{"BEGIN", "INSERT", "INSERT", "COMMIT"}, childNames(spans, tx.SpanContext()))
 }
+
+// TestTransactor_AfterCommit checks that the hooks of a committed transaction run after the commit, in order,
+// those of a nested Run included, and that the rollback hooks don't.
+func TestTransactor_AfterCommit(t *testing.T) {
+	t.Parallel()
+	first, _, db := newScratchRepositories(t)
+	transactor := database.NewPostgresTransactor(db)
+	var ran []string
+
+	err := transactor.Run(t.Context(), func(ctx context.Context) error {
+		require.NoError(t, first.insert(ctx))
+		transactor.AfterCommit(ctx, func(context.Context) {
+			assert.Equal(t, 1, countTable(t, db, "first"), "a hook runs after the commit")
+			ran = append(ran, "outer")
+		})
+		transactor.AfterRollback(ctx, func(context.Context) { ran = append(ran, "rollback") })
+		return transactor.Run(ctx, func(ctx context.Context) error {
+			transactor.AfterCommit(ctx, func(context.Context) { ran = append(ran, "inner") })
+			assert.Empty(t, ran, "no hook runs before the commit")
+			return nil
+		})
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"outer", "inner"}, ran)
+}
+
+// TestTransactor_AfterRollback checks that the rollback hooks of a failed transaction run, and the commit hooks
+// don't.
+func TestTransactor_AfterRollback(t *testing.T) {
+	t.Parallel()
+	first, _, db := newScratchRepositories(t)
+	transactor := database.NewPostgresTransactor(db)
+	errFailed := errors.New("failed")
+	var ran []string
+
+	err := transactor.Run(t.Context(), func(ctx context.Context) error {
+		require.NoError(t, first.insert(ctx))
+		transactor.AfterCommit(ctx, func(context.Context) { ran = append(ran, "commit") })
+		transactor.AfterRollback(ctx, func(context.Context) {
+			assert.Equal(t, 0, countTable(t, db, "first"), "a hook runs after the rollback")
+			ran = append(ran, "rollback")
+		})
+		return errFailed
+	})
+
+	require.ErrorIs(t, err, errFailed)
+	assert.Equal(t, []string{"rollback"}, ran)
+}
+
+// TestTransactor_HooksSurviveCancellation checks that the hooks run with a context that isn't canceled with the
+// request's, so that a canceled request still cleans up.
+func TestTransactor_HooksSurviveCancellation(t *testing.T) {
+	t.Parallel()
+	_, _, db := newScratchRepositories(t)
+	transactor := database.NewPostgresTransactor(db)
+	ctx, cancel := context.WithCancel(t.Context())
+	var hookErr error
+
+	err := transactor.Run(ctx, func(ctx context.Context) error {
+		transactor.AfterRollback(ctx, func(ctx context.Context) { hookErr = ctx.Err() })
+		cancel()
+		return ctx.Err()
+	})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.NoError(t, hookErr)
+}
+
+// TestTransactor_HooksOutsideRun checks that outside a transaction a commit hook runs at once, and a rollback
+// hook never.
+func TestTransactor_HooksOutsideRun(t *testing.T) {
+	t.Parallel()
+	transactor := database.NewPostgresTransactor(databasetest.New(t))
+	var ran []string
+
+	transactor.AfterCommit(t.Context(), func(context.Context) { ran = append(ran, "commit") })
+	transactor.AfterRollback(t.Context(), func(context.Context) { ran = append(ran, "rollback") })
+
+	assert.Equal(t, []string{"commit"}, ran)
+}
