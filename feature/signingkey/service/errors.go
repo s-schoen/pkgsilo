@@ -18,7 +18,7 @@ var (
 	// ErrSigningKeyInUse is returned when a signing key to delete is linked by a repository. It names no
 	// repository, since the actor may not be allowed to read them.
 	ErrSigningKeyInUse = errors.New("signing key in use")
-	// ErrSigningKeyExpired is returned by CheckUse for a signing key that has expired, and so can't sign.
+	// ErrSigningKeyExpired is returned by CheckUse and Sign for a signing key that has expired, and so can't sign.
 	ErrSigningKeyExpired = errors.New("signing key expired")
 	// ErrInvalidUserID is wrapped by the error returned for a user name or email that can't form a user ID. The
 	// error's text says why.
@@ -98,4 +98,15 @@ func translateExpiryError(err error) error {
 	default:
 		return err
 	}
+}
+
+// translateSignError replaces the error of core/openpgp for a key that expired, which a signing subkey can do
+// before the key's own expiry, with ErrSigningKeyExpired. Any other error stays as it is: the key was valid when
+// it was stored.
+func translateSignError(err error) error {
+	if errors.Is(err, openpgp.ErrKeyExpired) {
+		return fmt.Errorf("%w: %w", ErrSigningKeyExpired, err)
+	}
+
+	return err
 }

@@ -69,6 +69,11 @@ type SigningKeyService interface {
 	// features that link one, such as the repositories: that it may read the key, else ErrSigningKeyNotFound,
 	// that it may use it, else authz.ErrDenied, and that the key hasn't expired, else ErrSigningKeyExpired.
 	CheckUse(ctx context.Context, actor, id uuid.UUID) error
+	// Sign signs message with the signing key with the given ID, clearsigned and detached, both with SHA-512, for
+	// the features that sign with the key that a repository links, such as the indexes. It checks what CheckUse
+	// checks, with its errors, and returns ErrSigningKeyExpired for a key that can't sign anymore. No route or tool
+	// calls it, so that no actor can make pkgsilo sign what it chooses.
+	Sign(ctx context.Context, actor, id uuid.UUID, message []byte) (Signature, error)
 }
 
 type signingKeyService struct {
@@ -410,30 +415,74 @@ func (s *signingKeyService) Export(ctx context.Context, actor, id uuid.UUID) ([]
 }
 
 func (s *signingKeyService) CheckUse(ctx context.Context, actor, id uuid.UUID) error {
+	if _, err := s.usable(ctx, actor, id); err != nil {
+		return fmt.Errorf("check signing key use: %w", err)
+	}
+
+	return nil
+}
+
+func (s *signingKeyService) Sign(ctx context.Context, actor, id uuid.UUID, message []byte) (Signature, error) {
+	rec, err := s.usable(ctx, actor, id)
+	if err != nil {
+		return Signature{}, fmt.Errorf("sign: %w", err)
+	}
+
+	// The key was sealed with its row's ID as additional data, so a ciphertext from another row doesn't open.
+	privateKey, err := s.box.Open(ctx, rec.SealedPrivateKey, rec.ID[:])
+	if err != nil {
+		return Signature{}, fmt.Errorf("sign: open private key: %w", err)
+	}
+	// The plaintext lives no longer than it takes to parse it.
+	defer clear(privateKey)
+	// The key was valid when it was stored, so an error here is no answer for the caller, even one about the key.
+	key, err := s.keys.Parse(ctx, privateKey, nil)
+	if err != nil {
+		return Signature{}, fmt.Errorf("sign: parse private key: %w", err)
+	}
+
+	clearsigned, err := s.keys.Clearsign(ctx, key, message)
+	if err != nil {
+		return Signature{}, fmt.Errorf("sign: clearsign: %w", translateSignError(err))
+	}
+	detached, err := s.keys.DetachSign(ctx, key, message)
+	if err != nil {
+		return Signature{}, fmt.Errorf("sign: detach sign: %w", translateSignError(err))
+	}
+
+	return Signature{
+		Clearsigned: clearsigned, Detached: detached, Fingerprint: rec.Fingerprint, PublicKey: []byte(rec.PublicKey),
+	}, nil
+}
+
+// usable returns the record of the signing key with the given ID if the actor may make a repository trust it:
+// if it may read the key, else ErrSigningKeyNotFound, may use it, else authz.ErrDenied, and the key hasn't
+// expired, else ErrSigningKeyExpired.
+func (s *signingKeyService) usable(ctx context.Context, actor, id uuid.UUID) (repository.Record, error) {
 	decider, err := s.authorizer.For(ctx, actor)
 	if err != nil {
-		return fmt.Errorf("check signing key use: %w", err)
+		return repository.Record{}, fmt.Errorf("authorize: %w", err)
 	}
 
 	rec, err := s.getReadable(ctx, decider, id)
 	if err != nil {
-		return fmt.Errorf("check signing key use: %w", err)
+		return repository.Record{}, err
 	}
 
 	can, err := decider.Can(actionUse, toResource(id))
 	if err != nil {
-		return fmt.Errorf("check signing key use: check action: %w", err)
+		return repository.Record{}, fmt.Errorf("check action: %w", err)
 	}
 	if !can {
-		return fmt.Errorf("check signing key use: %w", authz.ErrDenied)
+		return repository.Record{}, authz.ErrDenied
 	}
 
 	// A key that expires right now can't sign anymore either.
 	if rec.ExpiresAt != nil && !rec.ExpiresAt.After(s.now()) {
-		return fmt.Errorf("check signing key use: %w", ErrSigningKeyExpired)
+		return repository.Record{}, ErrSigningKeyExpired
 	}
 
-	return nil
+	return rec, nil
 }
 
 // newRecord returns the record of key under the ID: the fields that come from the key, and its key material.

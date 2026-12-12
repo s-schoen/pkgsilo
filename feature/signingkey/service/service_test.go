@@ -1503,6 +1503,96 @@ func TestSigningKeyService_CheckUse_Denied(t *testing.T) {
 	assert.NotErrorIs(t, err, ErrSigningKeyNotFound)
 }
 
+// expectSign makes the mock of Keys parse and sign with core/openpgp.
+func expectSign(keys *MockKeys) {
+	expectParse(keys)
+	keys.EXPECT().Clearsign(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(realKeys.Clearsign)
+	keys.EXPECT().DetachSign(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(realKeys.DetachSign)
+}
+
+func TestSigningKeyService_Sign(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	rec, _ := sealedRecord(t, svc)
+	svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+	decider.EXPECT().Can(actionUse, storedResource).Return(true, nil)
+	expectSign(svc.keys)
+	message := []byte("Origin: internal\nSuite: stable\n")
+
+	got, err := svc.Sign(t.Context(), actor, stored.ID, message)
+
+	require.NoError(t, err)
+	assert.True(t, bytes.HasPrefix(got.Clearsigned, []byte("-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n")),
+		"%s", got.Clearsigned)
+	assert.Contains(t, string(got.Clearsigned), string(message))
+	assert.True(t, bytes.HasPrefix(got.Detached, []byte("-----BEGIN PGP SIGNATURE-----")), "%s", got.Detached)
+	assert.Equal(t, stored.Fingerprint, got.Fingerprint)
+	assert.Equal(t, []byte(stored.PublicKey), got.PublicKey)
+}
+
+// TestSigningKeyService_Sign_Expired checks that a key whose record expired, or whose signing key expired before
+// it, can't sign, with ErrSigningKeyExpired.
+func TestSigningKeyService_Sign_Expired(t *testing.T) {
+	t.Parallel()
+	t.Run("record", func(t *testing.T) {
+		t.Parallel()
+		// The mocks fail the test if the key is opened.
+		svc := newTestService(t)
+		rec := stored
+		rec.ExpiresAt = &now
+		svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+
+		_, err := svc.Sign(t.Context(), actor, stored.ID, []byte("message"))
+
+		require.ErrorIs(t, err, ErrSigningKeyExpired)
+	})
+	t.Run("signing key", func(t *testing.T) {
+		t.Parallel()
+		svc := newTestService(t)
+		rec, _ := sealedRecord(t, svc)
+		svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(rec, nil)
+		expectParse(svc.keys)
+		svc.keys.EXPECT().Clearsign(mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, fmt.Errorf("sign: %w", openpgp.ErrKeyExpired))
+
+		_, err := svc.Sign(t.Context(), actor, stored.ID, []byte("message"))
+
+		require.ErrorIs(t, err, ErrSigningKeyExpired)
+		assert.ErrorIs(t, err, openpgp.ErrKeyExpired)
+	})
+}
+
+// TestSigningKeyService_Sign_Denied checks that a readable key that the actor may not use signs nothing.
+func TestSigningKeyService_Sign_Denied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test if the key is opened.
+	svc := newTestServiceWith(t, authorizer)
+	expectReadable(svc.repo, decider)
+	decider.EXPECT().Can(actionUse, storedResource).Return(false, nil)
+
+	got, err := svc.Sign(t.Context(), actor, stored.ID, []byte("message"))
+
+	require.ErrorIs(t, err, authz.ErrDenied)
+	assert.Empty(t, got)
+}
+
+// TestSigningKeyService_Sign_DoesNotOpen checks that a private key that doesn't open, such as one sealed in another
+// row, fails the signature.
+func TestSigningKeyService_Sign_DoesNotOpen(t *testing.T) {
+	t.Parallel()
+	svc := newTestService(t)
+	rec, _ := sealedRecord(t, svc)
+	rec.ID = uuid.NewV4()
+	svc.repo.EXPECT().Get(mock.Anything, rec.ID).Return(rec, nil)
+
+	_, err := svc.Sign(t.Context(), actor, rec.ID, []byte("message"))
+
+	require.ErrorIs(t, err, secretbox.ErrOpen)
+}
+
 // calls returns a call of each method on stored that checks reading it first, by name.
 func calls(t *testing.T) map[string]func(testService) error {
 	t.Helper()
@@ -1529,6 +1619,10 @@ func calls(t *testing.T) map[string]func(testService) error {
 		},
 		"checkUse": func(svc testService) error {
 			return svc.CheckUse(t.Context(), actor, stored.ID)
+		},
+		"sign": func(svc testService) error {
+			_, err := svc.Sign(t.Context(), actor, stored.ID, []byte("message"))
+			return err
 		},
 	}
 }
@@ -1751,7 +1845,7 @@ func TestSigningKeyService_AuthorizationFails(t *testing.T) {
 	}
 
 	// The decisions after the actor was allowed to read the key.
-	for _, name := range []string{"replace", "patch", "delete", "export"} {
+	for _, name := range []string{"replace", "patch", "delete", "export", "sign"} {
 		t.Run(name+" no action decision", func(t *testing.T) {
 			t.Parallel()
 			authorizer, decider := newDeciding(t)

@@ -208,6 +208,25 @@ type Keys interface {
 	// or an error that wraps openpgp.ErrInvalidExpiry for an expiry that isn't in the future, or
 	// openpgp.ErrCannotCertify for a key whose primary key holds no secret material.
 	ChangeExpiry(ctx context.Context, key *openpgp.Key, expiresAt *time.Time) (*openpgp.Key, error)
+	// Clearsign returns message clearsigned by key, or an error that wraps openpgp.ErrKeyExpired for a key whose
+	// signing key expired.
+	Clearsign(ctx context.Context, key *openpgp.Key, message []byte) ([]byte, error)
+	// DetachSign returns an armored detached signature of message by key, or an error that wraps
+	// openpgp.ErrKeyExpired for a key whose signing key expired.
+	DetachSign(ctx context.Context, key *openpgp.Key, message []byte) ([]byte, error)
+}
+
+// Signature is a message signed by a signing key, as Sign returns it.
+type Signature struct {
+	// Clearsigned is the message clearsigned, as apt's InRelease holds it.
+	Clearsigned []byte
+	// Detached is the armored detached signature of the message, as apt's Release.gpg and rpm-md's repomd.xml.asc
+	// hold it.
+	Detached []byte
+	// Fingerprint is the fingerprint of the key that signed.
+	Fingerprint string
+	// PublicKey is the key's armored public key, which clients verify the signatures with.
+	PublicKey []byte
 }
 
 // SecretBox seals the private keys at rest and opens them again: core/secretbox's Box, or a KMS later.

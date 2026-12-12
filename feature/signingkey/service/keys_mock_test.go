@@ -122,6 +122,154 @@ func (_c *MockKeys_ChangeExpiry_Call) RunAndReturn(run func(ctx context.Context,
 	return _c
 }
 
+// Clearsign provides a mock function for the type MockKeys
+func (_mock *MockKeys) Clearsign(ctx context.Context, key *openpgp.Key, message []byte) ([]byte, error) {
+	ret := _mock.Called(ctx, key, message)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Clearsign")
+	}
+
+	var r0 []byte
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *openpgp.Key, []byte) ([]byte, error)); ok {
+		return returnFunc(ctx, key, message)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *openpgp.Key, []byte) []byte); ok {
+		r0 = returnFunc(ctx, key, message)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]byte)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *openpgp.Key, []byte) error); ok {
+		r1 = returnFunc(ctx, key, message)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockKeys_Clearsign_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Clearsign'
+type MockKeys_Clearsign_Call struct {
+	*mock.Call
+}
+
+// Clearsign is a helper method to define mock.On call
+//   - ctx context.Context
+//   - key *openpgp.Key
+//   - message []byte
+func (_e *MockKeys_Expecter) Clearsign(ctx any, key any, message any) *MockKeys_Clearsign_Call {
+	return &MockKeys_Clearsign_Call{Call: _e.mock.On("Clearsign", ctx, key, message)}
+}
+
+func (_c *MockKeys_Clearsign_Call) Run(run func(ctx context.Context, key *openpgp.Key, message []byte)) *MockKeys_Clearsign_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *openpgp.Key
+		if args[1] != nil {
+			arg1 = args[1].(*openpgp.Key)
+		}
+		var arg2 []byte
+		if args[2] != nil {
+			arg2 = args[2].([]byte)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockKeys_Clearsign_Call) Return(bytes []byte, err error) *MockKeys_Clearsign_Call {
+	_c.Call.Return(bytes, err)
+	return _c
+}
+
+func (_c *MockKeys_Clearsign_Call) RunAndReturn(run func(ctx context.Context, key *openpgp.Key, message []byte) ([]byte, error)) *MockKeys_Clearsign_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DetachSign provides a mock function for the type MockKeys
+func (_mock *MockKeys) DetachSign(ctx context.Context, key *openpgp.Key, message []byte) ([]byte, error) {
+	ret := _mock.Called(ctx, key, message)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DetachSign")
+	}
+
+	var r0 []byte
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *openpgp.Key, []byte) ([]byte, error)); ok {
+		return returnFunc(ctx, key, message)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *openpgp.Key, []byte) []byte); ok {
+		r0 = returnFunc(ctx, key, message)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]byte)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *openpgp.Key, []byte) error); ok {
+		r1 = returnFunc(ctx, key, message)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockKeys_DetachSign_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DetachSign'
+type MockKeys_DetachSign_Call struct {
+	*mock.Call
+}
+
+// DetachSign is a helper method to define mock.On call
+//   - ctx context.Context
+//   - key *openpgp.Key
+//   - message []byte
+func (_e *MockKeys_Expecter) DetachSign(ctx any, key any, message any) *MockKeys_DetachSign_Call {
+	return &MockKeys_DetachSign_Call{Call: _e.mock.On("DetachSign", ctx, key, message)}
+}
+
+func (_c *MockKeys_DetachSign_Call) Run(run func(ctx context.Context, key *openpgp.Key, message []byte)) *MockKeys_DetachSign_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *openpgp.Key
+		if args[1] != nil {
+			arg1 = args[1].(*openpgp.Key)
+		}
+		var arg2 []byte
+		if args[2] != nil {
+			arg2 = args[2].([]byte)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockKeys_DetachSign_Call) Return(bytes []byte, err error) *MockKeys_DetachSign_Call {
+	_c.Call.Return(bytes, err)
+	return _c
+}
+
+func (_c *MockKeys_DetachSign_Call) RunAndReturn(run func(ctx context.Context, key *openpgp.Key, message []byte) ([]byte, error)) *MockKeys_DetachSign_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Generate provides a mock function for the type MockKeys
 func (_mock *MockKeys) Generate(ctx context.Context, params openpgp.GenerateParams) (*openpgp.Key, error) {
 	ret := _mock.Called(ctx, params)
