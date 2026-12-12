@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { getDistributionIndex } from "@/api/gen/client/indexes/indexes.ts";
 import {
   createRepository,
   createRepositoryDistribution,
@@ -260,25 +261,79 @@ describe("createRepositoriesHandlers", () => {
   });
 });
 
-describe("createRepositoriesHandlers for the reader and self", () => {
-  it.each([reader, self])("allows only reading, to $persona", async (actor) => {
-    serveAs(actor);
-
-    const response = await listRepositories({ offset: 0, limit: 100 });
-
-    expect(response.data.data.map(({ description }) => description)).toEqual(
-      fixedRepositories.map(({ description }) => description),
-    );
-    expect(response.data.data.map(({ allowedActions }) => allowedActions)).toEqual(
-      fixedRepositories.map(() => ["repository:readDistributions"]),
-    );
-    expect(
-      (await listRepositoryDistributions(internal.id)).data.data.map(({ name }) => name),
-    ).toEqual(["bookworm", "trixie"]);
-    expect((await getRepositoryDistribution(internal.id, "bookworm")).data.data.name).toBe(
-      "bookworm",
-    );
+describe("createRepositoriesHandlers' index", () => {
+  beforeEach(() => {
+    serveAs(admin);
   });
+
+  it("answers a signed deb distribution's index with the Release files and Packages", async () => {
+    const index = (await getDistributionIndex(internal.id, "bookworm")).data.data;
+
+    expect(index).toMatchObject({
+      version: 1,
+      signingKeyId: releases.id,
+      fingerprint: releases.fingerprint,
+    });
+    expect(index.files?.map(({ path }) => path)).toEqual([
+      "InRelease",
+      "Release",
+      "Release.gpg",
+      "main/binary-all/Packages.gz",
+      "main/binary-all/Packages.xz",
+      "main/binary-amd64/Packages.gz",
+      "main/binary-amd64/Packages.xz",
+    ]);
+    expect(index.files?.every(({ sha256 }) => /^[0-9a-f]{64}$/.test(sha256))).toBe(true);
+  });
+
+  it("answers an unsigned rpm distribution's index with repomd.xml and no signature", async () => {
+    const internalEl9 = fixedRepository("internal-el9");
+    const index = (await getDistributionIndex(internalEl9.id, "el9")).data.data;
+
+    expect(index).toMatchObject({ signingKeyId: null, fingerprint: null });
+    const paths = index.files?.map(({ path }) => path) ?? [];
+    expect(paths).toContain("repodata/repomd.xml");
+    expect(paths.filter((path) => path.endsWith(".xml.gz"))).toHaveLength(3);
+    expect(paths.some((path) => path.endsWith(".asc"))).toBe(false);
+  });
+
+  it("answers a missing repository or distribution with their 404s", async () => {
+    expect(await errorOf(getDistributionIndex(unknownId, "bookworm"))).toMatchObject({
+      status: 404,
+      info: { type: "https://pkgsilo/problems/repository-not-found" },
+    });
+    expect(await errorOf(getDistributionIndex(internal.id, "sid"))).toMatchObject({
+      status: 404,
+      info: { type: "https://pkgsilo/problems/distribution-not-found" },
+    });
+  });
+});
+
+describe("createRepositoriesHandlers for the reader and self", () => {
+  it.each([
+    { actor: reader, actions: ["repository:readDistributions", "repository:pull"] },
+    { actor: self, actions: ["repository:readDistributions"] },
+  ])(
+    "allows only reading, and pulling to the reader, to $actor.persona",
+    async ({ actor, actions }) => {
+      serveAs(actor);
+
+      const response = await listRepositories({ offset: 0, limit: 100 });
+
+      expect(response.data.data.map(({ description }) => description)).toEqual(
+        fixedRepositories.map(({ description }) => description),
+      );
+      expect(response.data.data.map(({ allowedActions }) => allowedActions)).toEqual(
+        fixedRepositories.map(() => actions),
+      );
+      expect(
+        (await listRepositoryDistributions(internal.id)).data.data.map(({ name }) => name),
+      ).toEqual(["bookworm", "trixie"]);
+      expect((await getRepositoryDistribution(internal.id, "bookworm")).data.data.name).toBe(
+        "bookworm",
+      );
+    },
+  );
 
   it("denies every write", async () => {
     serveAs(reader);

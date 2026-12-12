@@ -11,11 +11,12 @@ import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
 
 // The personas of the mock API, which the sign-in's username picks, each a fixed identity:
 // - admin may do everything;
-// - reader may only read, and download packages;
+// - reader may only read, download packages and pull repositories with a package client, which
+//   a policy of its own permits, since repository:pull isn't in the read group;
 // - self may read everything, edit only its own identity's fields, change (not reset) its own
 //   password, and create and delete its own API keys: the case that shows why an object's own
 //   allowedActions are exact, while the permissions list only tells that an action is allowed on
-//   some resource.
+//   some resource. It may not pull repositories, so it sees no setup for package clients.
 export type Persona = "admin" | "reader" | "self";
 
 export const personaIds: Readonly<Record<Persona, string>> = {
@@ -57,7 +58,7 @@ export function isAllowed(actor: Actor, action: string, resourceId?: string): bo
     case "admin":
       return true;
     case "reader":
-      return isRead(action);
+      return isRead(action) || action === "repository:pull";
     case "self":
       return isRead(action) || (isOwnWrite(action) && resourceId === actor.id);
   }
@@ -104,7 +105,7 @@ export function policyActions(actor: Actor, id: string): Array<PolicyResponseAll
 }
 
 // The allowedActions of the repository with this id, as actor reads it: the admin may do
-// everything, the others only read its distributions.
+// everything, the others only read it and its distributions, and the reader pulls it too.
 export function repositoryActions(
   actor: Actor,
   id: string,

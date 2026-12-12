@@ -34,6 +34,9 @@ export type RepositoryPermissions = {
   canReadDistributions: boolean;
   canCreateDistribution: boolean;
   canDeleteDistribution: boolean;
+  // Whether package clients of the actor may read some distribution of the repository, which a
+  // distribution's page shows the setup of (repository:pull).
+  canPull: boolean;
   // Whether the repository's page shows its Distributions tab, which it does to an actor that may
   // read or create distributions.
   canViewDistributions: boolean;
@@ -62,6 +65,7 @@ export function useRepositoryPermissions() {
       canReadDistributions: canReadRepositoryDistributions(repository),
       canCreateDistribution: allows(repository, "repository:createDistribution"),
       canDeleteDistribution: allows(repository, "repository:deleteDistribution"),
+      canPull: allows(repository, "repository:pull"),
       canViewDistributions:
         canReadRepositoryDistributions(repository) ||
         allows(repository, "repository:createDistribution"),

@@ -1,3 +1,5 @@
+import IconFileText from "@tabler/icons-react/icons/IconFileText";
+import IconPlugConnected from "@tabler/icons-react/icons/IconPlugConnected";
 import IconTrash from "@tabler/icons-react/icons/IconTrash";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,6 +11,7 @@ import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ActionMenu } from "@/components/ui/menu";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import {
   isMissingDistribution,
@@ -16,7 +19,9 @@ import {
   repositoryDistributionQueryOptions,
 } from "@/features/repositories/api/repository-distribution-query.ts";
 import { distributionKey } from "@/features/repositories/api/repository-distributions-collection.ts";
+import { DistributionIndex } from "@/features/repositories/components/distribution-index.tsx";
 import { DistributionProperties } from "@/features/repositories/components/distribution-properties.tsx";
+import { DistributionUse } from "@/features/repositories/components/distribution-use.tsx";
 import { useDeleteDistributions } from "@/features/repositories/hooks/use-delete-distributions.ts";
 import { useRepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
 import { repositoryName } from "@/features/repositories/utils/repository-name.ts";
@@ -25,24 +30,26 @@ import { routeHref } from "@/utils/route-href.ts";
 
 import type { DistributionResponse } from "@/api/gen/client/model/distributionResponse.ts";
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
-import type { ReactNode } from "react";
+import type { ExtraRepositoryTab } from "@/features/repositories/utils/repository-tabs.ts";
+import type { Key } from "react";
 
 const route = getRouteApi("/_authenticated/repositories/$id_/distributions/$name");
 
 type DistributionPageProps = {
-  // What the page shows below its title, such as the distribution's packages, which the packages
-  // feature provides: the route passes it in, so this feature never imports that one.
-  children?: ReactNode;
+  // The tabs that a feature adds before the page's own, as the packages feature adds the
+  // distribution's packages: the route passes them in, so this feature never imports that one.
+  extraTabs?: ReadonlyArray<ExtraRepositoryTab>;
 };
 
 // A distribution's page, at /repositories/<id>/distributions/<name>: its name as the title, which
 // can't change, and its properties in the sidebar, from the API's distribution
 // (repositoryDistributionQueryOptions) and repositoriesCollection, which the route's loader has
-// loaded; below the title, the children. A distribution or a repository that isn't there, since it
+// loaded; below the title, its tabs: the extra tabs, then its current index and how to use it
+// with package clients, where the actor may pull the repository. A distribution or a repository that isn't there, since it
 // doesn't exist or the actor can't read it, is a page that doesn't exist. The breadcrumbs lead to
 // the repositories, where the actor may list them, and to the repository's page. The header's ⋯
 // menu deletes the distribution, where the repository allows it.
-export function DistributionPage({ children }: DistributionPageProps) {
+export function DistributionPage({ extraTabs = [] }: DistributionPageProps) {
   const { id, name } = route.useParams();
   const { data: repository } = useLiveQuery((q) =>
     q
@@ -65,22 +72,24 @@ export function DistributionPage({ children }: DistributionPageProps) {
     return isPending ? null : <NotFound />;
   }
   return (
-    <DistributionDetails repository={repository} distribution={response.data.data}>
-      {children}
-    </DistributionDetails>
+    <DistributionDetails
+      repository={repository}
+      distribution={response.data.data}
+      extraTabs={extraTabs}
+    />
   );
 }
 
 type DistributionDetailsProps = {
   repository: RepositoryResponse;
   distribution: DistributionResponse;
-  children?: ReactNode;
+  extraTabs: ReadonlyArray<ExtraRepositoryTab>;
 };
 
-// The page of a distribution that's there: its header, title, the children and the sidebar.
-function DistributionDetails({ repository, distribution, children }: DistributionDetailsProps) {
+// The page of a distribution that's there: its header, title, tabs and sidebar.
+function DistributionDetails({ repository, distribution, extraTabs }: DistributionDetailsProps) {
   const repositoryPermissions = useRepositoryPermissions();
-  const { canDeleteDistribution } = repositoryPermissions.of(repository);
+  const { canDeleteDistribution, canPull } = repositoryPermissions.of(repository);
   const name = distributionKey(distribution);
 
   return (
@@ -111,9 +120,71 @@ function DistributionDetails({ repository, distribution, children }: Distributio
         title={<h1>{name}</h1>}
         sidebar={<DistributionProperties distribution={distribution} />}
       >
-        {children}
+        <DistributionTabs
+          tabs={[
+            ...extraTabs,
+            {
+              id: "index",
+              label: m.distributionIndex(),
+              icon: IconFileText,
+              isVisible: true,
+              panel: <DistributionIndex repositoryId={repository.id} distribution={name} />,
+            },
+            {
+              id: "use",
+              label: m.distributionUse(),
+              icon: IconPlugConnected,
+              // The snippets need the repository's name and format, which the actor may read.
+              isVisible:
+                canPull && repository.name !== undefined && repository.format !== undefined,
+              panel: repository.name !== undefined && repository.format !== undefined && (
+                <DistributionUse
+                  repositoryId={repository.id}
+                  repositoryName={repository.name}
+                  format={repository.format}
+                  distribution={name}
+                  signingKeyId={repository.signingKeyId}
+                />
+              ),
+            },
+          ]}
+        />
       </DetailLayout>
     </>
+  );
+}
+
+// The tabs of a distribution's page, those that are visible: the URL's ?tab= selects one; a
+// missing or hidden one selects the first visible tab.
+function DistributionTabs({ tabs }: { tabs: ReadonlyArray<ExtraRepositoryTab> }) {
+  const { tab } = route.useSearch();
+  const navigate = route.useNavigate();
+  const visibleTabs = tabs.filter((candidate) => candidate.isVisible);
+  const selected = visibleTabs.find((candidate) => candidate.id === tab) ?? visibleTabs.at(0);
+
+  if (selected === undefined) {
+    return undefined;
+  }
+  const select = (key: Key) => {
+    // The id of a visible tab, which the route's schema lists: its ?tab= takes it as it is.
+    const next = visibleTabs.find((candidate) => candidate.id === key)?.id as typeof tab;
+    void navigate({ search: (previous) => ({ ...previous, tab: next }), replace: true });
+  };
+  return (
+    <Tabs selectedKey={selected.id} onSelectionChange={select}>
+      <TabList aria-label={m.distributionTabs()}>
+        {visibleTabs.map((candidate) => (
+          <Tab key={candidate.id} id={candidate.id} icon={candidate.icon}>
+            {candidate.label}
+          </Tab>
+        ))}
+      </TabList>
+      {visibleTabs.map((candidate) => (
+        <TabPanel key={candidate.id} id={candidate.id}>
+          {candidate.panel}
+        </TabPanel>
+      ))}
+    </Tabs>
   );
 }
 

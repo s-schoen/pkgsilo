@@ -1,8 +1,9 @@
 import { http, HttpResponse } from "msw";
 
+import { mockIndex } from "@/mocks/indexes-data.ts";
 import { isAllowed, repositoryActions } from "@/mocks/personas.ts";
 import { fieldsDenied, forbiddenWith, problemResponse } from "@/mocks/problems.ts";
-import { repositoryNotFound } from "@/mocks/repositories-store.ts";
+import { distributionNotFound, repositoryNotFound } from "@/mocks/repositories-store.ts";
 import { parsePage, readBody } from "@/mocks/requests.ts";
 import { createSigningKeysStore } from "@/mocks/signing-keys-store.ts";
 
@@ -17,6 +18,7 @@ const collectionPath = "*/api/v1/repositories";
 const resourcePath = `${collectionPath}/:id`;
 const distributionsPath = `${resourcePath}/distributions`;
 const distributionPath = `${distributionsPath}/:name`;
+const indexPath = `${distributionPath}/index`;
 
 // The listeners of a repository's and a distribution's deletion.
 export type RepositoryDeletes = {
@@ -57,7 +59,8 @@ const updateFields = ["description", "signingKeyId"] as const;
 // ?name= keeps only the repository with that name, as the API's filter does for an actor that may
 // read the names, as every persona may. The distributions' endpoints check the repository first,
 // then their action on it (repository:readDistributions, repository:createDistribution,
-// repository:deleteDistribution). onDelete hears of each deleted repository and distribution, so
+// repository:deleteDistribution); the index of a distribution needs repository:readDistributions,
+// and its denial answers like a missing distribution, as the API does. onDelete hears of each deleted repository and distribution, so
 // that the packages go with them.
 //
 // A write that links a signing key other than the current one checks it after the fields, as the
@@ -263,6 +266,26 @@ export function createRepositoriesHandlers(
       return result.ok
         ? HttpResponse.json({ data: result.value })
         : problemResponse(result.problem);
+    }),
+
+    http.get<{ id: string; name: string }>(indexPath, ({ params }) => {
+      const repository = repositories.get(params.id);
+      if (!repository.ok || !allows("repository:read", params.id)) {
+        return problemResponse(repositoryNotFound);
+      }
+      const distribution = repositories.getDistribution(params.id, params.name);
+      if (!distribution.ok || !allows("repository:readDistributions", params.id)) {
+        return problemResponse(distributionNotFound);
+      }
+      const keyId = repository.value.signingKeyId ?? null;
+      const key = keyId === null ? undefined : signingKeys.get(keyId);
+      const signer =
+        key?.ok === true && keyId !== null
+          ? { id: keyId, fingerprint: key.value.fingerprint ?? "" }
+          : null;
+      return HttpResponse.json({
+        data: mockIndex(repository.value, distribution.value, signer),
+      });
     }),
 
     http.delete<{ id: string; name: string }>(distributionPath, ({ params }) => {
