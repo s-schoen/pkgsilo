@@ -25,7 +25,7 @@ COPY app/testdata/openapi.json /src/app/testdata/openapi.json
 RUN pnpm run gen:api && pnpm run i18n && pnpm run routes && pnpm run build
 
 # The server: a static binary with the web UI embedded.
-FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -42,7 +42,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 RUN mkdir /out/storage
 
 # The migrate CLI for the schema, with only the Postgres driver: about 6 MB instead of 59 MB.
-FROM --platform=$BUILDPLATFORM golang:1.27.4 AS migrate
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS migrate
 # renovate: datasource=github-releases depName=gomigrate packageName=golang-migrate/migrate extractVersion=^v(?<version>.+)$
 ARG MIGRATE_VERSION=4.20.1
 ARG TARGETOS TARGETARCH
