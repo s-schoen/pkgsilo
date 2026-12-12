@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<filelists xmlns="http://linux.duke.edu/metadata/filelists" packages="3">
+<package pkgid="3c94f71da2c281a73e39d158859ca533697a8d798f41a69dd4657fc732c6c3fd" name="greeting" arch="noarch">
+  <version epoch="0" ver="2.10" rel="3"/>
+  <file>/usr/share/doc/greeting/README</file>
+</package>
+<package pkgid="7e92f5fa938cb58297098163c894ed538f271ae8e2a2e95cc3d900cecb5f73bf" name="hello" arch="x86_64">
+  <version epoch="1" ver="2.10" rel="3"/>
+  <file>/usr/share/doc/hello/README</file>
+</package>
+<package pkgid="0827c39afc515179854d7f3650ab572eaa467718072aa7891ceaa2968ca2c5ee" name="toolbox" arch="x86_64">
+  <version epoch="2" ver="3.1" rel="2"/>
+  <file type="dir">/etc/toolbox</file>
+  <file>/etc/toolbox/toolbox.conf</file>
+  <file type="dir">/opt/toolbox</file>
+  <file type="dir">/opt/toolbox/sbin</file>
+  <file>/opt/toolbox/sbin/helper</file>
+  <file>/usr/bin/toolbox</file>
+  <file type="dir">/usr/lib/toolbox</file>
+  <file>/usr/lib/toolbox/run</file>
+  <file type="dir">/usr/share/toolbox</file>
+  <file>/usr/share/toolbox/data</file>
+  <file type="ghost">/var/log/toolbox.log</file>
+</package>
+</filelists>

@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm" packages="5">
+<package type="rpm">
+  <name>hello</name>
+  <arch>x86_64</arch>
+  <version epoch="2" ver="1.0" rel="1"/>
+  <checksum type="sha256" pkgid="YES">536c351ae15e5f5e3dc37bcc5dea8ab641e70fc0431a088a1d684aef2ebf3e5b</checksum>
+  <summary>greets the world</summary>
+  <description>The hello program prints a friendly greeting.
+
+It is a test fixture.</description>
+  <packager>Jane Doe &lt;jane@example.org&gt;</packager>
+  <url>https://example.org/hello</url>
+  <time file="1767225600" build="1767225600"/>
+  <size package="6771" installed="14" archive="280"/>
+  <location href="../../pool/p5/hello-1.0-1.x86_64.rpm"/>
+  <format>
+    <rpm:license>MIT</rpm:license>
+    <rpm:vendor></rpm:vendor>
+    <rpm:group>Unspecified</rpm:group>
+    <rpm:buildhost>fixtures.pkgsilo</rpm:buildhost>
+    <rpm:sourcerpm>hello-2.10-3.src.rpm</rpm:sourcerpm>
+    <rpm:header-range start="4504" end="6649"/>
+    <rpm:provides>
+      <rpm:entry name="hello" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+      <rpm:entry name="hello(x86-64)" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+    </rpm:provides>
+  </format>
+</package>
+<package type="rpm">
+  <name>hello</name>
+  <arch>x86_64</arch>
+  <version epoch="1" ver="2.10" rel="10"/>
+  <checksum type="sha256" pkgid="YES">43bb00d0ce7790a53b91256b370c887b24791a5539a6fbfb70c5870e8c91ae5d</checksum>
+  <summary>greets the world</summary>
+  <description>The hello program prints a friendly greeting.
+
+It is a test fixture.</description>
+  <packager>Jane Doe &lt;jane@example.org&gt;</packager>
+  <url>https://example.org/hello</url>
+  <time file="1767225600" build="1767225600"/>
+  <size package="6771" installed="14" archive="280"/>
+  <location href="../../pool/p3/hello-2.10-10.x86_64.rpm"/>
+  <format>
+    <rpm:license>MIT</rpm:license>
+    <rpm:vendor></rpm:vendor>
+    <rpm:group>Unspecified</rpm:group>
+    <rpm:buildhost>fixtures.pkgsilo</rpm:buildhost>
+    <rpm:sourcerpm>hello-2.10-3.src.rpm</rpm:sourcerpm>
+    <rpm:header-range start="4504" end="6649"/>
+    <rpm:provides>
+      <rpm:entry name="hello" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+      <rpm:entry name="hello(x86-64)" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+    </rpm:provides>
+  </format>
+</package>
+<package type="rpm">
+  <name>hello</name>
+  <arch>x86_64</arch>
+  <version epoch="1" ver="2.10" rel="3"/>
+  <checksum type="sha256" pkgid="YES">7e92f5fa938cb58297098163c894ed538f271ae8e2a2e95cc3d900cecb5f73bf</checksum>
+  <summary>greets the world</summary>
+  <description>The hello program prints a friendly greeting.
+
+It is a test fixture.</description>
+  <packager>Jane Doe &lt;jane@example.org&gt;</packager>
+  <url>https://example.org/hello</url>
+  <time file="1767225600" build="1767225600"/>
+  <size package="6771" installed="14" archive="280"/>
+  <location href="../../pool/p1/hello-2.10-3.x86_64.rpm"/>
+  <format>
+    <rpm:license>MIT</rpm:license>
+    <rpm:vendor></rpm:vendor>
+    <rpm:group>Unspecified</rpm:group>
+    <rpm:buildhost>fixtures.pkgsilo</rpm:buildhost>
+    <rpm:sourcerpm>hello-2.10-3.src.rpm</rpm:sourcerpm>
+    <rpm:header-range start="4504" end="6649"/>
+    <rpm:provides>
+      <rpm:entry name="hello" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+      <rpm:entry name="hello(x86-64)" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+    </rpm:provides>
+  </format>
+</package>
+<package type="rpm">
+  <name>hello</name>
+  <arch>x86_64</arch>
+  <version epoch="1" ver="2.10~rc1" rel="1"/>
+  <checksum type="sha256" pkgid="YES">ab71fc4c8a1c4d62b9202b36ee7c07dd398a0907a37037bd8c3959d6af573608</checksum>
+  <summary>greets the world</summary>
+  <description>The hello program prints a friendly greeting.
+
+It is a test fixture.</description>
+  <packager>Jane Doe &lt;jane@example.org&gt;</packager>
+  <url>https://example.org/hello</url>
+  <time file="1767225600" build="1767225600"/>
+  <size package="6771" installed="14" archive="280"/>
+  <location href="../../pool/p4/hello-2.10~rc1-1.x86_64.rpm"/>
+  <format>
+    <rpm:license>MIT</rpm:license>
+    <rpm:vendor></rpm:vendor>
+    <rpm:group>Unspecified</rpm:group>
+    <rpm:buildhost>fixtures.pkgsilo</rpm:buildhost>
+    <rpm:sourcerpm>hello-2.10-3.src.rpm</rpm:sourcerpm>
+    <rpm:header-range start="4504" end="6649"/>
+    <rpm:provides>
+      <rpm:entry name="hello" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+      <rpm:entry name="hello(x86-64)" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+    </rpm:provides>
+  </format>
+</package>
+<package type="rpm">
+  <name>hello</name>
+  <arch>x86_64</arch>
+  <version epoch="0" ver="2.11" rel="1"/>
+  <checksum type="sha256" pkgid="YES">3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693</checksum>
+  <summary>greets the world</summary>
+  <description>The hello program prints a friendly greeting.
+
+It is a test fixture.</description>
+  <packager>Jane Doe &lt;jane@example.org&gt;</packager>
+  <url>https://example.org/hello</url>
+  <time file="1767225600" build="1767225600"/>
+  <size package="6771" installed="14" archive="280"/>
+  <location href="../../pool/p2/hello-2.11-1.x86_64.rpm"/>
+  <format>
+    <rpm:license>MIT</rpm:license>
+    <rpm:vendor></rpm:vendor>
+    <rpm:group>Unspecified</rpm:group>
+    <rpm:buildhost>fixtures.pkgsilo</rpm:buildhost>
+    <rpm:sourcerpm>hello-2.10-3.src.rpm</rpm:sourcerpm>
+    <rpm:header-range start="4504" end="6649"/>
+    <rpm:provides>
+      <rpm:entry name="hello" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+      <rpm:entry name="hello(x86-64)" flags="EQ" epoch="1" ver="2.10" rel="3"/>
+    </rpm:provides>
+  </format>
+</package>
+</metadata>

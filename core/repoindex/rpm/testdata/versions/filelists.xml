@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<filelists xmlns="http://linux.duke.edu/metadata/filelists" packages="5">
+<package pkgid="536c351ae15e5f5e3dc37bcc5dea8ab641e70fc0431a088a1d684aef2ebf3e5b" name="hello" arch="x86_64">
+  <version epoch="2" ver="1.0" rel="1"/>
+  <file>/usr/share/doc/hello/README</file>
+</package>
+<package pkgid="43bb00d0ce7790a53b91256b370c887b24791a5539a6fbfb70c5870e8c91ae5d" name="hello" arch="x86_64">
+  <version epoch="1" ver="2.10" rel="10"/>
+  <file>/usr/share/doc/hello/README</file>
+</package>
+<package pkgid="7e92f5fa938cb58297098163c894ed538f271ae8e2a2e95cc3d900cecb5f73bf" name="hello" arch="x86_64">
+  <version epoch="1" ver="2.10" rel="3"/>
+  <file>/usr/share/doc/hello/README</file>
+</package>
+<package pkgid="ab71fc4c8a1c4d62b9202b36ee7c07dd398a0907a37037bd8c3959d6af573608" name="hello" arch="x86_64">
+  <version epoch="1" ver="2.10~rc1" rel="1"/>
+  <file>/usr/share/doc/hello/README</file>
+</package>
+<package pkgid="3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693" name="hello" arch="x86_64">
+  <version epoch="0" ver="2.11" rel="1"/>
+  <file>/usr/share/doc/hello/README</file>
+</package>
+</filelists>

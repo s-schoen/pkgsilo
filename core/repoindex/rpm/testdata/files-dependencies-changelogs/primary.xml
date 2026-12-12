@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm" packages="1">
+<package type="rpm">
+  <name>toolbox</name>
+  <arch>x86_64</arch>
+  <version epoch="2" ver="3.1" rel="2"/>
+  <checksum type="sha256" pkgid="YES">0827c39afc515179854d7f3650ab572eaa467718072aa7891ceaa2968ca2c5ee</checksum>
+  <summary>tools &amp; &lt;things&gt;</summary>
+  <description>Toolbox holds tools &amp; &lt;more&gt; tools.</description>
+  <packager>Jane Doe &lt;jane@example.org&gt;</packager>
+  <url>https://example.org/toolbox</url>
+  <time file="1767225600" build="1767225600"/>
+  <size package="10077" installed="66" archive="1508"/>
+  <location href="../../pool/p1/toolbox-3.1-2.x86_64.rpm"/>
+  <format>
+    <rpm:license>MIT AND Apache-2.0</rpm:license>
+    <rpm:vendor>Exämple Corp</rpm:vendor>
+    <rpm:group>Applications/System</rpm:group>
+    <rpm:buildhost>fixtures.pkgsilo</rpm:buildhost>
+    <rpm:sourcerpm>toolbox-3.1-2.src.rpm</rpm:sourcerpm>
+    <rpm:header-range start="4504" end="9805"/>
+    <rpm:provides>
+      <rpm:entry name="config(toolbox)" flags="EQ" epoch="2" ver="3.1" rel="2"/>
+      <rpm:entry name="toolbox" flags="EQ" epoch="2" ver="3.1" rel="2"/>
+      <rpm:entry name="toolbox(x86-64)" flags="EQ" epoch="2" ver="3.1" rel="2"/>
+      <rpm:entry name="toolbox-cli"/>
+      <rpm:entry name="toolkit" flags="EQ" epoch="0" ver="3.1" rel="2"/>
+    </rpm:provides>
+    <rpm:requires>
+      <rpm:entry name="/bin/sh" pre="1"/>
+      <rpm:entry name="/usr/share/toolbox/data"/>
+      <rpm:entry name="coreutils" pre="1"/>
+      <rpm:entry name="greeting" flags="LT" epoch="0" ver="3"/>
+      <rpm:entry name="grep"/>
+      <rpm:entry name="hello" flags="GE" epoch="1" ver="2.10"/>
+      <rpm:entry name="shadow-utils" pre="1"/>
+    </rpm:requires>
+    <rpm:conflicts>
+      <rpm:entry name="oldtools" flags="LE" epoch="0" ver="1.0" rel="5"/>
+    </rpm:conflicts>
+    <rpm:obsoletes>
+      <rpm:entry name="toolkit" flags="LT" epoch="0" ver="3"/>
+    </rpm:obsoletes>
+    <rpm:suggests>
+      <rpm:entry name="fancy-themes" flags="GE" epoch="0" ver="2"/>
+    </rpm:suggests>
+    <rpm:enhances>
+      <rpm:entry name="greeting"/>
+    </rpm:enhances>
+    <rpm:recommends>
+      <rpm:entry name="hello-doc"/>
+    </rpm:recommends>
+    <rpm:supplements>
+      <rpm:entry name="(hello and greeting)"/>
+    </rpm:supplements>
+    <file type="dir">/etc/toolbox</file>
+    <file>/etc/toolbox/toolbox.conf</file>
+    <file>/opt/toolbox/sbin/helper</file>
+    <file>/usr/bin/toolbox</file>
+  </format>
+</package>
+</metadata>

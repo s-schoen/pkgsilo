@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<otherdata xmlns="http://linux.duke.edu/metadata/other" packages="4">
+<package pkgid="3c94f71da2c281a73e39d158859ca533697a8d798f41a69dd4657fc732c6c3fd" name="greeting" arch="noarch">
+  <version epoch="0" ver="2.10" rel="3"/>
+</package>
+<package pkgid="3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693" name="hello" arch="aarch64">
+  <version epoch="1" ver="2.10" rel="3"/>
+</package>
+<package pkgid="ab71fc4c8a1c4d62b9202b36ee7c07dd398a0907a37037bd8c3959d6af573608" name="hello" arch="i686">
+  <version epoch="1" ver="2.10" rel="3"/>
+</package>
+<package pkgid="7e92f5fa938cb58297098163c894ed538f271ae8e2a2e95cc3d900cecb5f73bf" name="hello" arch="x86_64">
+  <version epoch="1" ver="2.10" rel="3"/>
+</package>
+</otherdata>
