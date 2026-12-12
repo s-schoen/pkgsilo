@@ -38,6 +38,12 @@ jobs:
           go-version-input: ""
           output-format: sarif
           output-file: govulncheck.sarif
+      # govulncheck can list a call stack twice in one result, and upload-sarif refuses such a file as
+      # invalid SARIF instead of reporting its findings.
+      - name: Drop duplicate call stacks
+        run: |
+          jq '(.runs[].results[] | select(.stacks) | .stacks) |= unique' govulncheck.sarif > deduplicated.sarif
+          mv deduplicated.sarif govulncheck.sarif
       # Under act, the upload would send a local run to GitHub.
       - if: ${{ !env.ACT }}
         uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
