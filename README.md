@@ -5,33 +5,27 @@ API-first, built for automation and AI agents, and simple enough for a small tea
 
 [![CI](https://github.com/s-schoen/pkgsilo/actions/workflows/ci.yml/badge.svg)](https://github.com/s-schoen/pkgsilo/actions/workflows/ci.yml) [![codecov](https://codecov.io/gh/s-schoen/pkgsilo/branch/master/graph/badge.svg)](https://codecov.io/gh/s-schoen/pkgsilo) [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/dl/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Install](#install) · [Quickstart](#quickstart) · [Usage](#usage) · [Configuration](#configuration) · [Development](#development)
-
-> [!WARNING]
-> **Early development.**
-> pkgsilo stores packages, but apt and dnf can't read its repositories yet.
-> What exists today is the foundation: identities, groups, policies, API keys, passwords and sessions, repositories and package uploads, exposed through a REST API, an MCP endpoint and a web UI.
-> Debian and RPM repository hosting is still being built.
+[Install](#install) · [Quickstart](#quickstart) · [Usage](#usage) · [Package clients](#package-clients) · [Configuration](#configuration) · [Development](#development)
 
 ## What it is
 
 Small and medium organizations often build their own `.deb` and `.rpm` packages and need a place to publish them.
-pkgsilo is being built as that place: a single service that serves APT and DNF repositories, managed through an API, a web UI and MCP tools.
+pkgsilo is that place: a single service that serves signed repositories to apt, dnf, yum and zypper, managed through an API, a web UI and MCP tools.
 
 Instead of a general-purpose artifact platform, pkgsilo keeps to operating system packages and an API-first design, so that a script or an AI agent configures it as naturally as a person does.
 A caching proxy for upstream repositories, as a modern alternative to apt-cacher-ng, is planned for later.
 
 ## Features
 
-What works today:
-
+- **Repositories for apt, dnf, yum and zypper** - every publish, unpublish or delete builds the distribution's index anew, signs it and makes it live in the same transaction, served under `/repos/` with by-hash files for apt and gzip repodata that EL7's yum reads.
+- **Private and public repositories** - package clients authenticate with an API key over HTTP Basic, and a policy for the anonymous principal makes a distribution public.
 - **Policy-based authorization** - every request is decided by a policy; objects the caller may not read answer like missing ones.
 - **Identities, groups and policies** - users and agents, group membership, and reusable rules for actions and fields.
 - **API keys and password sessions** - hashed API keys for automation, and a `__Host-` session cookie for the web UI.
 - **REST API with an OpenAPI document** - mounted at `/api/v1`, with RFC 9457 Problem Details and a document at `/api/v1/openapi.json`.
-- **Repositories and packages** - deb and rpm repositories with their distributions, and `.deb` and `.rpm` uploads into a repository's pool, parsed, checked and never overwritten, then published into any of its distributions, such as `testing` and later `stable`, without uploading them again.
-- **Signing keys** - OpenPGP keys for signing repositories, generated as RSA-4096 keys, with their private keys encrypted at rest under `SIGNING_KEY_SECRET`; nothing signs with them yet.
-- **MCP tools** - identities, groups, policies, API keys, passwords, repositories, packages and signing keys are also manageable through `/mcp`; packages are uploaded and downloaded, and signing keys imported and exported, over the REST API only.
+- **Repositories and packages** - deb and rpm repositories with their distributions, and `.deb` and `.rpm` uploads into a repository's pool, parsed, checked and never overwritten, then published into any of its distributions, such as `testing` and later `stable`, without uploading them again, one at a time or in a batch.
+- **Signing keys** - OpenPGP keys that sign the repositories they're linked to, generated as RSA-4096 keys or imported, with their private keys encrypted at rest under `SIGNING_KEY_SECRET`.
+- **MCP tools** - identities, groups, policies, API keys, passwords, repositories, packages, signing keys and indexes are also manageable through `/mcp`; packages are uploaded and downloaded, and signing keys imported and exported, over the REST API only.
 - **Embedded web UI** - a React interface in English and German, served from the same origin as the API.
 - **PostgreSQL, metrics and traces** - tested against PostgreSQL 18, with Prometheus metrics and OTLP/HTTP spans.
 
@@ -190,11 +184,63 @@ curl -s -X PUT "http://localhost:8080/api/v1/repositories/$REPOSITORY_ID/package
   -H "X-API-Key: $PKGSILO_KEY"
 ```
 
+Replace a package in `stable` with a newer one in one step, which builds one new index:
+
+```sh
+curl -s -X POST "http://localhost:8080/api/v1/repositories/$REPOSITORY_ID/packages/publications" \
+  -H "X-API-Key: $PKGSILO_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"distribution":"stable","publish":["'"$NEW_ID"'"],"unpublish":["'"$OLD_ID"'"]}'
+```
+
 Download the OpenAPI document for a client generator:
 
 ```sh
 curl -s http://localhost:8080/api/v1/openapi.json > openapi.json
 ```
+
+## Package clients
+
+Every distribution is served under `/repos/{repository}/`, where apt, dnf, yum and zypper read it with an API key as the password of HTTP Basic authentication.
+The "Use" tab of a distribution's page in the web UI shows the setup for your server; for the repository `internal` with its distribution `stable` on apt:
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL -u 'token:<API key>' -o /etc/apt/keyrings/internal.asc https://pkgs.example.com/repos/internal/key.asc
+
+sudo tee /etc/apt/sources.list.d/internal.sources >/dev/null <<'SOURCE'
+Types: deb
+URIs: https://pkgs.example.com/repos/internal
+Suites: stable
+Components: main
+Signed-By: /etc/apt/keyrings/internal.asc
+SOURCE
+
+sudo install -m 0600 /dev/null /etc/apt/auth.conf.d/internal.conf
+sudo tee /etc/apt/auth.conf.d/internal.conf >/dev/null <<'AUTH'
+machine https://pkgs.example.com/repos/internal/
+login token
+password <API key>
+AUTH
+
+sudo apt update
+```
+
+and on dnf or yum, `/etc/yum.repos.d/internal-stable.repo`, readable by root only:
+
+```ini
+[internal-stable]
+name=internal stable
+baseurl=https://pkgs.example.com/repos/internal/dists/stable/
+enabled=1
+gpgcheck=0
+repo_gpgcheck=1
+gpgkey=https://pkgs.example.com/repos/internal/key.asc
+username=token
+password=<API key>
+```
+
+The [client guide](docs/clients.md) covers zypper, public distributions, unsigned repositories and what changing a repository's key means for its clients.
 
 ## Configuration
 
@@ -217,7 +263,7 @@ These are the settings most deployments touch:
 | `SESSION_MAX_AGE`              | `24h`   | How long a session survives after its login.                     |
 
 `.env.example` documents every variable, including `DATABASE_MAX_CONNS` and `TRUSTED_PROXIES`.
-The [operator guide](docs/operators.md) covers first start, storage and backups, passwords and sessions.
+The [operator guide](docs/operators.md) covers first start, storage and backups, passwords and sessions, and serving repositories.
 
 ## Development
 
@@ -233,7 +279,8 @@ Read [`docs/agents/`](docs/agents/) before changing layer code, authorization, M
 
 ## Documentation
 
-- [Operator guide](docs/operators.md) - first start, the bootstrap key, storage and backups, passwords and sessions.
+- [Client guide](docs/clients.md) - apt, dnf, yum and zypper, authentication, public and unsigned repositories.
+- [Operator guide](docs/operators.md) - first start, the bootstrap key, storage and backups, passwords and sessions, serving repositories behind a proxy.
 - [Security policy](SECURITY.md) - supported versions and how to report a vulnerability.
 - `GET /api/v1/openapi.json` - every endpoint of the API.
 
