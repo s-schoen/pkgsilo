@@ -1,16 +1,25 @@
 // End-to-end tests of the indexes: each test drives the whole app through /api/v1 and /mcp, as cmd/main.go serves
-// it, on a fresh database, and reads the indexes that the changes built from the database and the storage. The doc
+// it, on a fresh database, and reads the indexes that the changes built from the database and the storage, or as
+// package clients do, under /repos. The doc
 // comment of each test lists its steps in order, each with the result it expects; the numbered comments in the
 // test mark where each step starts.
 package index_test
 
 import (
 	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -46,11 +55,12 @@ type testRepository struct {
 	distributions, pkgs string
 }
 
-// createRepository creates a deb repository with the given name, linked to the signing key if it's not nil.
-func createRepository(api *apitest.Client, name string, signingKeyID *uuid.UUID) testRepository {
-	body := `{"name":"` + name + `","format":"deb"}`
+// createRepository creates a repository of the format with the given name, linked to the signing key if it's not
+// nil.
+func createRepository(api *apitest.Client, name, format string, signingKeyID *uuid.UUID) testRepository {
+	body := `{"name":"` + name + `","format":"` + format + `"}`
 	if signingKeyID != nil {
-		body = `{"name":"` + name + `","format":"deb","signingKeyId":"` + signingKeyID.String() + `"}`
+		body = `{"name":"` + name + `","format":"` + format + `","signingKeyId":"` + signingKeyID.String() + `"}`
 	}
 	created := api.Post(repositoriesPath, body).DecodeResource[repositoryapi.RepositoryResponse](http.StatusCreated)
 	path := repositoriesPath + "/" + created.ID.String()
@@ -129,7 +139,7 @@ func TestIndexes_RebuiltOnChange(t *testing.T) {
 	api, db := apptest.NewWithDB(t)
 
 	// 1. Create.
-	internal := createRepository(api, "internal", nil)
+	internal := createRepository(api, "internal", "deb", nil)
 	ix := indexes{t: t, db: db, repo: repository.NewPostgresRepository(db), id: internal.id}
 	api.Post(internal.distributions, `{"name":"stable"}`).AssertStatus(http.StatusCreated)
 	stable := ix.current("stable")
@@ -195,7 +205,7 @@ func TestIndexes_SigningKeyExpired(t *testing.T) {
 
 	// 1. Create.
 	key := importSigningKey(t, api)
-	internal := createRepository(api, "internal", &key.ID)
+	internal := createRepository(api, "internal", "deb", &key.ID)
 	ix := indexes{t: t, db: db, repo: repository.NewPostgresRepository(db), id: internal.id}
 	api.Post(internal.distributions, `{"name":"stable"}`).AssertStatus(http.StatusCreated)
 	hello := upload(t, api, internal, "hello").DecodeResource[packageapi.PackageResponse](http.StatusCreated)
@@ -257,7 +267,7 @@ func TestIndexes_DistributionDeleted(t *testing.T) {
 	api, storageDir := apptest.NewWithStorage(t)
 
 	// 1. Create.
-	internal := createRepository(api, "internal", nil)
+	internal := createRepository(api, "internal", "deb", nil)
 	api.Post(internal.distributions, `{"name":"stable"}`).AssertStatus(http.StatusCreated)
 	hello := upload(t, api, internal, "hello").DecodeResource[packageapi.PackageResponse](http.StatusCreated)
 	indexDir := filepath.Join(storageDir, internal.id.String(), "index", "stable")
@@ -278,4 +288,159 @@ func detail(t *testing.T, res *apitest.Response) string {
 	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &problem))
 
 	return problem.Detail
+}
+
+// basicClient returns a client without the credentials of api that sends api's API key as the password of Basic
+// authentication, as apt and dnf do, with any username.
+func basicClient(api *apitest.Client) *apitest.Client {
+	credentials := base64.StdEncoding.EncodeToString([]byte("token:" + api.Header().Get("X-Api-Key")))
+
+	return api.Anonymous().WithHeader("Authorization", "Basic "+credentials)
+}
+
+// fetch fetches the file at the path with the client and asserts a 200 with the content type and the caching.
+func fetch(t *testing.T, client *apitest.Client, path, contentType, cacheControl string) []byte {
+	t.Helper()
+	resp := client.Get(path)
+	resp.AssertStatus(http.StatusOK)
+	assert.Equal(t, contentType, resp.Header().Get("Content-Type"), path)
+	assert.Equal(t, cacheControl, resp.Header().Get("Cache-Control"), path)
+	assert.NotEmpty(t, resp.Header().Get("Last-Modified"), path)
+
+	return resp.Body.Bytes()
+}
+
+// gunzip returns the content of the gzip file.
+func gunzip(t *testing.T, content []byte) string {
+	t.Helper()
+	r, err := gzip.NewReader(bytes.NewReader(content))
+	require.NoError(t, err)
+	out, err := io.ReadAll(r)
+	require.NoError(t, err)
+
+	return string(out)
+}
+
+// match returns the first group of the pattern's first match in s, failing the test without one.
+func match(t *testing.T, pattern, s string) string {
+	t.Helper()
+	m := regexp.MustCompile(pattern).FindStringSubmatch(s)
+	require.NotNil(t, m, "no match of %s in:\n%s", pattern, s)
+
+	return m[1]
+}
+
+const (
+	noCache   = "no-cache"
+	immutable = "private, max-age=31536000, immutable"
+)
+
+// TestRepos_Deb reads a signed deb repository under /repos as apt does, with an API key as the password of Basic
+// authentication:
+//
+//  1. Import a signing key and create the deb repository internal linked to it, with the distribution stable.
+//     Upload hello into stable.
+//  2. Fetch dists/stable/InRelease: 200, clearsigned, uncached, listing main/binary-amd64/Packages.gz with its
+//     SHA-256.
+//  3. Fetch that Packages.gz by hash: 200, immutable, with that SHA-256, and a stanza for hello whose Filename is
+//     in the pool.
+//  4. Fetch hello from the pool: 200, immutable, the uploaded file. With HEAD: 200 without the body.
+//  5. Fetch key.asc: 200, the key's public key.
+//  6. Without credentials, fetch InRelease: 401. As an identity that no policy lets pull, fetch InRelease, hello
+//     and key.asc: 404. Fetch a missing distribution, file and package as admin: 404.
+func TestRepos_Deb(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	client := basicClient(api)
+
+	// 1. Create.
+	key := importSigningKey(t, api)
+	internal := createRepository(api, "internal", "deb", &key.ID)
+	api.Post(internal.distributions, `{"name":"stable"}`).AssertStatus(http.StatusCreated)
+	deb := packagetest.NewDeb("hello", "1.0-1", "amd64").Build(t)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, internal.pkgs+"?distribution=stable",
+		bytes.NewReader(deb))
+	req.Header.Set("Content-Type", "application/vnd.debian.binary-package")
+	hello := api.Do(req).DecodeResource[packageapi.PackageResponse](http.StatusCreated)
+
+	// 2. InRelease.
+	const dists = "/repos/internal/dists/stable/"
+	inRelease := string(fetch(t, client, dists+"InRelease", "text/plain; charset=utf-8", noCache))
+	assert.True(t, strings.HasPrefix(inRelease, "-----BEGIN PGP SIGNED MESSAGE-----\n"), inRelease)
+	packagesHash := match(t, `(?m)^ ([0-9a-f]{64}) +\d+ main/binary-amd64/Packages\.gz$`, inRelease)
+
+	// 3. Packages by hash.
+	packagesGz := fetch(t, client, dists+"main/binary-amd64/by-hash/SHA256/"+packagesHash, "application/gzip",
+		immutable)
+	sum := sha256.Sum256(packagesGz)
+	assert.Equal(t, packagesHash, hex.EncodeToString(sum[:]))
+	packages := gunzip(t, packagesGz)
+	assert.Contains(t, packages, "Package: hello\n")
+	filename := match(t, `(?m)^Filename: (pool/\S+)$`, packages)
+	assert.Equal(t, "pool/"+hello.ID.String()+"/hello_1.0-1_amd64.deb", filename)
+
+	// 4. The package.
+	assert.Equal(t, deb, fetch(t, client, "/repos/internal/"+filename, "application/vnd.debian.binary-package",
+		immutable))
+	head := client.Send(http.MethodHead, "/repos/internal/"+filename, "")
+	head.AssertStatus(http.StatusOK)
+	assert.Empty(t, head.Body.Bytes())
+	assert.Equal(t, strconv.Itoa(len(deb)), head.Header().Get("Content-Length"))
+
+	// 5. The key.
+	assert.Equal(t, key.PublicKey.Value, string(fetch(t, client, "/repos/internal/key.asc", "application/pgp-keys",
+		noCache)))
+
+	// 6. Denied and missing.
+	api.Anonymous().Get(dists + "InRelease").AssertProblem(envelope.UnauthorizedProblem.New(envelope.Occurrence{}))
+	_, ada := apptest.NewIdentity(api, "ada")
+	notFound := envelope.NotFoundProblem.New(envelope.Occurrence{Detail: "The repository has no such file."})
+	for _, path := range []string{dists + "InRelease", "/repos/internal/" + filename, "/repos/internal/key.asc"} {
+		ada.Get(path).AssertProblem(notFound)
+	}
+	for _, path := range []string{
+		"/repos/internal/dists/testing/InRelease", dists + "Release.gz", "/repos/internal/pool/" +
+			uuid.NewV4().String() + "/hello_1.0-1_amd64.deb", "/repos/other/key.asc",
+	} {
+		client.Get(path).AssertProblem(notFound)
+	}
+}
+
+// TestRepos_RPM reads an unsigned rpm repository under /repos as dnf and yum do, with an API key as the password of
+// Basic authentication:
+//
+//  1. Create the rpm repository el, with the distribution el9. Upload hello into el9.
+//  2. Fetch dists/el9/repodata/repomd.xml: 200, uncached, naming primary by its hash. repomd.xml.asc: 404, since
+//     el is unsigned, and so is key.asc.
+//  3. Fetch that primary: 200, immutable, locating hello at ../../pool/.
+//  4. Fetch hello at that location relative to dists/el9/, unresolved, as yum sends it: 200, the uploaded file.
+func TestRepos_RPM(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	client := basicClient(api)
+
+	// 1. Create.
+	el := createRepository(api, "el", "rpm", nil)
+	api.Post(el.distributions, `{"name":"el9"}`).AssertStatus(http.StatusCreated)
+	rpm := packagetest.NewRpm("hello", "1.0", "1", "x86_64").Build(t)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, el.pkgs+"?distribution=el9",
+		bytes.NewReader(rpm))
+	req.Header.Set("Content-Type", "application/x-rpm")
+	hello := api.Do(req).DecodeResource[packageapi.PackageResponse](http.StatusCreated)
+
+	// 2. repomd.xml.
+	const dists = "/repos/el/dists/el9/"
+	repomd := string(fetch(t, client, dists+"repodata/repomd.xml", "application/xml", noCache))
+	primaryPath := match(t, `<location href="(repodata/[0-9a-f]{64}-primary\.xml\.gz)"/>`, repomd)
+	notFound := envelope.NotFoundProblem.New(envelope.Occurrence{Detail: "The repository has no such file."})
+	client.Get(dists + "repodata/repomd.xml.asc").AssertProblem(notFound)
+	client.Get("/repos/el/key.asc").AssertProblem(notFound)
+
+	// 3. primary.
+	primary := gunzip(t, fetch(t, client, dists+primaryPath, "application/gzip", immutable))
+	location := match(t, `<location href="(\.\./\.\./pool/[^"]+)"/>`, primary)
+	assert.Equal(t, "../../pool/"+hello.ID.String()+"/hello-1.0-1.x86_64.rpm", location)
+
+	// 4. The package.
+	assert.Equal(t, rpm, fetch(t, client, dists+location, "application/x-rpm", immutable))
 }
