@@ -19,8 +19,9 @@
 //     skips a listed one without an index silently, and a client architecture that isn't listed gets a notice on
 //     every update. Arch-all packages go only into binary-all, whose index exists even without packages, since apt
 //     fails on a Release that lists no file ("No Hash entry in Release file").
-//   - Date is never older than the previous one plus a second, since apt counts a Release with an older Date as
-//     unchanged; a Date more than 10 s ahead of the client's clock is an error, so it's never in the future either.
+//   - Date never goes back from the previous one, since apt counts a Release with an older Date as unchanged, but
+//     never goes ahead of now either: a Date more than 10 s ahead of the client's clock is an error, which builds
+//     in quick succession would reach if each Date were a second after the last. An equal Date is no older.
 //   - Acquire-By-Hash: yes makes apt fetch main/binary-{arch}/by-hash/SHA256/<hex> first, which the caller serves
 //     from the files' hashes.
 //   - Origin, Label and Codename never change, since apt refuses a change without --allow-releaseinfo-change: they
@@ -252,15 +253,11 @@ func compress(content []byte, newWriter func(io.Writer) (io.WriteCloser, error))
 	return buf.Bytes(), nil
 }
 
-// releaseDate returns now, or the previous Date plus a second if that's later, to the second in UTC.
+// releaseDate returns now, or the previous Date if that's later, to the second in UTC.
 func releaseDate(previous, now time.Time) time.Time {
 	date := now.UTC().Truncate(time.Second)
-	if previous.IsZero() {
-		return date
-	}
-
-	if next := previous.UTC().Truncate(time.Second).Add(time.Second); next.After(date) {
-		return next
+	if previous = previous.UTC().Truncate(time.Second); previous.After(date) {
+		return previous
 	}
 
 	return date

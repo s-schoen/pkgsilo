@@ -193,16 +193,13 @@ func TestRender_Date(t *testing.T) {
 	}{
 		{name: "first", want: now.Truncate(time.Second)},
 		{name: "previous long ago", previous: now.Add(-time.Hour), want: now.Truncate(time.Second)},
-		{name: "previous this second", previous: now.Truncate(time.Second), want: now.Truncate(time.Second).Add(time.Second)},
-		{
-			name:     "previous ahead",
-			previous: now.Add(time.Minute),
-			want:     now.Add(time.Minute + time.Second).Truncate(time.Second),
-		},
+		// Not a second later: builds in quick succession would push the Date ahead of now.
+		{name: "previous this second", previous: now.Truncate(time.Second), want: now.Truncate(time.Second)},
+		{name: "previous ahead", previous: now.Add(time.Minute), want: now.Add(time.Minute).Truncate(time.Second)},
 		{
 			name:     "other zone",
 			previous: now.In(time.FixedZone("CET", 3600)).Add(time.Minute),
-			want:     now.Add(time.Minute + time.Second).Truncate(time.Second),
+			want:     now.Add(time.Minute).Truncate(time.Second),
 		},
 	}
 	for _, tt := range tests {
