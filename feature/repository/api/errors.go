@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"uuid"
 
 	"pkgsilo/core/authz"
 	"pkgsilo/core/envelope"
@@ -51,11 +52,33 @@ var (
 	})
 )
 
+// indexKeyExpiredProblem returns the problem of a change that would rebuild the indexes of the repository's
+// distributions, whose signing key with the given ID has expired.
+func indexKeyExpiredProblem(signingKeyID uuid.UUID) envelope.Problem {
+	return signingKeyExpiredType.New(envelope.Occurrence{
+		Detail: "The signing key " + signingKeyID.String() + " that signs the repository has expired, so it can't " +
+			"sign the indexes that this change would rebuild, and nothing was changed. Extend its expiry, or link " +
+			"another key.",
+	})
+}
+
+// detailedProblem returns the problem of a service error that carries details of its own, if err is one.
+func detailedProblem(err error) (envelope.Problem, bool) {
+	if fieldsDenied, ok := errors.AsType[*authz.FieldsDeniedError](err); ok {
+		return request.FieldsDeniedProblem(fieldsDenied.Fields...), true
+	}
+	if expired, ok := errors.AsType[*service.SigningKeyExpiredError](err); ok {
+		return indexKeyExpiredProblem(expired.SigningKeyID), true
+	}
+
+	return envelope.Problem{}, false
+}
+
 // writeError answers a service error with its problem. Unexpected errors are logged and
 // answered with 500, without exposing their details.
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	if fieldsDenied, ok := errors.AsType[*authz.FieldsDeniedError](err); ok {
-		envelope.WriteProblem(w, request.FieldsDeniedProblem(fieldsDenied.Fields...))
+	if problem, ok := detailedProblem(err); ok {
+		envelope.WriteProblem(w, problem)
 		return
 	}
 

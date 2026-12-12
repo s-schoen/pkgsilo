@@ -22,6 +22,7 @@ import (
 
 	"pkgsilo/core/authz"
 	authzmocks "pkgsilo/core/authz/mocks"
+	dbmocks "pkgsilo/core/database/mocks"
 	"pkgsilo/core/packagefile"
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/package/repository"
@@ -101,24 +102,62 @@ type testService struct {
 	repo         *mocks.MockPackageRepository
 	files        *mocks.MockFileRepository
 	repositories *MockRepositories
+	indexer      *MockIndexer
 	recorder     *telemetrytest.Recorder
+
+	// committed and rolledBack are the hooks that the service registered with the transactor.
+	committed, rolledBack []func(context.Context)
 }
 
+// newTestServiceWith returns a service on mocks, which fail a test that they aren't expected to be called in, but
+// for a transactor that runs fn with a context that inTx matches, and keeps the hooks.
 func newTestServiceWith(t *testing.T, authorizer authz.Authorizer) *testService {
 	t.Helper()
 
-	repo := mocks.NewMockPackageRepository(t)
-	files := mocks.NewMockFileRepository(t)
-	repositories := NewMockRepositories(t)
-	recorder := telemetrytest.New(t)
-	svc, ok := NewPackageService(repo, files, repositories, authorizer,
+	s := &testService{
+		t: t, repo: mocks.NewMockPackageRepository(t), files: mocks.NewMockFileRepository(t),
+		repositories: NewMockRepositories(t), indexer: NewMockIndexer(t), recorder: telemetrytest.New(t),
+	}
+	tx := dbmocks.NewMockTransactor(t)
+	svc, ok := NewPackageService(s.repo, s.files,
+		Dependencies{Transactor: tx, Repositories: s.repositories, Indexer: s.indexer}, authorizer,
 		packagefile.NewParser(tracenoop.NewTracerProvider()), maxSize, loggertest.Discard(),
-		recorder.MeterProvider()).(*packageService)
+		s.recorder.MeterProvider()).(*packageService)
 	require.True(t, ok)
 	svc.now = func() time.Time { return now }
+	s.packageService = svc
 
-	return &testService{
-		packageService: svc, t: t, repo: repo, files: files, repositories: repositories, recorder: recorder,
+	tx.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, fn func(context.Context) error) error {
+			return fn(context.WithValue(ctx, txKey{}, true))
+		}).Maybe()
+	tx.EXPECT().AfterCommit(inTx, mock.Anything).Run(func(_ context.Context, fn func(context.Context)) {
+		s.committed = append(s.committed, fn)
+	}).Maybe()
+	tx.EXPECT().AfterRollback(inTx, mock.Anything).Run(func(_ context.Context, fn func(context.Context)) {
+		s.rolledBack = append(s.rolledBack, fn)
+	}).Maybe()
+
+	return s
+}
+
+// txKey is the key of the value that the test transactor puts into the context of fn.
+type txKey struct{}
+
+// inTx matches the context of a call in the test transactor's transaction.
+var inTx = mock.MatchedBy(func(ctx context.Context) bool { return ctx.Value(txKey{}) != nil })
+
+// commit runs the hooks that the service registered to run after a commit.
+func (s *testService) commit() {
+	for _, fn := range s.committed {
+		fn(s.t.Context())
+	}
+}
+
+// rollback runs the hooks that the service registered to run after a rollback.
+func (s *testService) rollback() {
+	for _, fn := range s.rolledBack {
+		fn(s.t.Context())
 	}
 }
 
@@ -911,17 +950,50 @@ func TestPackageService_List_Fails(t *testing.T) {
 	assert.ErrorIs(t, err, errDB)
 }
 
-// TestPackageService_Delete checks that the package's record is deleted before its file.
+// TestPackageService_Delete checks that a delete locks every index of the repository, reads the package again
+// under the locks, deletes its record and rebuilds the distributions that held it then, all in the transaction, and
+// deletes its file only once the transaction committed.
 func TestPackageService_Delete(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
 	svc := newTestServiceWith(t, authorizer)
-	svc.expectReadable(decider)
+	svc.expectFormat(packagefile.FormatDeb)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
 	decider.EXPECT().Can(actions.Delete(), storedResource).Return(true, nil)
-	deleted := svc.repo.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(nil).Call
-	svc.files.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(nil).NotBefore(deleted)
+	// Published into stable as well since it was read.
+	current := stored
+	current.Distributions = []string{"stable", "testing"}
+	mock.InOrder(
+		svc.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(stored, nil).Once(),
+		svc.indexer.EXPECT().LockAll(inTx, repositoryID).Return(nil).Once(),
+		svc.repo.EXPECT().Get(inTx, repositoryID, stored.ID).Return(current, nil).Once(),
+		svc.repo.EXPECT().Delete(inTx, repositoryID, stored.ID).Return(nil).Once(),
+		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable", "testing"}).Return(nil).Once(),
+	)
 
-	assert.NoError(t, svc.Delete(t.Context(), actor, repositoryID, stored.ID))
+	require.NoError(t, svc.Delete(t.Context(), actor, repositoryID, stored.ID))
+
+	// The mock fails the test on a file deleted before.
+	svc.files.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(nil).Once()
+	svc.commit()
+}
+
+// TestPackageService_Delete_RebuildFails checks that a delete whose rebuild fails, such as for an expired key,
+// fails and keeps the file.
+func TestPackageService_Delete_RebuildFails(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceWith(t, authz.AllowAll())
+	svc.expectFormat(packagefile.FormatDeb)
+	svc.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(stored, nil)
+	svc.indexer.EXPECT().LockAll(inTx, repositoryID).Return(nil)
+	svc.repo.EXPECT().Delete(inTx, repositoryID, stored.ID).Return(nil)
+	svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"testing"}).Return(&SigningKeyExpiredError{})
+
+	err := svc.Delete(t.Context(), actor, repositoryID, stored.ID)
+
+	require.ErrorIs(t, err, ErrSigningKeyExpired)
+	// The mock fails the test on a file deleted.
+	svc.rollback()
 }
 
 func TestPackageService_Delete_Denied(t *testing.T) {
@@ -947,10 +1019,13 @@ func TestPackageService_Delete_FileFails(t *testing.T) {
 	svc.logger = logger
 	svc.expectFormat(packagefile.FormatDeb)
 	svc.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(stored, nil)
-	svc.repo.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(nil)
+	svc.indexer.EXPECT().LockAll(inTx, repositoryID).Return(nil)
+	svc.repo.EXPECT().Delete(inTx, repositoryID, stored.ID).Return(nil)
+	svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"testing"}).Return(nil)
 	svc.files.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(errDB)
 
 	require.NoError(t, svc.Delete(t.Context(), actor, repositoryID, stored.ID))
+	svc.commit()
 
 	entries := loggertest.Entries(t, logs)
 	require.Len(t, entries, 1)
@@ -1054,7 +1129,8 @@ func TestPackageService_TranslatesRepositoryErrors(t *testing.T) {
 		t.Helper()
 		svc.expectReadable(decider)
 		decider.EXPECT().Can(actions.Delete(), storedResource).Return(true, nil)
-		svc.repo.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(repoErr)
+		svc.indexer.EXPECT().LockAll(inTx, repositoryID).Return(nil)
+		svc.repo.EXPECT().Delete(inTx, repositoryID, stored.ID).Return(repoErr)
 		return svc.Delete(t.Context(), actor, repositoryID, stored.ID)
 	}
 	// upload uploads a deb that the actor may create, and inserts it with insertErr, or puts it with repoErr
@@ -1214,17 +1290,46 @@ func TestPackageService_Upload_Published(t *testing.T) {
 	decider.EXPECT().Can(in(publishAction, "testing"), isHello()).Return(true, nil).Once().NotBefore(create)
 	expectFullAccess(decider, isHello())
 	var inserted repository.Record
-	svc.repo.EXPECT().Insert(mock.Anything, servicetest.Capture(&inserted)).
-		RunAndReturn(func(_ context.Context, rec repository.Record) (repository.Record, error) { return rec, nil })
+	mock.InOrder(
+		svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable", "testing"}).Return(nil).Once(),
+		svc.repo.EXPECT().Insert(inTx, servicetest.Capture(&inserted)).
+			RunAndReturn(func(_ context.Context, rec repository.Record) (repository.Record, error) { return rec, nil }).
+			Call,
+		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable", "testing"}).Return(nil).Once(),
+	)
 
 	got, err := svc.Upload(t.Context(), actor, repositoryID,
 		bytes.NewReader(packagetest.NewDeb("hello", "1.0", "amd64").Build(t)), []string{"testing", "stable", "testing"})
 	require.NoError(t, err)
+	svc.commit()
 
 	assert.Equal(t, []string{"stable", "testing"}, inserted.Distributions)
 	assert.Equal(t, authz.Visible([]string{"stable", "testing"}), got.Package.Distributions)
 	assert.False(t, received.discarded)
 	assertUploads(t, svc, packagefile.FormatDeb, outcomeCreated)
+}
+
+// TestPackageService_Upload_RebuildFails checks that an upload whose rebuild fails, such as for an expired key,
+// fails, counts no upload, and discards the file received once the transaction rolled back.
+func TestPackageService_Upload_RebuildFails(t *testing.T) {
+	t.Parallel()
+	svc := newTestServiceWith(t, authz.AllowAll())
+	svc.expectFormat(packagefile.FormatDeb)
+	received := svc.expectPut(nil)
+	svc.expectDistributions(distributions...)
+	svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil)
+	svc.repo.EXPECT().Insert(inTx, mock.Anything).
+		RunAndReturn(func(_ context.Context, rec repository.Record) (repository.Record, error) { return rec, nil })
+	svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(&SigningKeyExpiredError{})
+
+	_, err := svc.Upload(t.Context(), actor, repositoryID,
+		bytes.NewReader(packagetest.NewDeb("hello", "1.0", "amd64").Build(t)), []string{"stable"})
+
+	require.ErrorIs(t, err, ErrSigningKeyExpired)
+	assert.False(t, received.discarded, "the file stays until the transaction rolled back")
+	svc.rollback()
+	assert.True(t, received.discarded)
+	assert.Empty(t, svc.recorder.SumPoints[int64](t, "pkgsilo.package.uploads"))
 }
 
 // TestPackageService_Upload_NotPublishable checks that an upload into a distribution that the actor may not read
@@ -1286,7 +1391,9 @@ func TestPackageService_Upload_ExistingPublished(t *testing.T) {
 	svc.repo.EXPECT().GetByIdentity(mock.Anything, repositoryID, "hello", "1:2.10-3", "amd64").Return(existing, nil)
 	decider.EXPECT().Can(in(publishAction, "stable"), storedResource).Return(true, nil).Once()
 	expectFullAccess(decider, storedResource)
-	svc.repo.EXPECT().Publish(mock.Anything, repositoryID, stored.ID, []string{"stable"}).Return(nil)
+	svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil)
+	svc.repo.EXPECT().Publish(inTx, repositoryID, stored.ID, []string{"stable"}).Return([]string{"stable"}, nil)
+	svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(nil)
 
 	got, err := svc.Upload(t.Context(), actor, repositoryID, bytes.NewReader(content), []string{"stable"})
 	require.NoError(t, err)
@@ -1331,13 +1438,14 @@ func TestPackageService_Upload_ExistingNotPublishable(t *testing.T) {
 			newPackage := mock.MatchedBy(func(resource authz.Resource) bool { return resource.ID != stored.ID })
 			decider.EXPECT().Can(mock.Anything, newPackage).Return(true, nil)
 			decider.EXPECT().Hint(mock.Anything, newPackage).Return(true, nil)
+			svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil)
 			svc.repo.EXPECT().Insert(mock.Anything, mock.Anything).Return(repository.Record{}, repository.ErrDuplicate)
 			svc.repo.EXPECT().GetByIdentity(mock.Anything, repositoryID, "hello", "1:2.10-3", "amd64").
 				Return(existing, nil)
 			if tt.allowed {
 				expectFullAccess(decider, storedResource)
 				svc.repo.EXPECT().Publish(mock.Anything, repositoryID, stored.ID, []string{"stable"}).
-					Return(tt.publishErr)
+					Return(nil, tt.publishErr)
 			}
 
 			_, err := svc.Upload(t.Context(), actor, repositoryID, bytes.NewReader(content), []string{"stable"})
@@ -1450,9 +1558,30 @@ func TestPackageService_Publish(t *testing.T) {
 	svc.expectReadable(decider)
 	svc.expectDistributions(distributions...)
 	decider.EXPECT().Can(in(publishAction, "stable"), storedResource).Return(true, nil)
-	svc.repo.EXPECT().Publish(mock.Anything, repositoryID, stored.ID, []string{"stable"}).Return(nil)
+	mock.InOrder(
+		svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
+		svc.repo.EXPECT().Publish(inTx, repositoryID, stored.ID, []string{"stable"}).Return([]string{"stable"}, nil).
+			Once(),
+		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
+	)
 
 	assert.NoError(t, svc.Publish(t.Context(), actor, repositoryID, stored.ID, "stable"))
+}
+
+// TestPackageService_Publish_Already checks that publishing a package into a distribution that holds it already
+// changes nothing, so that the index isn't rebuilt.
+func TestPackageService_Publish_Already(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mock fails the test on a rebuild.
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	svc.expectDistributions(distributions...)
+	decider.EXPECT().Can(in(publishAction, "testing"), storedResource).Return(true, nil)
+	svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"testing"}).Return(nil)
+	svc.repo.EXPECT().Publish(inTx, repositoryID, stored.ID, []string{"testing"}).Return([]string{}, nil)
+
+	assert.NoError(t, svc.Publish(t.Context(), actor, repositoryID, stored.ID, "testing"))
 }
 
 func TestPackageService_Unpublish(t *testing.T) {
@@ -1462,9 +1591,56 @@ func TestPackageService_Unpublish(t *testing.T) {
 	svc.expectReadable(decider)
 	svc.expectDistributions(distributions...)
 	decider.EXPECT().Can(in(unpublishAction, "testing"), storedResource).Return(true, nil)
-	svc.repo.EXPECT().Unpublish(mock.Anything, repositoryID, stored.ID, "testing").Return(nil)
+	mock.InOrder(
+		svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"testing"}).Return(nil).Once(),
+		svc.repo.EXPECT().Unpublish(inTx, repositoryID, stored.ID, "testing").Return(nil).Once(),
+		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"testing"}).Return(nil).Once(),
+	)
 
 	assert.NoError(t, svc.Unpublish(t.Context(), actor, repositoryID, stored.ID, "testing"))
+}
+
+// TestPackageService_Publication_IndexFails checks that publishing or unpublishing fails with the error of the
+// indexer, whether it can't lock or can't rebuild, such as for an expired key, which names the key.
+func TestPackageService_Publication_IndexFails(t *testing.T) {
+	t.Parallel()
+	keyID := uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")
+	tests := []struct {
+		name              string
+		lockErr, buildErr error
+		wantErr           error
+	}{
+		{name: "lock", lockErr: ErrDistributionNotFound, wantErr: ErrDistributionNotFound},
+		{name: "lock unexpected", lockErr: errDB, wantErr: errDB},
+		{name: "rebuild", buildErr: &SigningKeyExpiredError{SigningKeyID: keyID}, wantErr: ErrSigningKeyExpired},
+		{name: "rebuild unexpected", buildErr: errDB, wantErr: errDB},
+	}
+	for _, call := range []string{"publish", "unpublish"} {
+		for _, tt := range tests {
+			t.Run(call+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				svc := newTestServiceWith(t, authz.AllowAll())
+				svc.expectFormat(packagefile.FormatDeb)
+				svc.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(stored, nil)
+				svc.expectDistributions(distributions...)
+				distribution := map[string]string{"publish": "stable", "unpublish": "testing"}[call]
+				svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{distribution}).Return(tt.lockErr)
+				if tt.lockErr == nil {
+					svc.repo.EXPECT().Publish(inTx, repositoryID, stored.ID, []string{distribution}).
+						Return([]string{distribution}, nil).Maybe()
+					svc.repo.EXPECT().Unpublish(inTx, repositoryID, stored.ID, distribution).Return(nil).Maybe()
+					svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{distribution}).Return(tt.buildErr)
+				}
+
+				err := calls(t)[call](svc.packageService)
+
+				require.ErrorIs(t, err, tt.wantErr)
+				if expired, ok := errors.AsType[*SigningKeyExpiredError](err); ok {
+					assert.Equal(t, keyID, expired.SigningKeyID)
+				}
+			})
+		}
+	}
 }
 
 // TestPackageService_Publication_DistributionNotFound checks that publishing into or unpublishing from a
@@ -1543,8 +1719,9 @@ func TestPackageService_Publication_TranslatesRepositoryErrors(t *testing.T) {
 			svc.expectReadable(decider)
 			svc.expectDistributions(distributions...)
 			decider.EXPECT().Can(mock.Anything, storedResource).Return(true, nil)
+			svc.indexer.EXPECT().Lock(inTx, repositoryID, mock.Anything).Return(nil)
 			svc.repo.EXPECT().Publish(mock.Anything, repositoryID, stored.ID, []string{"stable"}).
-				Return(tt.repoErr).Maybe()
+				Return(nil, tt.repoErr).Maybe()
 			svc.repo.EXPECT().Unpublish(mock.Anything, repositoryID, stored.ID, "testing").
 				Return(tt.repoErr).Maybe()
 

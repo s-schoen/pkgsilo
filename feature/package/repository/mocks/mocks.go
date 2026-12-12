@@ -713,20 +713,31 @@ func (_c *MockPackageRepository_ListAll_Call) RunAndReturn(run func(ctx context.
 }
 
 // Publish provides a mock function for the type MockPackageRepository
-func (_mock *MockPackageRepository) Publish(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string) error {
+func (_mock *MockPackageRepository) Publish(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string) ([]string, error) {
 	ret := _mock.Called(ctx, repositoryID, id, distributions)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Publish")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, []string) error); ok {
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, []string) ([]string, error)); ok {
+		return returnFunc(ctx, repositoryID, id, distributions)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, []string) []string); ok {
 		r0 = returnFunc(ctx, repositoryID, id, distributions)
 	} else {
-		r0 = ret.Error(0)
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, []string) error); ok {
+		r1 = returnFunc(ctx, repositoryID, id, distributions)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // MockPackageRepository_Publish_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Publish'
@@ -771,12 +782,12 @@ func (_c *MockPackageRepository_Publish_Call) Run(run func(ctx context.Context, 
 	return _c
 }
 
-func (_c *MockPackageRepository_Publish_Call) Return(err error) *MockPackageRepository_Publish_Call {
-	_c.Call.Return(err)
+func (_c *MockPackageRepository_Publish_Call) Return(strings []string, err error) *MockPackageRepository_Publish_Call {
+	_c.Call.Return(strings, err)
 	return _c
 }
 
-func (_c *MockPackageRepository_Publish_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string) error) *MockPackageRepository_Publish_Call {
+func (_c *MockPackageRepository_Publish_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string) ([]string, error)) *MockPackageRepository_Publish_Call {
 	_c.Call.Return(run)
 	return _c
 }

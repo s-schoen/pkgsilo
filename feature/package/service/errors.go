@@ -2,6 +2,8 @@ package service
 
 import (
 	"errors"
+	"fmt"
+	"uuid"
 
 	"pkgsilo/feature/package/repository"
 	repositoryservice "pkgsilo/feature/repository/service"
@@ -25,7 +27,25 @@ var (
 	ErrPackageNotPublished = errors.New("package not published")
 	// ErrInvalidPackage is wrapped by an *InvalidPackageError.
 	ErrInvalidPackage = errors.New("invalid package")
+	// ErrSigningKeyExpired is wrapped by a *SigningKeyExpiredError.
+	ErrSigningKeyExpired = errors.New("signing key expired")
 )
+
+// SigningKeyExpiredError is returned when a change would rebuild the indexes of distributions, but the signing key
+// that their repository links has expired, so that they can't be signed: nothing changed. It wraps
+// ErrSigningKeyExpired.
+type SigningKeyExpiredError struct {
+	// SigningKeyID is the ID of the expired key.
+	SigningKeyID uuid.UUID
+}
+
+func (e *SigningKeyExpiredError) Error() string {
+	return fmt.Sprintf("signing key %s expired", e.SigningKeyID)
+}
+
+func (*SigningKeyExpiredError) Unwrap() error {
+	return ErrSigningKeyExpired
+}
 
 // InvalidPackageError is returned when an upload isn't a valid package of its repository's format. It wraps
 // ErrInvalidPackage.

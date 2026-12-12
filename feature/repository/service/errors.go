@@ -2,6 +2,8 @@ package service
 
 import (
 	"errors"
+	"fmt"
+	"uuid"
 
 	"pkgsilo/feature/repository/repository"
 	signingkeyservice "pkgsilo/feature/signingkey/service"
@@ -20,9 +22,25 @@ var (
 	// actor may not read it.
 	ErrSigningKeyNotFound = errors.New("signing key not found")
 	// ErrSigningKeyExpired is returned when the signing key that a repository is linked to has expired, and so
-	// can't sign.
+	// can't sign. A change that the key would have to sign the indexes of wraps it in a *SigningKeyExpiredError.
 	ErrSigningKeyExpired = errors.New("signing key expired")
 )
+
+// SigningKeyExpiredError is returned when a change would rebuild the indexes of a repository's distributions, but
+// the signing key that the repository links has expired, so that they can't be signed: nothing changed. It wraps
+// ErrSigningKeyExpired.
+type SigningKeyExpiredError struct {
+	// SigningKeyID is the ID of the expired key.
+	SigningKeyID uuid.UUID
+}
+
+func (e *SigningKeyExpiredError) Error() string {
+	return fmt.Sprintf("signing key %s expired", e.SigningKeyID)
+}
+
+func (*SigningKeyExpiredError) Unwrap() error {
+	return ErrSigningKeyExpired
+}
 
 // translateError replaces repository errors, and those of the signing key feature, with their domain errors.
 // repository.ErrInvalidFormat stays as it is: the transports validate the format with FormatRules, so it reveals

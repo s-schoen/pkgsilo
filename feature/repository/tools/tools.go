@@ -38,7 +38,8 @@ const (
 	// signingKeyErrors says what the errors of linking a signing key mean.
 	signingKeyErrors = "Fails with signing_key_not_found if the signing key that signingKeyId names does not " +
 		"exist or the policies do not allow you to read it, with forbidden if they allow you to read it but not " +
-		"to use it (signingkey:use), and with signing_key_expired if it has expired; nothing is written then. "
+		"to use it (signingkey:use), and with signing_key_expired if it has expired; nothing is written then. " +
+		"A change of the key re-signs the index of every distribution with the new key, or leaves it unsigned. "
 	// notFound says what repository_not_found means.
 	notFound = "Fails with repository_not_found if the repository does not exist, or if the policies do not " +
 		"allow you to read it: the two cases look the same. "
@@ -91,10 +92,12 @@ func (t *Tools) registerDistributions(reg *mcpserver.Registry) {
 	}, t.listDistributions)
 	reg.Add(mcpserver.Tool{
 		Name: "repository_create_distribution",
-		Description: "Creates an empty distribution in a repository and returns it. " + distributionTerm +
-			notFound + "Fails with distribution_name_taken if the repository already has a distribution with " +
-			"the name, and with forbidden if the policies allow you to read the repository, but not to create " +
-			"distributions in it; nothing is created then.",
+		Description: "Creates an empty distribution in a repository, with an index that lists no packages, signed " +
+			"with the repository's signing key, so that clients can read it right away, and returns it. " +
+			distributionTerm + notFound + "Fails with distribution_name_taken if the repository already has a " +
+			"distribution with the name, with forbidden if the policies allow you to read the repository, but not " +
+			"to create distributions in it, and with signing_key_expired, naming the key, if the repository's " +
+			"signing key has expired; nothing is created then.",
 		Kind:     mcpserver.Write,
 		Additive: true,
 	}, t.createDistribution)

@@ -40,6 +40,18 @@ type IndexService interface {
 	// rolls back; those of the versions past the kept ones are deleted after it commits, and a file that can't be
 	// deleted is logged and left behind.
 	Rebuild(ctx context.Context, repositoryID uuid.UUID, distributions []string) error
+	// Lock locks the indexes of the distributions with the given names of the repository with the given ID until
+	// the transaction in ctx ends, in the order of their names, as Rebuild does, for a change to lock them before
+	// it changes what they hold. It returns ErrDistributionNotFound for a name that the repository has no
+	// distribution with.
+	Lock(ctx context.Context, repositoryID uuid.UUID, distributions []string) error
+	// LockAll locks the indexes of every distribution of the repository with the given ID, as Lock does, or
+	// returns ErrRepositoryNotFound for a missing repository.
+	LockAll(ctx context.Context, repositoryID uuid.UUID) error
+	// RemoveDistribution deletes the files of every version of the index of the distribution with the name of the
+	// repository with the given ID, for a distribution that's gone: its rows went with it. A distribution without
+	// files is not an error.
+	RemoveDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error
 	// BuildOutdated builds every distribution whose index has no version yet, or one built by an older
 	// GeneratorVersion, for the start of the application, each in a transaction of its own. A build that fails,
 	// such as for an expired key, is logged at error level and leaves the distribution as it was. It returns an
@@ -103,6 +115,37 @@ func (s *indexService) Rebuild(ctx context.Context, repositoryID uuid.UUID, dist
 	})
 	if err != nil {
 		return fmt.Errorf("rebuild index: %w", err)
+	}
+
+	return nil
+}
+
+func (s *indexService) Lock(ctx context.Context, repositoryID uuid.UUID, distributions []string) error {
+	if len(distributions) == 0 {
+		return nil
+	}
+	if _, err := s.repo.Lock(ctx, repositoryID, distributions); err != nil {
+		return fmt.Errorf("lock indexes: %w", translateError(err))
+	}
+
+	return nil
+}
+
+func (s *indexService) LockAll(ctx context.Context, repositoryID uuid.UUID) error {
+	names, err := s.repositories.DistributionNames(ctx, audit.SystemActor(), repositoryID)
+	if err != nil {
+		return fmt.Errorf("lock all indexes: list distributions: %w", translateError(err))
+	}
+	if err := s.Lock(ctx, repositoryID, names); err != nil {
+		return fmt.Errorf("lock all indexes: %w", err)
+	}
+
+	return nil
+}
+
+func (s *indexService) RemoveDistribution(ctx context.Context, repositoryID uuid.UUID, distribution string) error {
+	if err := s.files.DeleteDistribution(ctx, repositoryID, distribution); err != nil {
+		return fmt.Errorf("remove distribution index: %w", err)
 	}
 
 	return nil

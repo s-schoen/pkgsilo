@@ -183,13 +183,16 @@ func TestPostgresRepository_Update(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
-		// linked and link say whether the repository links a key before and after the update.
-		linked, link bool
+		// linked and link say whether the repository links a key before and after the update, and same that it
+		// links the same key after it.
+		linked, link, same bool
+		wantChanged        bool
 	}{
-		{name: "link"},
-		{name: "keep unlinked", link: true},
-		{name: "unlink", linked: true},
-		{name: "relink", linked: true, link: true},
+		{name: "keep unlinked"},
+		{name: "link", link: true, wantChanged: true},
+		{name: "unlink", linked: true, wantChanged: true},
+		{name: "relink", linked: true, link: true, wantChanged: true},
+		{name: "keep linked", linked: true, link: true, same: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -209,16 +212,20 @@ func TestPostgresRepository_Update(t *testing.T) {
 				UpdatedBy:   uuid.NewV4(),
 				UpdatedAt:   baseTime.Add(time.Hour),
 			}
-			if tt.link {
+			switch {
+			case tt.same:
+				update.SigningKeyID = new(*rec.SigningKeyID)
+			case tt.link:
 				update.SigningKeyID = new(insertSigningKey(t, db))
 			}
 			want := rec
 			want.Description, want.SigningKeyID = update.Description, update.SigningKeyID
 			want.UpdatedBy, want.UpdatedAt = update.UpdatedBy, update.UpdatedAt
 
-			stored, err := repo.Update(t.Context(), update)
+			stored, changed, err := repo.Update(t.Context(), update)
 			require.NoError(t, err)
 			assert.Equal(t, want, stored)
+			assert.Equal(t, tt.wantChanged, changed)
 
 			got, err := repo.Get(t.Context(), rec.ID)
 			require.NoError(t, err)
@@ -232,7 +239,7 @@ func TestPostgresRepository_Update_SigningKeyNotFound(t *testing.T) {
 	repo := newTestRepo(t)
 	rec := insertRepository(t, repo, "internal")
 
-	_, err := repo.Update(t.Context(), Update{ID: rec.ID, SigningKeyID: new(uuid.NewV4())})
+	_, _, err := repo.Update(t.Context(), Update{ID: rec.ID, SigningKeyID: new(uuid.NewV4())})
 
 	assert.ErrorIs(t, err, ErrSigningKeyNotFound)
 }
@@ -241,7 +248,7 @@ func TestPostgresRepository_Update_NotFound(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)
 
-	_, err := repo.Update(t.Context(), Update{ID: uuid.NewV4()})
+	_, _, err := repo.Update(t.Context(), Update{ID: uuid.NewV4()})
 
 	assert.ErrorIs(t, err, ErrNotFound)
 }
@@ -269,9 +276,10 @@ func TestPostgresRepository_Patch(t *testing.T) {
 			want := rec
 			want.Description, want.UpdatedBy, want.UpdatedAt = tt.wantDescription, patch.UpdatedBy, patch.UpdatedAt
 
-			stored, err := repo.Patch(t.Context(), patch)
+			stored, changed, err := repo.Patch(t.Context(), patch)
 			require.NoError(t, err)
 			assert.Equal(t, want, stored)
+			assert.False(t, changed, "the signing key changed")
 
 			got, err := repo.Get(t.Context(), rec.ID)
 			require.NoError(t, err)
@@ -287,7 +295,8 @@ func TestPostgresRepository_Patch_SigningKey(t *testing.T) {
 		// patch returns the patch's SigningKeyID for the repository's key and another one.
 		patch func(linked, other uuid.UUID) **uuid.UUID
 		// want returns the key that the repository links afterwards.
-		want func(linked, other uuid.UUID) *uuid.UUID
+		want        func(linked, other uuid.UUID) *uuid.UUID
+		wantChanged bool
 	}{
 		{
 			name:  "keep",
@@ -295,14 +304,21 @@ func TestPostgresRepository_Patch_SigningKey(t *testing.T) {
 			want:  func(linked, _ uuid.UUID) *uuid.UUID { return &linked },
 		},
 		{
-			name:  "unlink",
-			patch: func(uuid.UUID, uuid.UUID) **uuid.UUID { return new((*uuid.UUID)(nil)) },
-			want:  func(uuid.UUID, uuid.UUID) *uuid.UUID { return nil },
+			name:  "same",
+			patch: func(linked, _ uuid.UUID) **uuid.UUID { return new(&linked) },
+			want:  func(linked, _ uuid.UUID) *uuid.UUID { return &linked },
 		},
 		{
-			name:  "relink",
-			patch: func(_, other uuid.UUID) **uuid.UUID { return new(&other) },
-			want:  func(_, other uuid.UUID) *uuid.UUID { return &other },
+			name:        "unlink",
+			patch:       func(uuid.UUID, uuid.UUID) **uuid.UUID { return new((*uuid.UUID)(nil)) },
+			want:        func(uuid.UUID, uuid.UUID) *uuid.UUID { return nil },
+			wantChanged: true,
+		},
+		{
+			name:        "relink",
+			patch:       func(_, other uuid.UUID) **uuid.UUID { return new(&other) },
+			want:        func(_, other uuid.UUID) *uuid.UUID { return &other },
+			wantChanged: true,
 		},
 	}
 	for _, tt := range tests {
@@ -323,9 +339,10 @@ func TestPostgresRepository_Patch_SigningKey(t *testing.T) {
 			want := rec
 			want.SigningKeyID, want.UpdatedBy, want.UpdatedAt = tt.want(linked, other), patch.UpdatedBy, patch.UpdatedAt
 
-			stored, err := repo.Patch(t.Context(), patch)
+			stored, changed, err := repo.Patch(t.Context(), patch)
 			require.NoError(t, err)
 			assert.Equal(t, want, stored)
+			assert.Equal(t, tt.wantChanged, changed)
 
 			got, err := repo.Get(t.Context(), rec.ID)
 			require.NoError(t, err)
@@ -339,7 +356,7 @@ func TestPostgresRepository_Patch_SigningKeyNotFound(t *testing.T) {
 	repo := newTestRepo(t)
 	rec := insertRepository(t, repo, "internal")
 
-	_, err := repo.Patch(t.Context(), Patch{ID: rec.ID, SigningKeyID: new(new(uuid.NewV4()))})
+	_, _, err := repo.Patch(t.Context(), Patch{ID: rec.ID, SigningKeyID: new(new(uuid.NewV4()))})
 
 	assert.ErrorIs(t, err, ErrSigningKeyNotFound)
 }
@@ -348,7 +365,7 @@ func TestPostgresRepository_Patch_NotFound(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)
 
-	_, err := repo.Patch(t.Context(), Patch{ID: uuid.NewV4(), Description: new("Release builds")})
+	_, _, err := repo.Patch(t.Context(), Patch{ID: uuid.NewV4(), Description: new("Release builds")})
 
 	assert.ErrorIs(t, err, ErrNotFound)
 }

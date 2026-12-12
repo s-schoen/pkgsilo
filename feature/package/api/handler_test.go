@@ -183,6 +183,15 @@ func TestHandler_Upload_UnsupportedMediaType(t *testing.T) {
 	}
 }
 
+// keyID is the ID of the signing key that errKeyExpired names.
+var keyID = uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")
+
+// errKeyExpired is the service's error for a change that the expired key with keyID can't sign, wrapped as the
+// service wraps it.
+var errKeyExpired = fmt.Errorf("publish package: rebuild indexes: %w", &service.SigningKeyExpiredError{
+	SigningKeyID: keyID,
+})
+
 func TestHandler_Upload_Errors(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -194,6 +203,7 @@ func TestHandler_Upload_Errors(t *testing.T) {
 		"exists":                 {err: service.ErrPackageExists, want: packageExistsProblem},
 		"too large":              {err: service.ErrPackageTooLarge, want: packageTooLargeProblem},
 		"distribution not found": {err: service.ErrDistributionNotFound, want: distributionNotFoundProblem},
+		"signing key expired":    {err: errKeyExpired, want: signingKeyExpiredProblem(keyID)},
 		"invalid": {
 			err:  &service.InvalidPackageError{Reason: "invalid deb package: not an ar archive"},
 			want: invalidPackageProblem("invalid deb package: not an ar archive"),
@@ -337,6 +347,7 @@ func TestHandler_Delete_Errors(t *testing.T) {
 		"repository not found": {err: service.ErrRepositoryNotFound, want: repositoryNotFoundProblem},
 		"package not found":    {err: service.ErrPackageNotFound, want: packageNotFoundProblem},
 		"denied":               {err: authz.ErrDenied, want: forbiddenProblem},
+		"signing key expired":  {err: errKeyExpired, want: signingKeyExpiredProblem(keyID)},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -553,6 +564,7 @@ func TestHandler_Publication_Errors(t *testing.T) {
 		"package not found":      {err: service.ErrPackageNotFound, want: packageNotFoundProblem},
 		"distribution not found": {err: service.ErrDistributionNotFound, want: distributionNotFoundProblem},
 		"denied":                 {err: authz.ErrDenied, want: forbiddenProblem},
+		"signing key expired":    {err: errKeyExpired, want: signingKeyExpiredProblem(keyID)},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
