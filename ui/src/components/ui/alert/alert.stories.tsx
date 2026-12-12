@@ -45,3 +45,15 @@ export const Info = meta.story({
     await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
   },
 });
+
+// A risk that the user should know of before going on, which a screen reader announces politely.
+export const Warning = meta.story({
+  args: {
+    variant: "warning",
+    children: "Clients read this repository without checking a signature.",
+  },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent(args.children);
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+  },
+});
