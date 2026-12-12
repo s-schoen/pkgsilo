@@ -31,6 +31,7 @@ import (
 
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/mcpserver"
+	indexapi "pkgsilo/feature/index/api"
 	"pkgsilo/feature/index/repository"
 	packageapi "pkgsilo/feature/package/api"
 	repositoryapi "pkgsilo/feature/repository/api"
@@ -341,6 +342,76 @@ func TestIndexes_DistributionDeleted(t *testing.T) {
 	api.Delete(internal.distributions + "/stable").AssertNoContent()
 	assert.NoDirExists(t, indexDir)
 	assert.FileExists(t, filepath.Join(storageDir, internal.id.String(), hello.ID.String()))
+}
+
+// The problems of the index endpoint, which are the repository feature's, and the tool errors of index_get,
+// written out independently of the code.
+var (
+	repositoryNotFound = envelope.DefineProblemType(
+		"repository-not-found", "Repository not found", http.StatusNotFound)
+	distributionNotFound = envelope.DefineProblemType(
+		"distribution-not-found", "Distribution not found", http.StatusNotFound)
+	errDistributionNotFound = mcpserver.DefineError("distribution_not_found",
+		"The repository has no distribution with this name, or the policies do not allow you to read its "+
+			"distributions. List them with repository_list_distributions.")
+)
+
+// TestIndexes_Get reads the current index of a distribution through the API and MCP after a publish:
+//
+//  1. Import a signing key and create the deb repository shown linked to it, with the distribution stable, and
+//     upload hello into stable.
+//  2. As admin, get stable's index: version 2, signed with the key, with the files of the version that the
+//     database holds, among them InRelease, whose size and SHA-256 are those that clients fetch.
+//  3. Create ada, who may read shown but not its distributions: her request answers 404 distribution-not-found,
+//     like a missing distribution's. A missing repository answers 404 repository-not-found.
+//  4. Over MCP, index_get answers like the API, and distribution_not_found for a missing distribution.
+func TestIndexes_Get(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+
+	// 1. Create.
+	key := importSigningKey(t, api)
+	shown := createRepository(api, "shown", "deb", &key.ID)
+	api.Post(shown.distributions, `{"name":"stable"}`).AssertStatus(http.StatusCreated)
+	upload(t, api, shown, "hello").AssertStatus(http.StatusCreated)
+	ix := indexes{t: t, db: db, repo: repository.NewPostgresRepository(db), id: shown.id}
+	stored := ix.current("stable")
+
+	// 2. Get.
+	indexPath := shown.distributions + "/stable/index"
+	index := api.Get(indexPath).DecodeResource[indexapi.IndexResponse](http.StatusOK)
+	assert.Equal(t, envelope.Visible(int64(2)), index.Version)
+	assert.Equal(t, envelope.Visible(&key.ID), index.SigningKeyID)
+	assert.Equal(t, envelope.Visible(&key.Fingerprint.Value), index.Fingerprint)
+	assert.WithinDuration(t, stored.BuiltAt, index.BuiltAt.Value, time.Microsecond)
+	files := make([]indexapi.IndexFileResponse, len(stored.Files))
+	for i, f := range stored.Files {
+		files[i] = indexapi.IndexFileResponse{Path: f.Path, Size: f.Size, SHA256: f.SHA256}
+	}
+	assert.Equal(t, files, index.Files.Value)
+	inRelease := fetch(t, basicClient(api), "/repos/shown/dists/stable/InRelease", "text/plain; charset=utf-8",
+		noCache)
+	sum := sha256.Sum256(inRelease)
+	assert.Contains(t, index.Files.Value, indexapi.IndexFileResponse{
+		Path: "InRelease", Size: int64(len(inRelease)), SHA256: hex.EncodeToString(sum[:]),
+	})
+
+	// 3. Not found.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	addPolicy(t, api, `permit (principal == Identity::"`+ada.ID.String()+`", action == Action::"repository:read", `+
+		`resource == Repository::"`+shown.id.String()+`");`)
+	asAda.Get(indexPath).AssertProblemType(distributionNotFound)
+	api.Get(shown.distributions + "/unstable/index").AssertProblemType(distributionNotFound)
+	api.Get(repositoriesPath + "/" + uuid.NewV4().String() + "/distributions/stable/index").
+		AssertProblemType(repositoryNotFound)
+
+	// 4. MCP.
+	mcp := apptest.MCP(t, api)
+	got := mcp.Call("index_get", `{"repositoryId":"`+shown.id.String()+`","distribution":"stable"}`).
+		Decode[indexapi.IndexResponse]()
+	assert.Equal(t, index, got)
+	mcp.Call("index_get", `{"repositoryId":"`+shown.id.String()+`","distribution":"unstable"}`).
+		AssertToolError(errDistributionNotFound)
 }
 
 // detail returns the detail of the problem response.

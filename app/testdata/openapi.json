@@ -47,6 +47,10 @@
       "description": "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the same format. It's identified within its repository by its name, version and architecture, read from the file, and never changes: a new version is a new package. Fields that the policies don't allow the caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP. A package is published into any number of the repository's distributions, and stays in the pool when it's taken out of them or they're deleted. A distribution can hold several versions of a package. Every change to what a distribution holds rebuilds its index, signed with the repository's signing key, before it answers, so that clients see it right away. If that key has expired, the change answers 422 signing-key-expired, naming the key, and nothing changes: extend the key, or unlink it from the repository."
     },
     {
+      "name": "Indexes",
+      "description": "A distribution's index is the set of files that package clients read to learn what it holds: apt's Release, InRelease and Packages, or rpm-md's repodata. Every change to what the distribution holds, or to the repository's signing key, builds a new version of it, signed with that key, and clients read the files under /repos/{repositoryName}/dists/{distribution}/."
+    },
+    {
       "name": "Signing keys",
       "description": "A signing key is an OpenPGP key that signs repositories, so that apt and dnf can verify what they download. pkgsilo generates it, or it's imported, and keeps its private key encrypted at rest: no response but an export holds the private key. Its name, description and expiry can be changed; everything else comes from the key. Changing the expiry re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key. Fields that the policies don't allow the caller to read are absent from a response."
     }
@@ -7440,6 +7444,131 @@
         }
       }
     },
+    "/api/v1/repositories/{repositoryID}/distributions/{name}/index": {
+      "get": {
+        "tags": [
+          "Indexes"
+        ],
+        "summary": "Get a distribution's index",
+        "description": "Returns the current version of a distribution's index: its number, when it was built, the signing key that signed it and its files. It needs repository:readDistributions; a caller that may read the repository but not its distributions gets 404 distribution-not-found, as for a missing distribution, and so does a distribution whose index hasn't been built yet.",
+        "operationId": "getDistributionIndex",
+        "parameters": [
+          {
+            "name": "repositoryID",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The name of the distribution.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current index version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/IndexResponse"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Distribution not found: `https://pkgsilo/problems/distribution-not-found`\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/distribution-not-found",
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/repositories/{repositoryID}/packages": {
       "get": {
         "tags": [
@@ -11445,6 +11574,63 @@
           "name",
           "privateKey"
         ],
+        "additionalProperties": false
+      },
+      "IndexResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The number of the version, which counts up from 1 with every build of the distribution's index: every change to what the distribution holds or to the repository's signing key builds one."
+          },
+          "builtAt": {
+            "type": "string",
+            "description": "When the version was built.",
+            "format": "date-time"
+          },
+          "signingKeyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The ID of the signing key that signed the version, null for an unsigned one.",
+            "format": "uuid"
+          },
+          "fingerprint": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The fingerprint of the signing key that signed the version, 40 uppercase hex digits, null for an unsigned one."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The path of the file relative to the distribution's directory, such as InRelease or repodata/repomd.xml."
+                },
+                "size": {
+                  "type": "integer",
+                  "description": "The size of the file in bytes."
+                },
+                "sha256": {
+                  "type": "string",
+                  "description": "The SHA-256 of the file's content, in lowercase hex."
+                }
+              },
+              "required": [
+                "path",
+                "size",
+                "sha256"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The files of the version that clients read, ordered by path."
+          }
+        },
         "additionalProperties": false
       },
       "KeyResponse": {

@@ -9,6 +9,27 @@ import (
 	"pkgsilo/feature/index/service"
 )
 
+// Problem types of the index endpoint, which are the repository feature's, since the index is part of a
+// distribution.
+var (
+	repositoryNotFoundType = envelope.DefineProblemType(
+		"repository-not-found", "Repository not found", http.StatusNotFound)
+	distributionNotFoundType = envelope.DefineProblemType(
+		"distribution-not-found", "Distribution not found", http.StatusNotFound)
+)
+
+var (
+	repositoryNotFoundProblem = repositoryNotFoundType.New(envelope.Occurrence{
+		Detail: "The repository does not exist.",
+	})
+	distributionNotFoundProblem = distributionNotFoundType.New(envelope.Occurrence{
+		Detail: "The repository has no distribution with this name.",
+	})
+	indexNotFoundProblem = distributionNotFoundType.New(envelope.Occurrence{
+		Detail: "The distribution has no index yet. It's built when the application starts.",
+	})
+)
+
 // notFoundProblem answers every file that a client can't have: a missing repository, distribution, file or
 // package, and one that the actor may not pull, alike, so that a client can't tell them apart.
 var notFoundProblem = envelope.NotFoundProblem.New(envelope.Occurrence{
