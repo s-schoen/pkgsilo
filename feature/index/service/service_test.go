@@ -305,7 +305,7 @@ func TestIndexService_Rebuild_DebSigned(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), version.Number)
-	assert.Equal(t, previous.Add(time.Second), version.ReleaseDate, "never older than the previous Date")
+	assert.Equal(t, previous, version.ReleaseDate, "never older than the previous Date")
 	assert.Equal(t, &signingKeyID, version.SigningKeyID)
 	assert.Equal(t, &signature.Fingerprint, version.Fingerprint)
 	assert.Empty(t, version.PackageIDs)

@@ -107,7 +107,7 @@ Package clients read the repositories under `/repos/`, on the same listener as t
 - **Caching:** the indexes' entry points (`InRelease`, `Release`, `repomd.xml` and their signatures, `key.asc`) answer `Cache-Control: no-cache`, and the files named by their hash and the packages `max-age=31536000, immutable`.
   The immutable files are `public` only where the anonymous principal may pull them, and `private` otherwise, so a shared cache in front of pkgsilo never keeps an authenticated answer.
 - **Clocks:** run NTP on every instance.
-  apt rejects a `Release` whose `Date` is more than 10 seconds in the future, and pkgsilo dates each new index after the previous one, so one instance whose clock runs ahead dates the indexes of every instance ahead of it.
+  apt rejects a `Release` whose `Date` is more than 10 seconds in the future, and pkgsilo never dates a new index before the previous one, so one instance whose clock runs ahead dates the indexes of every instance ahead of it.
 - **Public repositories are policies.**
   A request without credentials on `/repos/` acts as the anonymous principal, which only a policy naming `Anonymous` lets pull a distribution; the API, MCP and the web UI always need credentials.
   To find what's public, look for policies with `Anonymous` in their source; to close a repository, delete the policy.

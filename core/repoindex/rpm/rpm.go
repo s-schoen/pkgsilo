@@ -25,7 +25,7 @@
 //   - A package's location is relative to the baseurl, such as ../../pool/{packageId}/{filename}: dnf, dnf5 and zypper
 //     resolve the dot segments, and the server normalises them for EL7 yum, which sends them as they are.
 //   - rpm:header-range is always there: libzypp's schema requires it, and yum uses it.
-//   - The timestamps in repomd.xml never go back, like apt's Date.
+//   - The timestamps in repomd.xml never go back, like apt's Date, and never go ahead of now.
 package rpm
 
 import (
@@ -628,15 +628,12 @@ func unix(t time.Time) int64 {
 	return t.Unix()
 }
 
-// nextTimestamp returns now, or the previous timestamp plus a second if that's later, to the second in UTC.
+// nextTimestamp returns now, or the previous timestamp if that's later, to the second in UTC. It never adds to
+// the previous one, so that builds in quick succession can't push it ahead of now.
 func nextTimestamp(previous, now time.Time) time.Time {
 	timestamp := now.UTC().Truncate(time.Second)
-	if previous.IsZero() {
-		return timestamp
-	}
-
-	if next := previous.UTC().Truncate(time.Second).Add(time.Second); next.After(timestamp) {
-		return next
+	if previous = previous.UTC().Truncate(time.Second); previous.After(timestamp) {
+		return previous
 	}
 
 	return timestamp

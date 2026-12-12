@@ -236,12 +236,13 @@ func TestRender_Timestamp(t *testing.T) {
 	}{
 		{name: "first", want: second},
 		{name: "previous long ago", previous: now.Add(-time.Hour), want: second},
-		{name: "previous this second", previous: second, want: second.Add(time.Second)},
-		{name: "previous ahead", previous: now.Add(time.Minute), want: second.Add(time.Minute + time.Second)},
+		// Not a second later: builds in quick succession would push the timestamp ahead of now.
+		{name: "previous this second", previous: second, want: second},
+		{name: "previous ahead", previous: now.Add(time.Minute), want: second.Add(time.Minute)},
 		{
 			name:     "other zone",
 			previous: now.In(time.FixedZone("CET", 3600)).Add(time.Minute),
-			want:     second.Add(time.Minute + time.Second),
+			want:     second.Add(time.Minute),
 		},
 	}
 	for _, tt := range tests {
