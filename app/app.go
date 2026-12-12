@@ -17,6 +17,7 @@ import (
 	"pkgsilo/core/authz"
 	"pkgsilo/core/blobstore"
 	"pkgsilo/core/blobstore/filesystem"
+	"pkgsilo/core/database"
 	"pkgsilo/core/mcpserver"
 	"pkgsilo/core/middleware"
 	"pkgsilo/core/openapi"
@@ -40,6 +41,8 @@ import (
 	identityrepo "pkgsilo/feature/identity/repository"
 	identityservice "pkgsilo/feature/identity/service"
 	identitytools "pkgsilo/feature/identity/tools"
+	indexrepo "pkgsilo/feature/index/repository"
+	indexservice "pkgsilo/feature/index/service"
 	packageapi "pkgsilo/feature/package/api"
 	packagerepo "pkgsilo/feature/package/repository"
 	packageservice "pkgsilo/feature/package/service"
@@ -211,6 +214,46 @@ func CheckSigningKeySecret(ctx context.Context, db *sqlx.DB, box *secretbox.Box)
 	}
 
 	return nil
+}
+
+// BuildIndexes builds the index of every distribution in db that has none, or one built by an older renderer, for
+// the start of the application, before it serves clients: after the migration that adds the indexes, that's every
+// distribution. It reads the packages' files from storage and signs with the private keys that secrets.SigningKeys
+// opens. A distribution whose build fails, such as for an expired signing key, is logged at error level to logger
+// and stays as it was. It returns an error only if the distributions can't be listed. The builds are measured with
+// meterProvider and traced with tracerProvider.
+func BuildIndexes(
+	ctx context.Context, db *sqlx.DB, storage Storage, secrets Secrets, logger *slog.Logger,
+	meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,
+) error {
+	indexes := newIndexService(db, storage, secrets, logger, meterProvider, tracerProvider)
+	if err := indexes.BuildOutdated(ctx); err != nil {
+		return fmt.Errorf("indexes: %w", err)
+	}
+
+	return nil
+}
+
+// newIndexService returns the index service on db and storage. It acts as the system, so it reads the
+// repositories, the packages and the signing keys through services of their own that allow everything, whatever
+// the actor of a change may do.
+func newIndexService(
+	db *sqlx.DB, storage Storage, secrets Secrets, logger *slog.Logger, meterProvider metric.MeterProvider,
+	tracerProvider trace.TracerProvider,
+) indexservice.IndexService {
+	parser := packagefile.NewParser(tracerProvider)
+	packageFiles := packagerepo.NewBlobFileRepository(storage.Files)
+	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),
+		openpgp.NewKeys(tracerProvider), secrets.SigningKeys, authz.AllowAll(), logger)
+	repositories := repositoryservice.NewRepositoryService(repositoryrepo.NewPostgresRepository(db),
+		packageservice.NewRepositoryFiles(packageFiles), signingKeys, authz.AllowAll(), logger)
+	packages := packageservice.NewPackageService(packagerepo.NewPostgresPackageRepository(db), packageFiles,
+		repositories, authz.AllowAll(), parser, storage.MaxPackageSize, logger, meterProvider)
+
+	return indexservice.NewIndexService(indexrepo.NewPostgresRepository(db),
+		indexrepo.NewBlobFileRepository(storage.Files), database.NewPostgresTransactor(db),
+		indexservice.Features{Repositories: repositories, Packages: packages, SigningKeys: signingKeys}, parser, logger,
+		meterProvider, tracerProvider)
 }
 
 // OpenStorage returns the store of the files, such as the packages, in the directory dir, which it creates if

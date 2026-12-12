@@ -59,7 +59,13 @@ type Download struct {
 	// CreatedAt is when the package was uploaded, the file's modification time.
 	CreatedAt time.Time
 	// Content is the content of the file.
-	Content io.ReadSeekCloser
+	Content Content
+}
+
+// Content is the content of a package's file, open for reading, sequentially or at offsets, as a parser reads it.
+type Content interface {
+	io.ReadSeekCloser
+	io.ReaderAt
 }
 
 // ListFilter narrows the packages that List returns. Its zero value lists every package of the repository that the

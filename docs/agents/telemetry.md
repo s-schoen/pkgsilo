@@ -12,10 +12,10 @@ The queries in a transaction use the context that `InTx` or `Run` passes to `fn`
 
 ## Spans come from `core`
 
-Spans come from `core` only: the server span of a request, authentication, authorization, transactions and queries.
-Features create none.
+Spans come from `core`: the server span of a request, authentication, authorization, transactions and queries.
+Features create none, but for one operation that a request doesn't bound and that groups the spans of `core` under it: the index build `pkgsilo.index.build` of `feature/index`, under which the parsing, the signing and the blob writes nest, one per distribution of a change.
 
-A span of `core` whose operation fails sets its status with `span.SetStatus(codes.Error, …)` itself, since shared `core` packages log nothing.
+A span of `core` whose operation fails sets its status with `span.SetStatus(codes.Error, …)` itself, since shared `core` packages log nothing, and so does the index build, whose error the caller logs under its own span.
 
 ## Names and attributes
 
