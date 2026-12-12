@@ -5,6 +5,8 @@ package service
 
 import (
 	"context"
+	"io"
+	"time"
 	"uuid"
 
 	"pkgsilo/core/pagination"
@@ -56,4 +58,40 @@ type SigningKeys interface {
 	// Sign signs message with the signing key with the given ID, clearsigned and detached, or returns
 	// signingkeyservice.ErrSigningKeyExpired for a key that can't sign anymore.
 	Sign(ctx context.Context, actor, id uuid.UUID, message []byte) (signingkeyservice.Signature, error)
+}
+
+// ClientDependencies are what a ClientService decides with and reads from besides the index records.
+type ClientDependencies struct {
+	// Pulls decides what the actor may pull: the repository service built with the application's authorizer.
+	Pulls Pulls
+	// Packages and SigningKeys are read as the system: the services built with authz.AllowAll.
+	Packages    Packages
+	SigningKeys PublicKeys
+}
+
+// Pulls are the repositories that package clients pull from, as the client service needs them. The repository
+// service, built with the application's authorizer, implements it.
+type Pulls interface {
+	// Pullable returns the repository with the name with the distributions that the actor may pull, or
+	// repositoryservice.ErrRepositoryNotFound for a missing one and one that the actor may pull no distribution
+	// of.
+	Pullable(ctx context.Context, actor uuid.UUID, name string) (repositoryservice.Pullable, error)
+}
+
+// PublicKeys are the signing keys whose public keys clients import, as the client service needs them. The signing
+// key service, built to allow everything, implements it.
+type PublicKeys interface {
+	// Get returns the signing key with the given ID, or signingkeyservice.ErrSigningKeyNotFound.
+	Get(ctx context.Context, actor, id uuid.UUID) (signingkeyservice.SigningKey, error)
+}
+
+// ClientFile is a file that a package client fetches, open for reading. The caller closes Content.
+type ClientFile struct {
+	Content     io.ReadSeekCloser
+	ContentType string
+	// ModifiedAt is when the file last changed, such as when its index version was built.
+	ModifiedAt time.Time
+	// Immutable is true for a file whose path names its content, such as by its hash or its package's ID, so
+	// that the file at the path never changes.
+	Immutable bool
 }

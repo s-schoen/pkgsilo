@@ -136,6 +136,7 @@ packages:
   pkgsilo/feature/index/service:
     interfaces:
       IndexService: {}
+      ClientService: {}
       # In the package, as test files: the service's own tests use them, and the mocks package imports the
       # service.
       Packages:
@@ -153,3 +154,13 @@ packages:
           dir: "{{.InterfaceDir}}"
           pkgname: service
           filename: signingkeys_mock_test.go
+      Pulls:
+        config:
+          dir: "{{.InterfaceDir}}"
+          pkgname: service
+          filename: pulls_mock_test.go
+      PublicKeys:
+        config:
+          dir: "{{.InterfaceDir}}"
+          pkgname: service
+          filename: publickeys_mock_test.go
