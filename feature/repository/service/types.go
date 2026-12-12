@@ -122,3 +122,16 @@ type Distribution struct {
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
 }
+
+// Pullable is a repository as the features that serve package clients need it, for an actor that may pull at least
+// one of its distributions.
+type Pullable struct {
+	ID     uuid.UUID
+	Format string
+	// SigningKeyID is the ID of the signing key that signs the repository, nil for an unsigned one.
+	SigningKeyID *uuid.UUID
+	// UpdatedAt is when the repository last changed, such as the signing key that it links.
+	UpdatedAt time.Time
+	// Distributions are the names of the distributions that the actor may pull, in order, at least one.
+	Distributions []string
+}

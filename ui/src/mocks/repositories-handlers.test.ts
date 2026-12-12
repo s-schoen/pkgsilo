@@ -61,6 +61,7 @@ const everyRepositoryAction = [
   "repository:readDistributions",
   "repository:createDistribution",
   "repository:deleteDistribution",
+  "repository:pull",
 ];
 
 // The handlers over a store of the fixed repositories, through the generated client, as the UI

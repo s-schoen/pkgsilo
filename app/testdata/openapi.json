@@ -11767,7 +11767,8 @@
                 "repository:update:signingKeyId",
                 "repository:readDistributions",
                 "repository:createDistribution",
-                "repository:deleteDistribution"
+                "repository:deleteDistribution",
+                "repository:pull"
               ]
             },
             "description": "The actions that the policies allow the caller to do to it, such as repository:delete or repository:createDistribution. Absent only from a new repository that the caller may not read."

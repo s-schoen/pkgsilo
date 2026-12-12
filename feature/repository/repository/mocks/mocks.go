@@ -234,6 +234,72 @@ func (_c *MockRepository_Get_Call) RunAndReturn(run func(ctx context.Context, id
 	return _c
 }
 
+// GetByName provides a mock function for the type MockRepository
+func (_mock *MockRepository) GetByName(ctx context.Context, name string) (repository.Record, error) {
+	ret := _mock.Called(ctx, name)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetByName")
+	}
+
+	var r0 repository.Record
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (repository.Record, error)); ok {
+		return returnFunc(ctx, name)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) repository.Record); ok {
+		r0 = returnFunc(ctx, name)
+	} else {
+		r0 = ret.Get(0).(repository.Record)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, name)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepository_GetByName_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetByName'
+type MockRepository_GetByName_Call struct {
+	*mock.Call
+}
+
+// GetByName is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name string
+func (_e *MockRepository_Expecter) GetByName(ctx any, name any) *MockRepository_GetByName_Call {
+	return &MockRepository_GetByName_Call{Call: _e.mock.On("GetByName", ctx, name)}
+}
+
+func (_c *MockRepository_GetByName_Call) Run(run func(ctx context.Context, name string)) *MockRepository_GetByName_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepository_GetByName_Call) Return(record repository.Record, err error) *MockRepository_GetByName_Call {
+	_c.Call.Return(record, err)
+	return _c
+}
+
+func (_c *MockRepository_GetByName_Call) RunAndReturn(run func(ctx context.Context, name string) (repository.Record, error)) *MockRepository_GetByName_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetDistribution provides a mock function for the type MockRepository
 func (_mock *MockRepository) GetDistribution(ctx context.Context, repositoryID uuid.UUID, name string) (repository.DistributionRecord, error) {
 	ret := _mock.Called(ctx, repositoryID, name)
@@ -564,6 +630,74 @@ func (_c *MockRepository_ListDistributionNames_Call) Return(strings []string, er
 }
 
 func (_c *MockRepository_ListDistributionNames_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID) ([]string, error)) *MockRepository_ListDistributionNames_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListDistributionNamesOf provides a mock function for the type MockRepository
+func (_mock *MockRepository) ListDistributionNamesOf(ctx context.Context, repositoryIDs []uuid.UUID) (map[uuid.UUID][]string, error) {
+	ret := _mock.Called(ctx, repositoryIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListDistributionNamesOf")
+	}
+
+	var r0 map[uuid.UUID][]string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []uuid.UUID) (map[uuid.UUID][]string, error)); ok {
+		return returnFunc(ctx, repositoryIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []uuid.UUID) map[uuid.UUID][]string); ok {
+		r0 = returnFunc(ctx, repositoryIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[uuid.UUID][]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, []uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, repositoryIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepository_ListDistributionNamesOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListDistributionNamesOf'
+type MockRepository_ListDistributionNamesOf_Call struct {
+	*mock.Call
+}
+
+// ListDistributionNamesOf is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryIDs []uuid.UUID
+func (_e *MockRepository_Expecter) ListDistributionNamesOf(ctx any, repositoryIDs any) *MockRepository_ListDistributionNamesOf_Call {
+	return &MockRepository_ListDistributionNamesOf_Call{Call: _e.mock.On("ListDistributionNamesOf", ctx, repositoryIDs)}
+}
+
+func (_c *MockRepository_ListDistributionNamesOf_Call) Run(run func(ctx context.Context, repositoryIDs []uuid.UUID)) *MockRepository_ListDistributionNamesOf_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 []uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].([]uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepository_ListDistributionNamesOf_Call) Return(uUIDToStrings map[uuid.UUID][]string, err error) *MockRepository_ListDistributionNamesOf_Call {
+	_c.Call.Return(uUIDToStrings, err)
+	return _c
+}
+
+func (_c *MockRepository_ListDistributionNamesOf_Call) RunAndReturn(run func(ctx context.Context, repositoryIDs []uuid.UUID) (map[uuid.UUID][]string, error)) *MockRepository_ListDistributionNamesOf_Call {
 	_c.Call.Return(run)
 	return _c
 }

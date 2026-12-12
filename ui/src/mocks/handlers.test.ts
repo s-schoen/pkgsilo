@@ -174,6 +174,7 @@ describe("createHandlers", () => {
       "repository:readDistributions",
       "repository:createDistribution",
       "repository:deleteDistribution",
+      "repository:pull",
     ]);
     await signInAs("reader");
 

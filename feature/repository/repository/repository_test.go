@@ -151,6 +151,28 @@ func TestPostgresRepository_Get_NotFound(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 
+func TestPostgresRepository_GetByName(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	want := insertRepository(t, repo, "internal")
+	insertRepository(t, repo, "public")
+
+	got, err := repo.GetByName(t.Context(), "internal")
+	require.NoError(t, err)
+
+	assert.Equal(t, want, got)
+}
+
+func TestPostgresRepository_GetByName_NotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	insertRepository(t, repo, "internal")
+
+	_, err := repo.GetByName(t.Context(), "Internal")
+
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
 func TestPostgresRepository_ListAll(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)
@@ -629,6 +651,30 @@ func TestPostgresRepository_ListDistributionNames(t *testing.T) {
 	assert.Equal(t, []string{"stable", "testing"}, got)
 
 	got, err = repo.ListDistributionNames(t.Context(), insertRepository(t, repo, "empty").ID)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestPostgresRepository_ListDistributionNamesOf(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	internal := insertRepository(t, repo, "internal")
+	insertDistribution(t, repo, newDistribution(internal.ID, "testing", baseTime))
+	insertDistribution(t, repo, newDistribution(internal.ID, "stable", baseTime.Add(time.Hour)))
+	public := insertRepository(t, repo, "public")
+	insertDistribution(t, repo, newDistribution(public.ID, "unstable", baseTime))
+	// Neither listed nor asked for.
+	insertDistribution(t, repo, newDistribution(insertRepository(t, repo, "other").ID, "stable", baseTime))
+	empty := insertRepository(t, repo, "empty")
+
+	got, err := repo.ListDistributionNamesOf(t.Context(), []uuid.UUID{internal.ID, public.ID, empty.ID})
+	require.NoError(t, err)
+	assert.Equal(t, map[uuid.UUID][]string{
+		internal.ID: {"stable", "testing"},
+		public.ID:   {"unstable"},
+	}, got)
+
+	got, err = repo.ListDistributionNamesOf(t.Context(), nil)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }

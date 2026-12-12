@@ -118,6 +118,7 @@ func TestTools_AllowedActions(t *testing.T) {
 		assert.Equal(t, []any{
 			"repository:delete", "repository:update:description", "repository:update:signingKeyId",
 			"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
+			"repository:pull",
 		}, schema.Properties["allowedActions"].Items.Enum, name)
 		assert.Equal(t, []any{"deb", "rpm"}, schema.Properties["format"].Enum, name)
 	}
