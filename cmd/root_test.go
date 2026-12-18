@@ -34,6 +34,12 @@ func TestRun_InvalidArguments(t *testing.T) {
 		"migrate up argument": {
 			args: []string{"migrate", "up", "1"}, want: "unknown command \"1\" for \"pkgsilo migrate up\"\n",
 		},
+		"migrate down without version": {
+			args: []string{"migrate", "down"}, want: "required flag(s) \"to\" not set\n",
+		},
+		"migrate status argument": {
+			args: []string{"migrate", "status", "1"}, want: "unknown command \"1\" for \"pkgsilo migrate status\"\n",
+		},
 		"completion command": {args: []string{"completion"}, want: "unknown command \"completion\" for \"pkgsilo\"\n"},
 	}
 	for name, tt := range tests {

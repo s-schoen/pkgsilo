@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
@@ -26,7 +29,7 @@ func newMigrateCommand() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	cmd.AddCommand(newMigrateUpCommand())
+	cmd.AddCommand(newMigrateUpCommand(), newMigrateDownCommand(), newMigrateStatusCommand())
 
 	return cmd
 }
@@ -43,6 +46,70 @@ func newMigrateUpCommand() *cobra.Command {
 			})
 		},
 	}
+}
+
+// newMigrateDownCommand returns the command migrate down, which reverts the migrations newer than its flag --to. The
+// flag is mandatory, since it's the only protection against reverting more than intended.
+func newMigrateDownCommand() *cobra.Command {
+	const toFlag = "to"
+	var to int64
+	cmd := &cobra.Command{
+		Use:   "down --to <version>",
+		Short: "Revert every migration newer than a version",
+		Long: "Reverts every migration newer than the version, newest first, which deletes the data that they hold. " +
+			"Stop every instance of pkgsilo and back up the database before.",
+		Args:                  cobra.NoArgs,
+		DisableFlagsInUseLine: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return withMigrator(cmd, func(m *migration.Migrator) error {
+				return m.Down(cmd.Context(), to)
+			})
+		},
+	}
+	cmd.Flags().Int64Var(&to, toFlag, 0, "the `version` to keep, as migrate status lists it, or 0 to revert everything")
+	if err := cmd.MarkFlagRequired(toFlag); err != nil {
+		panic(err) // Only for a flag that isn't defined.
+	}
+
+	return cmd
+}
+
+// newMigrateStatusCommand returns the command migrate status, which prints the state of every migration.
+func newMigrateStatusCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "List the migrations and when each was applied",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return withMigrator(cmd, func(m *migration.Migrator) error {
+				statuses, err := m.Status(cmd.Context())
+				if err != nil {
+					return fmt.Errorf("read migration status: %w", err)
+				}
+
+				return printStatuses(cmd.OutOrStdout(), statuses)
+			})
+		},
+	}
+}
+
+// printStatuses writes statuses to w as a table.
+func printStatuses(w io.Writer, statuses []migration.Status) error {
+	// The writer keeps its first error, which Flush returns.
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(table, "VERSION\tNAME\tAPPLIED AT")
+	for _, status := range statuses {
+		appliedAt := "pending"
+		if !status.AppliedAt.IsZero() {
+			appliedAt = status.AppliedAt.Format(time.RFC3339)
+		}
+		_, _ = fmt.Fprintf(table, "%d\t%s\t%s\n", status.Version, status.Name, appliedAt)
+	}
+	if err := table.Flush(); err != nil {
+		return fmt.Errorf("print migration status: %w", err)
+	}
+
+	return nil
 }
 
 // withMigrator calls fn with a migrator of pkgsilo's migrations, on the database that the environment configures,
