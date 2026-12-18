@@ -51,6 +51,37 @@ pkgsilo keeps its objects in PostgreSQL and the files of the packages in the dir
   A restore needs `SIGNING_KEY_SECRET` as well (see [Signing key secret](#signing-key-secret)).
 - `MAX_PACKAGE_SIZE` caps an upload, in bytes, 1 GiB by default.
 
+## Migrations
+
+The binary holds the migrations of the database schema and applies or reverts them itself.
+The `migrate` commands need only `DATABASE_URL`, and read `ENV` and `LOG_LEVEL` too:
+
+| Command | What it does |
+| --- | --- |
+| `pkgsilo migrate up` | Applies every pending migration. |
+| `pkgsilo migrate down --to <version>` | Reverts every migration newer than the version, newest first; `--to 0` reverts everything. |
+| `pkgsilo migrate status` | Lists the migrations on stdout, with their versions and when each was applied (in UTC), or `pending`. |
+
+- The commands log to stderr, each migration that they apply or revert included, and exit with a non-zero code on any error.
+- Each migration runs in a transaction: one that fails or is interrupted leaves nothing behind, and those completed before it stay.
+  Run the command again once the cause is fixed.
+- Only one `up` or `down` runs at a time on a database; another one waits for up to 5 minutes, then fails.
+- **`down` deletes data:** reverting a migration drops the tables and columns that it created, with everything in them.
+  It doesn't ask for confirmation.
+
+### Going back to an older version
+
+A version of pkgsilo refuses to migrate a database that has migrations it doesn't know, with the error `the database is newer than this version of pkgsilo`, which names the version to revert to.
+The older version can't revert them, since it doesn't have them, so use the newer one:
+
+1. Find the newest migration of the older version: run its `pkgsilo migrate status`, and take the version from the error, or from the last line of the table if it prints one.
+2. Stop every instance of pkgsilo.
+3. Back up the database and the storage directory (see [Storage and backups](#storage-and-backups)).
+4. Run `pkgsilo migrate down --to <version>` with the newer version.
+5. Start the older version.
+
+Restoring a backup from before the upgrade works as well, and loses what changed since.
+
 ## Signing key secret
 
 The private signing keys are stored encrypted, under a key derived from `SIGNING_KEY_SECRET`, which is required.
