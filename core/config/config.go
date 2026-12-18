@@ -41,6 +41,9 @@ type Config struct {
 	TrustedProxies Prefixes `env:"TRUSTED_PROXIES"`
 	// DatabaseMaxConns caps the open connections in the pool.
 	DatabaseMaxConns int `env:"DATABASE_MAX_CONNS" envDefault:"10"`
+	// MigrateOnStart makes the server apply the pending migrations when it starts. Otherwise, it refuses to start while
+	// any are pending.
+	MigrateOnStart bool `env:"MIGRATE_ON_START" envDefault:"true"`
 	// StorageDir is the directory of the stored files, such as the packages. A backup needs it and the database
 	// together.
 	StorageDir string `env:"STORAGE_DIR,notEmpty"`

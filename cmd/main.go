@@ -21,11 +21,13 @@ import (
 	"pkgsilo/core/config"
 	"pkgsilo/core/database"
 	"pkgsilo/core/logger"
+	"pkgsilo/core/migration"
 	"pkgsilo/core/router"
 	"pkgsilo/core/secretbox"
 	"pkgsilo/core/server"
 	"pkgsilo/core/telemetry"
 	sessionservice "pkgsilo/feature/session/service"
+	"pkgsilo/migrations"
 	"pkgsilo/ui"
 )
 
@@ -103,6 +105,9 @@ func runServer(ctx context.Context) error {
 	defer closeLogged(log, "database", db.Close)
 
 	log.InfoContext(ctx, "database connected")
+	if err := migrateOnStart(ctx, db, cfg.MigrateOnStart, log); err != nil {
+		return err
+	}
 
 	storage, err := app.OpenStorage(ctx, cfg.StorageDir, tel.TracerProvider())
 	if err != nil {
@@ -182,6 +187,28 @@ func bootstrap(ctx context.Context, db *sqlx.DB, apiKeyPepper []byte, log *slog.
 		log.WarnContext(ctx,
 			"created identity admin with an api key that never expires: create your own key and delete this one",
 			"api_key", apiKey)
+	}
+
+	return nil
+}
+
+// migrateOnStart applies the pending migrations to db if apply is true. Otherwise, it returns an error if there are
+// any.
+func migrateOnStart(ctx context.Context, db *sqlx.DB, apply bool, log *slog.Logger) error {
+	m, err := migration.New(db, migrations.FS, log)
+	if err != nil {
+		return fmt.Errorf("load migrations: %w", err)
+	}
+
+	if !apply {
+		if err := m.CheckNonePending(ctx); err != nil {
+			return fmt.Errorf("check migrations, since MIGRATE_ON_START is off: %w", err)
+		}
+
+		return nil
+	}
+	if err := m.Up(ctx); err != nil {
+		return fmt.Errorf("migrate the database: %w", err)
 	}
 
 	return nil
