@@ -34,6 +34,13 @@ Wrap every other error with `%w`, so it reaches the API's log intact and is answ
 - Tests run on a real database: each test gets its own fresh one, with `migrations/` applied, from `databasetest.New(t)` and calls `t.Parallel()`.
   The database is never mocked.
 
+### Migrations
+
+- `task db:migrate:new -- <name>` creates `migrations/<UTC timestamp>_<name>.sql`, one goose file with the SQL that applies the migration under `-- +goose Up` and the SQL that reverts it under `-- +goose Down`.
+- goose runs each migration in a transaction and splits it into statements at every `;`.
+  Wrap a statement that holds semicolons of its own, such as a function or a `DO` block, in `-- +goose StatementBegin` and `-- +goose StatementEnd`.
+- A migration must be newer than every one on master, since a database that has a newer one refuses an older one: renew its timestamp before merging when master has overtaken it.
+
 ## Service
 
 - All logic lives here: IDs, timestamps, audit fields, domain rules, authorization.

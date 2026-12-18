@@ -1,17 +1,14 @@
 // Package databasetest provides migrated PostgreSQL databases for repository and end-to-end tests.
-// It must import nothing from pkgsilo but core/database, so that internal tests of the features'
-// packages can use it without an import cycle.
+// It must import nothing from pkgsilo but core/database, core/migration and migrations, so that internal tests of
+// the features' packages can use it without an import cycle.
 package databasetest
 
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
-	"os"
-	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +22,8 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"pkgsilo/core/database"
+	"pkgsilo/core/migration"
+	"pkgsilo/migrations"
 )
 
 const (
@@ -33,6 +32,8 @@ const (
 	templateDatabase = "pkgsilo_template"
 	buildDatabase    = "pkgsilo_template_build"
 	adminDatabase    = "postgres"
+	// emptyTemplate is PostgreSQL's own template without any objects, to which nothing can connect.
+	emptyTemplate = "template0"
 	// templateLockKey is the advisory lock that guards building the template.
 	templateLockKey = 7_421_001
 	readyTimeout    = 30 * time.Second
@@ -61,6 +62,32 @@ func NewWithProviders(
 ) *sqlx.DB {
 	t.Helper()
 
+	dbURL := create(t, templateDatabase)
+	db, err := database.Open(t.Context(), database.Options{URL: dbURL, MaxConns: 2},
+		meterProvider, tracerProvider)
+	if err != nil {
+		t.Fatalf("open test database: %v", err)
+	}
+	// Registered after the drop, so it runs before it.
+	t.Cleanup(func() { _ = db.Close() })
+
+	return db
+}
+
+// NewEmptyURL returns the URL of a new database without any migration applied, for tests of the migrations and of
+// commands that open the database themselves. The database is dropped when the test ends. NewEmptyURL skips the test
+// in short mode.
+func NewEmptyURL(t *testing.T) string {
+	t.Helper()
+
+	return create(t, emptyTemplate)
+}
+
+// create creates a database from the given template, which is dropped when the test ends, and returns its URL. It
+// skips the test in short mode.
+func create(t *testing.T, template string) string {
+	t.Helper()
+
 	if testing.Short() {
 		t.Skip("needs a PostgreSQL container")
 	}
@@ -71,7 +98,7 @@ func NewWithProviders(
 
 	name := fmt.Sprintf("test_%x", randomBytes())
 	// The name is generated, so it's safe to format into the statement.
-	_, err := adminDB.ExecContext(t.Context(), fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", name, templateDatabase))
+	_, err := adminDB.ExecContext(t.Context(), fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s", name, template))
 	if err != nil {
 		t.Fatalf("create test database: %v", err)
 	}
@@ -84,15 +111,7 @@ func NewWithProviders(
 		}
 	})
 
-	db, err := database.Open(t.Context(), database.Options{URL: databaseURL(name), MaxConns: 2},
-		meterProvider, tracerProvider)
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
-	// Registered after the drop, so it runs before it.
-	t.Cleanup(func() { _ = db.Close() })
-
-	return db
+	return databaseURL(name)
 }
 
 // setup starts the PostgreSQL container, connects to its admin database and makes sure the
@@ -146,9 +165,9 @@ func setup() error {
 
 // createTemplate creates the template database with all up migrations applied, unless
 // another test process already did. An advisory lock lets only one process build it.
-// The migrations are applied over SQL rather than as init scripts, since copying the
-// scripts into the container crashes the Podman API service when several packages start
-// at once.
+// The migrations are applied like in production, with core/migration, rather than as init
+// scripts, since copying the scripts into the container crashes the Podman API service when
+// several packages start at once.
 func createTemplate(ctx context.Context) error {
 	// The advisory lock belongs to the session, so it needs a dedicated connection.
 	conn, err := adminDB.Connx(ctx)
@@ -192,16 +211,8 @@ func createTemplate(ctx context.Context) error {
 	return nil
 }
 
-// migrate applies all up migrations, in order, to the database at dbURL.
+// migrate applies all migrations to the database at dbURL.
 func migrate(ctx context.Context, dbURL string) error {
-	migrations, err := filepath.Glob(filepath.Join(migrationsDir(), "*.up.sql"))
-	if err != nil {
-		return fmt.Errorf("find migrations: %w", err)
-	}
-	if len(migrations) == 0 {
-		return errors.New("find migrations: no up migrations")
-	}
-
 	db, err := database.Open(ctx, database.Options{URL: dbURL, MaxConns: 1},
 		noop.NewMeterProvider(), tracenoop.NewTracerProvider())
 	if err != nil {
@@ -209,15 +220,12 @@ func migrate(ctx context.Context, dbURL string) error {
 	}
 	defer func() { _ = db.Close() }()
 
-	for _, path := range migrations {
-		stmts, err := os.ReadFile(path) //nolint:gosec // path comes from globbing the migrations directory.
-		if err != nil {
-			return fmt.Errorf("read migration: %w", err)
-		}
-		// Without arguments, pgx sends the file as one simple query, so it may hold several statements.
-		if _, err := db.ExecContext(ctx, string(stmts)); err != nil {
-			return fmt.Errorf("apply migration %s: %w", filepath.Base(path), err)
-		}
+	migrator, err := migration.New(db, migrations.FS, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return fmt.Errorf("create migrator: %w", err)
+	}
+	if err := migrator.Up(ctx); err != nil {
+		return fmt.Errorf("migrate template: %w", err)
 	}
 
 	return nil
@@ -246,27 +254,6 @@ func databaseURL(name string) string {
 	u.Path = "/" + name
 
 	return u.String()
-}
-
-// RunMigration applies the migration file of the given name to db, for tests of what a migration does to
-// a database that already holds data: such a test migrates down, sets up the data and migrates up again.
-func RunMigration(t *testing.T, db *sqlx.DB, name string) {
-	t.Helper()
-
-	stmts, err := os.ReadFile(filepath.Join(migrationsDir(), name)) //nolint:gosec // name comes from the test.
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
-	if _, err := db.ExecContext(t.Context(), string(stmts)); err != nil {
-		t.Fatalf("apply migration %s: %v", name, err)
-	}
-}
-
-// migrationsDir returns the repository's migrations directory. It's resolved from this
-// file, since tests run in the directory of the package under test.
-func migrationsDir() string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "migrations")
 }
 
 func randomBytes() []byte {

@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE identities (
     id           uuid        PRIMARY KEY,
     username     text        NOT NULL,
@@ -11,3 +12,6 @@ CREATE TABLE identities (
 );
 
 CREATE INDEX identities_created_at_id_idx ON identities (created_at, id);
+
+-- +goose Down
+DROP TABLE identities;

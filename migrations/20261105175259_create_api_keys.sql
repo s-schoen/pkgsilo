@@ -1,3 +1,4 @@
+-- +goose Up
 -- An API key belongs to its identity: deleting the identity removes its keys.
 CREATE TABLE api_keys (
     id           uuid        PRIMARY KEY,
@@ -21,3 +22,6 @@ CREATE TABLE api_keys (
 
 -- Serves listing an identity's keys, and the cascade when an identity is deleted.
 CREATE INDEX api_keys_identity_id_created_at_id_idx ON api_keys (identity_id, created_at, id);
+
+-- +goose Down
+DROP TABLE api_keys;

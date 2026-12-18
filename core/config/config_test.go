@@ -25,6 +25,19 @@ func unsetenv(t *testing.T, key string) {
 	require.NoError(t, os.Unsetenv(key))
 }
 
+// TestLoadBase checks that the base configuration needs none of the variables that only the server requires.
+func TestLoadBase(t *testing.T) {
+	for _, key := range []string{"ENV", "LOG_LEVEL", "STORAGE_DIR", "API_KEY_PEPPER", "SIGNING_KEY_SECRET"} {
+		unsetenv(t, key)
+	}
+	t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
+
+	cfg, err := LoadBase()
+
+	require.NoError(t, err)
+	assert.Equal(t, Base{Env: "prod", LogLevel: slog.LevelInfo, DatabaseURL: "postgres://localhost/pkgsilo"}, cfg)
+}
+
 func TestLoad_Defaults(t *testing.T) {
 	// Empty values fall back to the defaults, isolating the test from the shell environment.
 	t.Setenv("ENV", "")

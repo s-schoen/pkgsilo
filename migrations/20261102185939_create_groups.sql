@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE groups (
     id         uuid        PRIMARY KEY,
     name       text        NOT NULL,
@@ -27,3 +28,7 @@ CREATE TABLE group_members (
 CREATE INDEX group_members_group_id_created_at_identity_id_idx ON group_members (group_id, created_at, identity_id);
 -- Serves the cascade when an identity is deleted.
 CREATE INDEX group_members_identity_id_idx ON group_members (identity_id);
+
+-- +goose Down
+DROP TABLE group_members;
+DROP TABLE groups;

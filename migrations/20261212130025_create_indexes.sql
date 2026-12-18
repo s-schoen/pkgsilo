@@ -1,3 +1,4 @@
+-- +goose Up
 -- The index of a distribution: the files that apt or dnf read, built as a whole new version on every change. Its
 -- row is what a build locks, so that the builds of one distribution run one after another, and it points at the
 -- current version. It goes with its distribution.
@@ -74,3 +75,10 @@ CREATE TABLE index_version_packages (
 
 -- The lookup of the versions that list a package, and the cascade from a package.
 CREATE INDEX index_version_packages_package_id_idx ON index_version_packages (package_id);
+
+-- +goose Down
+DROP TABLE index_version_packages;
+DROP TABLE index_files;
+ALTER TABLE indexes DROP CONSTRAINT indexes_current_version_fkey;
+DROP TABLE index_versions;
+DROP TABLE indexes;

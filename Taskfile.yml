@@ -257,17 +257,19 @@ tasks:
       - docker compose -f docker-compose.dev.yaml --profile tracing stop jaeger
 
   "db:migrate":
+    desc: Apply the pending migrations to the database of .env
     dotenv:
       - .env
     cmds:
-      - migrate -path migrations -database "$DATABASE_URL" up {{.CLI_ARGS}}
+      - go run ./cmd migrate up
 
   "db:migrate:new":
+    desc: Create an empty migration, named with the UTC time
     preconditions:
       - sh: test -n "{{.CLI_ARGS}}"
         msg: "usage: task db:migrate:new -- <name>"
     cmds:
-      - migrate create -ext sql -dir migrations {{.CLI_ARGS}}
+      - printf '%s\n' '-- +goose Up' '' '-- +goose Down' > "migrations/$(date -u +%Y%m%d%H%M%S)_{{.CLI_ARGS}}.sql"
 
   generate:
     cmds:

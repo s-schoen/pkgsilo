@@ -6,8 +6,8 @@
 # multi-platform build doesn't run Go or Node under QEMU. Only the Debian setup does.
 #
 # The build uses the development tools' versions, and Renovate moves each copy in the same pull request
-# as the original (.github/renovate.jsonc): node, pnpm and the migrate CLI with mise.toml, golang with
-# the toolchain line of go.mod.
+# as the original (.github/renovate.jsonc): node and pnpm with mise.toml, golang with the toolchain
+# line of go.mod.
 
 # The web UI, which the Go binary embeds. Mirrors the dependencies of `task ui:build` (gen:api, i18n
 # and routes) and its build.
@@ -41,20 +41,6 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 # create it.
 RUN mkdir /out/storage
 
-# The migrate CLI for the schema, with only the Postgres driver: about 6 MB instead of 59 MB.
-FROM --platform=$BUILDPLATFORM golang:1.27.5 AS migrate
-# renovate: datasource=github-releases depName=gomigrate packageName=golang-migrate/migrate extractVersion=^v(?<version>.+)$
-ARG MIGRATE_VERSION=4.20.1
-ARG TARGETOS TARGETARCH
-# A temporary module builds the CLI with go build, which cross-compiles and writes the binary where the
-# runtime stage takes it; the CLI is not a dependency of pkgsilo.
-RUN mkdir -p /tmp/migrate && cd /tmp/migrate \
-    && go mod init migrate \
-    && go get github.com/golang-migrate/migrate/v4/cmd/migrate@v${MIGRATE_VERSION} \
-    && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-       go build -tags postgres -ldflags "-s -w -X main.Version=v${MIGRATE_VERSION}" \
-       -o /out/migrate github.com/golang-migrate/migrate/v4/cmd/migrate
-
 # The image for users who want a shell in the container. Like the distroless image, it runs as
 # distroless's nonroot, so files see the same owner in both.
 FROM debian:trixie-slim AS trixie
@@ -72,8 +58,6 @@ LABEL org.opencontainers.image.title="pkgsilo" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 COPY --from=build /out/pkgsilo /usr/local/bin/pkgsilo
-COPY --from=migrate /out/migrate /usr/local/bin/migrate
-COPY migrations /migrations
 # No VOLUME: an anonymous volume would lose the packages silently. Mount a named volume or a directory here.
 COPY --from=build --chown=65532:65532 /out/storage /var/lib/pkgsilo
 ENV STORAGE_DIR=/var/lib/pkgsilo
@@ -93,8 +77,6 @@ LABEL org.opencontainers.image.title="pkgsilo" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 COPY --from=build /out/pkgsilo /usr/local/bin/pkgsilo
-COPY --from=migrate /out/migrate /usr/local/bin/migrate
-COPY migrations /migrations
 # No VOLUME: an anonymous volume would lose the packages silently. Mount a named volume or a directory here.
 COPY --from=build --chown=65532:65532 /out/storage /var/lib/pkgsilo
 ENV STORAGE_DIR=/var/lib/pkgsilo

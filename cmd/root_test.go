@@ -26,8 +26,14 @@ func TestRun_InvalidArguments(t *testing.T) {
 		args []string
 		want string
 	}{
-		"unknown argument":   {args: []string{"unknown"}, want: "unknown command \"unknown\" for \"pkgsilo\"\n"},
-		"unknown flag":       {args: []string{"--unknown"}, want: "unknown flag: --unknown\n"},
+		"unknown argument": {args: []string{"unknown"}, want: "unknown command \"unknown\" for \"pkgsilo\"\n"},
+		"unknown flag":     {args: []string{"--unknown"}, want: "unknown flag: --unknown\n"},
+		"unknown migrate argument": {
+			args: []string{"migrate", "unknown"}, want: "unknown command \"unknown\" for \"pkgsilo migrate\"\n",
+		},
+		"migrate up argument": {
+			args: []string{"migrate", "up", "1"}, want: "unknown command \"1\" for \"pkgsilo migrate up\"\n",
+		},
 		"completion command": {args: []string{"completion"}, want: "unknown command \"completion\" for \"pkgsilo\"\n"},
 	}
 	for name, tt := range tests {

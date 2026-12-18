@@ -250,18 +250,6 @@
       "semanticCommitScope": "deps"
     },
     {
-      "matchFileNames": [
-        "mise.toml",
-        "Dockerfile"
-      ],
-      "matchDepNames": [
-        "gomigrate"
-      ],
-      "groupName": "golang-migrate",
-      "semanticCommitType": "chore",
-      "semanticCommitScope": "deps"
-    },
-    {
       // Joins the toolchain line of go.mod, grouped above.
       "matchFileNames": [
         "Dockerfile"
