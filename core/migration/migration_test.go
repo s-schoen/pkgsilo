@@ -462,3 +462,56 @@ func TestMigrator_Status(t *testing.T) {
 	require.NoError(t, m.Down(t.Context(), 1))
 	assertStatus(1)
 }
+
+func TestMigrator_CheckNonePending(t *testing.T) {
+	t.Parallel()
+	db := open(t, databasetest.NewEmptyURL(t))
+	m, _ := newMigrator(t, db, threeMigrations())
+
+	err := m.CheckNonePending(t.Context())
+
+	require.ErrorIs(t, err, migration.ErrPending)
+	require.EqualError(t, err, "the database has pending migrations, which `pkgsilo migrate up` applies: "+
+		"1_create_first, 2_create_second, 3_create_third")
+	assert.False(t, tableExists(t, db, "goose_db_version"), "the check writes nothing")
+
+	require.NoError(t, m.Up(t.Context()))
+	require.NoError(t, m.CheckNonePending(t.Context()))
+
+	require.NoError(t, m.Down(t.Context(), 2))
+	err = m.CheckNonePending(t.Context())
+	require.ErrorIs(t, err, migration.ErrPending)
+	require.ErrorContains(t, err, ": 3_create_third")
+}
+
+func TestMigrator_CheckNonePending_NewerDatabase(t *testing.T) {
+	t.Parallel()
+	db := open(t, databasetest.NewEmptyURL(t))
+	newer, _ := newMigrator(t, db, threeMigrations())
+	require.NoError(t, newer.Up(t.Context()))
+	fsys := threeMigrations()
+	delete(fsys, "3_create_third.sql")
+	older, _ := newMigrator(t, db, fsys)
+
+	require.ErrorIs(t, older.CheckNonePending(t.Context()), migration.ErrNewerDatabase)
+}
+
+// TestMigrator_CheckNonePending_OutOfOrder checks that the check doesn't recommend migrate up, which would fail.
+func TestMigrator_CheckNonePending_OutOfOrder(t *testing.T) {
+	t.Parallel()
+	db := open(t, databasetest.NewEmptyURL(t))
+	fsys := threeMigrations()
+	delete(fsys, "2_create_second.sql")
+	before, _ := newMigrator(t, db, fsys)
+	require.NoError(t, before.Up(t.Context()))
+	fsys = threeMigrations()
+	fsys["4_create_fourth.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT 1;\n")}
+	m, _ := newMigrator(t, db, fsys)
+
+	err := m.CheckNonePending(t.Context())
+
+	require.ErrorContains(t, err, "out-of-order")
+	require.ErrorContains(t, err, ": 2_create_second")
+	require.NotErrorIs(t, err, migration.ErrPending)
+	assert.NotContains(t, err.Error(), "4_create_fourth")
+}
