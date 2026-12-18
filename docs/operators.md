@@ -54,7 +54,13 @@ pkgsilo keeps its objects in PostgreSQL and the files of the packages in the dir
 ## Migrations
 
 The binary holds the migrations of the database schema and applies or reverts them itself.
-The `migrate` commands need only `DATABASE_URL`, and read `ENV` and `LOG_LEVEL` too:
+By default, the server applies the pending ones when it starts, before it serves any request, so starting a new version is all that an upgrade needs.
+
+`MIGRATE_ON_START=false` turns that off: the server then refuses to start while migrations are pending, with an error that names them, until `pkgsilo migrate up` has applied them.
+Either way, it refuses to start on a database that is [newer than itself](#going-back-to-an-older-version).
+
+The `migrate` commands ignore `MIGRATE_ON_START`.
+They need only `DATABASE_URL`, and read `ENV` and `LOG_LEVEL` too:
 
 | Command | What it does |
 | --- | --- |
@@ -69,9 +75,45 @@ The `migrate` commands need only `DATABASE_URL`, and read `ENV` and `LOG_LEVEL` 
 - **`down` deletes data:** reverting a migration drops the tables and columns that it created, with everything in them.
   It doesn't ask for confirmation.
 
+### Upgrading
+
+1. Back up the database and the storage directory (see [Storage and backups](#storage-and-backups)).
+2. Stop every instance of pkgsilo.
+   Rolling updates aren't supported across a migration: an old instance may fail on the new schema, and refuses to start again once the database is migrated.
+3. Start the new version, and watch its log for `applied migration` and then `server started`.
+
+Several instances may start at once on a database that has been in use: one of them migrates, and the others wait for it, for up to 5 minutes, then fail.
+On the first start ever, start a single instance: it also creates the `admin` identity, at which all but one of several would fail until they're restarted.
+
+The ports open only after the migrations, so probes fail while they run, and nothing limits how long they take.
+A strict liveness probe would kill the server during a long migration, which rolls back and begins anew at the next start.
+In Kubernetes, use a startup probe on `GET /api/v1/health` that allows for the longest migration, since the liveness probe only begins after it.
+
+### A separate database role
+
+The server's role needs no right to change the schema if another role migrates:
+
+1. Set `MIGRATE_ON_START=false` for the server.
+2. Before each start of a new version, run `pkgsilo migrate up` as a job whose `DATABASE_URL` has the role that owns the tables.
+3. Grant the server's role access to those tables, among them `goose_db_version`, from which it reads the applied migrations.
+
+For a job role `pkgsilo_migrate` and a server role `pkgsilo`, run this once as `pkgsilo_migrate`, in pkgsilo's database and before the first migration; it covers the tables of later migrations too:
+
+```sql
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO pkgsilo;
+```
+
+For tables that exist already, run this as well:
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO pkgsilo;
+```
+
+`pkgsilo_migrate` itself needs the right to create tables: `GRANT CREATE ON SCHEMA public TO pkgsilo_migrate`, unless it owns the database.
+
 ### Going back to an older version
 
-A version of pkgsilo refuses to migrate a database that has migrations it doesn't know, with the error `the database is newer than this version of pkgsilo`, which names the version to revert to.
+A version of pkgsilo refuses to start on or migrate a database that has migrations it doesn't know, with the error `the database is newer than this version of pkgsilo`, which names the version to revert to.
 The older version can't revert them, since it doesn't have them, so use the newer one:
 
 1. Find the newest migration of the older version: run its `pkgsilo migrate status`, and take the version from the error, or from the last line of the table if it prints one.

@@ -71,8 +71,8 @@ Every commit to master publishes two image variants to `ghcr.io/s-schoen/pkgsilo
 `edge` follows master, and `latest` is reserved for the first release.
 Pin `<short-commit>` for a deployment that changes only when you update it.
 
-Both images embed the web UI and hold the database migrations.
-The server doesn't migrate on startup, so apply them first, with the database reachable from the container (on Linux, `--network host` reaches `localhost`):
+Both images embed the web UI.
+The server creates and upgrades its database schema when it starts, so all it needs is an empty PostgreSQL database that the container reaches (on Linux, `--network host` reaches `localhost`):
 
 ```sh
 export DATABASE_URL='postgres://pkgsilo:pkgsilo@localhost:5432/pkgsilo?sslmode=disable'
@@ -81,12 +81,6 @@ export API_KEY_PEPPER="$(openssl rand -hex 32)"
 # Once as well; keep it with your backups, since the private signing keys are lost without it.
 export SIGNING_KEY_SECRET="$(openssl rand -hex 32)"
 
-docker run --rm --network host -e DATABASE_URL ghcr.io/s-schoen/pkgsilo:edge migrate up
-```
-
-Then start the server:
-
-```sh
 docker run --rm --network host \
   -e DATABASE_URL="$DATABASE_URL" \
   -e API_KEY_PEPPER="$API_KEY_PEPPER" \
@@ -101,6 +95,7 @@ Mount a named volume or a directory owned by 65532 there: without one, the packa
 The API and the web UI are on port 8080, and `/metrics` is on 9090.
 With a database outside the host, drop `--network host`, publish the ports with `-p 8080:8080 -p 9090:9090`, and use the database's address in `DATABASE_URL`.
 The image needs the same [configuration](#configuration) as the binary.
+Before an upgrade, read [Migrations](docs/operators.md#migrations) in the operator guide.
 If the package is private, `docker login ghcr.io` first with a token that has `read:packages`.
 
 ## Quickstart
@@ -112,11 +107,10 @@ cp .env.example .env
 sed -i "s/^API_KEY_PEPPER=.*/API_KEY_PEPPER=$(openssl rand -hex 32)/" .env
 sed -i "s/^SIGNING_KEY_SECRET=.*/SIGNING_KEY_SECRET=$(openssl rand -hex 32)/" .env
 task db:up
-task db:migrate
 task run
 ```
 
-On its first start, pkgsilo creates the `admin` identity, the `administrators` group with a policy that permits everything, and an API key that never expires:
+On its first start, pkgsilo migrates the empty database and creates the `admin` identity, the `administrators` group with a policy that permits everything, and an API key that never expires:
 
 ```text
 {"level":"WARN","msg":"created identity admin with an api key that never expires: create your own key and delete this one","api_key":"psk_…"}
