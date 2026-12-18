@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"net"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 	"github.com/pressly/goose/v3/lock"
 	"github.com/stretchr/testify/assert"
@@ -46,6 +50,29 @@ func open(t *testing.T, dbURL string) *sqlx.DB {
 	db, err := database.Open(t.Context(), database.Options{URL: dbURL, MaxConns: 1},
 		metricnoop.NewMeterProvider(), tracenoop.NewTracerProvider())
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	return db
+}
+
+// openSlowCancel is like open, but the connection of a cancel request takes a while to establish, as on a slow network.
+func openSlowCancel(t *testing.T, dbURL string) *sqlx.DB {
+	t.Helper()
+
+	cfg, err := pgx.ParseConfig(dbURL)
+	require.NoError(t, err)
+	dial := cfg.DialFunc
+	var dials atomic.Int64
+	cfg.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		// The first one is the pool's only connection.
+		if dials.Add(1) > 1 {
+			time.Sleep(300 * time.Millisecond)
+		}
+
+		return dial(ctx, network, addr)
+	}
+	db := sqlx.NewDb(stdlib.OpenDB(*cfg), "pgx")
+	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 
 	return db
@@ -289,6 +316,52 @@ func TestMigrator_Up_Canceled(t *testing.T) {
 	_, err = up(t.Context(), t, observer, map[string]string{"1_create_first.sql": createFirst})
 	require.NoError(t, err)
 	assert.Equal(t, []int64{1}, versions(t, observer))
+}
+
+// TestMigrator_Canceled_ReleasesLock checks that a canceled run returns only once PostgreSQL has stopped the migration
+// and released the lock: the process may exit right after, and what still runs then would block the next run.
+func TestMigrator_Canceled_ReleasesLock(t *testing.T) {
+	t.Parallel()
+	const sleep = "SELECT pg_sleep(60);"
+	tests := map[string]struct {
+		file string
+		run  func(ctx context.Context, m *migration.Migrator) error
+	}{
+		"up": {
+			file: "-- +goose Up\n" + sleep + "\n",
+			run:  func(ctx context.Context, m *migration.Migrator) error { return m.Up(ctx) },
+		},
+		"down": {
+			file: "-- +goose Up\nSELECT 1;\n\n-- +goose Down\n" + sleep + "\n",
+			run: func(ctx context.Context, m *migration.Migrator) error {
+				if err := m.Up(ctx); err != nil {
+					return err
+				}
+
+				return m.Down(ctx, 0)
+			},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dbURL := databasetest.NewEmptyURL(t)
+			observer := open(t, dbURL)
+			m, _ := newMigrator(t, openSlowCancel(t, dbURL), fstest.MapFS{"1_sleep.sql": {Data: []byte(tt.file)}})
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+			var g errgroup.Group
+			g.Go(func() error { return tt.run(ctx, m) })
+			waitForQuery(t, observer, "SELECT pg_sleep%")
+			cancel()
+
+			require.ErrorIs(t, g.Wait(), context.Canceled)
+			var free bool
+			require.NoError(t, observer.GetContext(t.Context(), &free, `SELECT pg_try_advisory_lock($1)`, lock.DefaultLockID))
+			assert.True(t, free)
+		})
+	}
 }
 
 // threeMigrations returns migrations that create the tables first, second and third, and drop them on the way down.
