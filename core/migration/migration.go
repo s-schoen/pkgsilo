@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 	"github.com/pressly/goose/v3"
 	goosedb "github.com/pressly/goose/v3/database"
@@ -25,6 +27,9 @@ const (
 	lockPeriodSeconds = 1
 	lockAttempts      = 5 * 60
 )
+
+// sessionEndTimeout limits the wait for PostgreSQL to end the session of a canceled run, which takes it a moment.
+const sessionEndTimeout = 5 * time.Second
 
 // ErrNewerDatabase is returned for a database with an applied migration that the Migrator doesn't have.
 var ErrNewerDatabase = errors.New("the database is newer than this version of pkgsilo")
@@ -63,7 +68,7 @@ func New(db *sqlx.DB, fsys fs.FS, log *slog.Logger) (*Migrator, error) {
 
 	m := &Migrator{db: db, log: log}
 	m.provider, err = goose.NewProvider(goose.DialectPostgres, db.DB, fsys,
-		goose.WithSessionLocker(checkingLocker{SessionLocker: locker, check: m.checkNotNewer}),
+		goose.WithSessionLocker(&sessionLocker{SessionLocker: locker, check: m.checkNotNewer}),
 		goose.WithDisableGlobalRegistry(true),
 	)
 	if err != nil {
@@ -75,13 +80,14 @@ func New(db *sqlx.DB, fsys fs.FS, log *slog.Logger) (*Migrator, error) {
 
 // Up applies every pending migration, oldest first, each in a transaction of its own together with its version, and
 // logs it. A migration that fails, or that the cancellation of ctx interrupts, leaves nothing behind, and those
-// before it stay applied.
+// before it stay applied. Up returns from a cancellation once PostgreSQL has stopped the migration, so that the process
+// may exit, or with an error that says so if that takes longer than 5 seconds.
 //
 // Up holds an advisory lock while it migrates, for which it waits up to 5 minutes, so that concurrent calls apply
 // each migration once. It fails with ErrNewerDatabase on a newer database, and on a pending migration that is older
 // than an applied one.
 func (m *Migrator) Up(ctx context.Context) error {
-	// goose ignores applied versions that it has no file for, and takes the lock, under which checkingLocker checks
+	// goose ignores applied versions that it has no file for, and takes the lock, under which sessionLocker checks
 	// again, only if there are pending migrations.
 	if err := m.checkNotNewer(ctx, m.db); err != nil {
 		return err
@@ -106,7 +112,7 @@ func (m *Migrator) Up(ctx context.Context) error {
 // Down reverts every applied migration that is newer than the version to, newest first, each in a transaction of its
 // own together with its version, and logs it. The version is one of m's migrations, or 0 to revert all of them. A
 // migration that fails to revert, or that the cancellation of ctx interrupts, stays applied, and those reverted before
-// it stay reverted.
+// it stay reverted. Down returns from a cancellation like Up.
 //
 // Down holds the same lock as Up, and fails with ErrNewerDatabase on a newer database.
 func (m *Migrator) Down(ctx context.Context, to int64) error {
@@ -283,19 +289,27 @@ func migrationName(source *goose.Source) string {
 	return name
 }
 
-// checkingLocker is a lock.SessionLocker that runs check once it holds the lock, since another process may have
-// migrated the database while it waited.
-type checkingLocker struct {
+// sessionLocker is a lock.SessionLocker that runs check once it holds the lock, since another process may have
+// migrated the database while it waited, and that leaves no session behind that still holds the lock.
+type sessionLocker struct {
 	lock.SessionLocker
 
 	check func(ctx context.Context, conn goosedb.DBTxConn) error
+	// ended holds the channel of sessionEnded for each *sql.Conn with the lock. SessionUnlock couldn't get it anymore,
+	// since a cancellation closes the connection.
+	ended sync.Map
 }
 
 // SessionLock takes the lock on conn and runs the check, whose error releases the lock.
-func (l checkingLocker) SessionLock(ctx context.Context, conn *sql.Conn) error {
+func (l *sessionLocker) SessionLock(ctx context.Context, conn *sql.Conn) error {
+	ended, err := sessionEnded(conn)
+	if err != nil {
+		return err
+	}
 	if err := l.SessionLocker.SessionLock(ctx, conn); err != nil {
 		return fmt.Errorf("wait for another migration to finish: %w", err)
 	}
+	l.ended.Store(conn, ended)
 
 	if err := l.check(ctx, conn); err != nil {
 		// Closing conn only returns it to the pool, which would keep the lock.
@@ -303,4 +317,48 @@ func (l checkingLocker) SessionLock(ctx context.Context, conn *sql.Conn) error {
 	}
 
 	return nil
+}
+
+// SessionUnlock releases the lock of conn. That fails on a connection that a cancellation closed, whose session keeps
+// the lock until PostgreSQL has stopped its query. pgx requests that in the background, which the process would cut
+// off by exiting, so SessionUnlock waits for the session to end.
+func (l *sessionLocker) SessionUnlock(ctx context.Context, conn *sql.Conn) error {
+	value, _ := l.ended.LoadAndDelete(conn)
+	err := l.SessionLocker.SessionUnlock(ctx, conn)
+	if err == nil {
+		return nil
+	}
+	err = fmt.Errorf("release the migration lock: %w", err)
+
+	ended, ok := value.(<-chan struct{})
+	if !ok {
+		return err
+	}
+	select {
+	case <-ended:
+		return err
+	case <-time.After(sessionEndTimeout):
+		return errors.Join(err, fmt.Errorf("the database didn't end the session within %s: "+
+			"its last statement may still run, and blocks other migrations until it's done", sessionEndTimeout))
+	}
+}
+
+// sessionEnded returns a channel that is closed once conn is closed and its session in PostgreSQL has ended, or pgx has
+// given up on that.
+func sessionEnded(conn *sql.Conn) (<-chan struct{}, error) {
+	var ended <-chan struct{}
+	err := conn.Raw(func(driverConn any) error {
+		pgxConn, ok := driverConn.(*stdlib.Conn)
+		if !ok {
+			return fmt.Errorf("unsupported driver connection %T", driverConn)
+		}
+		ended = pgxConn.Conn().PgConn().CleanupDone()
+
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get driver connection: %w", err)
+	}
+
+	return ended, nil
 }
