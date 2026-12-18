@@ -29,6 +29,9 @@ const (
 // ErrNewerDatabase is returned for a database with an applied migration that the Migrator doesn't have.
 var ErrNewerDatabase = errors.New("the database is newer than this version of pkgsilo")
 
+// ErrPending is returned by Migrator.CheckNonePending for a database with pending migrations.
+var ErrPending = errors.New("the database has pending migrations")
+
 // Migrator migrates a database. Create it with New.
 type Migrator struct {
 	db       *sqlx.DB
@@ -160,6 +163,35 @@ func (m *Migrator) Status(ctx context.Context) ([]Status, error) {
 	}
 
 	return statuses, nil
+}
+
+// CheckNonePending returns an error that wraps ErrPending and names the pending migrations if there are any. Like Up,
+// it fails with ErrNewerDatabase on a newer database, and on a pending migration that is older than an applied one,
+// which Up can't apply. Like Status, it writes nothing to the database and doesn't wait for a running migration.
+func (m *Migrator) CheckNonePending(ctx context.Context) error {
+	statuses, err := m.Status(ctx)
+	if err != nil {
+		return err
+	}
+
+	var pending, outOfOrder []string
+	for _, status := range statuses {
+		if status.AppliedAt.IsZero() {
+			pending = append(pending, fmt.Sprintf("%d_%s", status.Version, status.Name))
+		} else {
+			// Those pending so far are older than this applied one.
+			outOfOrder = pending
+		}
+	}
+	if len(outOfOrder) > 0 {
+		return fmt.Errorf("pending migrations are older than an applied one (out-of-order), so they can't be applied: %s",
+			strings.Join(outOfOrder, ", "))
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf("%w, which `pkgsilo migrate up` applies: %s", ErrPending, strings.Join(pending, ", "))
+	}
+
+	return nil
 }
 
 // checkNotNewer returns ErrNewerDatabase if the database of conn has an applied migration that m doesn't have. It
