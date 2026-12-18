@@ -290,3 +290,175 @@ func TestMigrator_Up_Canceled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []int64{1}, versions(t, observer))
 }
+
+// threeMigrations returns migrations that create the tables first, second and third, and drop them on the way down.
+func threeMigrations() fstest.MapFS {
+	fsys := fstest.MapFS{}
+	for name, table := range map[string]string{
+		"1_create_first.sql": "first", "2_create_second.sql": "second", "3_create_third.sql": "third",
+	} {
+		fsys[name] = &fstest.MapFile{Data: []byte(
+			"-- +goose Up\nCREATE TABLE " + table + " (id int);\n\n-- +goose Down\nDROP TABLE " + table + ";\n")}
+	}
+
+	return fsys
+}
+
+// newMigrator returns a migrator of db with the files in fsys, and the buffer that it logs to.
+func newMigrator(t *testing.T, db *sqlx.DB, fsys fstest.MapFS) (*migration.Migrator, *bytes.Buffer) {
+	t.Helper()
+
+	log, buf := loggertest.NewJSON()
+	m, err := migration.New(db, fsys, log)
+	require.NoError(t, err)
+
+	return m, buf
+}
+
+func TestMigrator_Down(t *testing.T) {
+	t.Parallel()
+	db := open(t, databasetest.NewEmptyURL(t))
+	m, buf := newMigrator(t, db, threeMigrations())
+	require.NoError(t, m.Up(t.Context()))
+	buf.Reset()
+
+	require.NoError(t, m.Down(t.Context(), 1))
+
+	assert.Equal(t, []int64{1}, versions(t, db))
+	assert.True(t, tableExists(t, db, "first"))
+	assert.False(t, tableExists(t, db, "second"))
+	assert.False(t, tableExists(t, db, "third"))
+	entries := loggertest.Entries(t, bytes.NewBuffer(buf.Bytes()))
+	require.Len(t, entries, 2)
+	for i, name := range []string{"create_third", "create_second"} {
+		assert.Equal(t, "INFO", entries[i]["level"])
+		assert.Equal(t, "reverted migration", entries[i]["msg"])
+		assert.InDelta(t, 3-i, entries[i]["version"], 0)
+		assert.Equal(t, name, entries[i]["name"])
+		assert.Contains(t, entries[i], "duration")
+	}
+
+	// A second run changes nothing.
+	buf.Reset()
+	require.NoError(t, m.Down(t.Context(), 1))
+
+	assert.Equal(t, []int64{1}, versions(t, db))
+	entries = loggertest.Entries(t, bytes.NewBuffer(buf.Bytes()))
+	require.Len(t, entries, 1)
+	assert.Equal(t, "no migrations to revert", entries[0]["msg"])
+
+	require.NoError(t, m.Down(t.Context(), 0))
+
+	assert.Empty(t, versions(t, db))
+	assert.False(t, tableExists(t, db, "first"))
+}
+
+// TestMigrator_Down_Failure checks that a migration that fails to revert stays applied, and that those before it are
+// reverted and logged.
+func TestMigrator_Down_Failure(t *testing.T) {
+	t.Parallel()
+	db := open(t, databasetest.NewEmptyURL(t))
+	fsys := threeMigrations()
+	fsys["2_create_second.sql"].Data = append(fsys["2_create_second.sql"].Data, "SELECT 1 / 0;\n"...)
+	m, buf := newMigrator(t, db, fsys)
+	require.NoError(t, m.Up(t.Context()))
+	buf.Reset()
+
+	err := m.Down(t.Context(), 0)
+
+	require.ErrorContains(t, err, "division by zero")
+	assert.Equal(t, []int64{1, 2}, versions(t, db))
+	assert.True(t, tableExists(t, db, "second"))
+	assert.False(t, tableExists(t, db, "third"))
+	entries := loggertest.Entries(t, bytes.NewBuffer(buf.Bytes()))
+	require.Len(t, entries, 1)
+	assert.Equal(t, "create_third", entries[0]["name"])
+}
+
+func TestMigrator_Down_UnknownVersion(t *testing.T) {
+	t.Parallel()
+	db := open(t, databasetest.NewEmptyURL(t))
+	m, _ := newMigrator(t, db, threeMigrations())
+	require.NoError(t, m.Up(t.Context()))
+
+	for _, to := range []int64{-1, 4} {
+		require.ErrorContains(t, m.Down(t.Context(), to), "this version of pkgsilo has no migration")
+	}
+
+	assert.Equal(t, []int64{1, 2, 3}, versions(t, db))
+}
+
+func TestMigrator_NewerDatabase(t *testing.T) {
+	t.Parallel()
+	db := open(t, databasetest.NewEmptyURL(t))
+	newer, _ := newMigrator(t, db, threeMigrations())
+	require.NoError(t, newer.Up(t.Context()))
+	fsys := threeMigrations()
+	delete(fsys, "3_create_third.sql")
+	older, _ := newMigrator(t, db, fsys)
+
+	// 3 is a version that only the newer pkgsilo has.
+	for _, to := range []int64{0, 1, 3} {
+		require.ErrorIs(t, older.Down(t.Context(), to), migration.ErrNewerDatabase)
+	}
+	_, err := older.Status(t.Context())
+	require.ErrorIs(t, err, migration.ErrNewerDatabase)
+
+	assert.Equal(t, []int64{1, 2, 3}, versions(t, db))
+}
+
+// TestMigrator_Down_WaitsForLock checks that Down takes the lock of Up.
+func TestMigrator_Down_WaitsForLock(t *testing.T) {
+	t.Parallel()
+	dbURL := databasetest.NewEmptyURL(t)
+	m, _ := newMigrator(t, open(t, dbURL), threeMigrations())
+	require.NoError(t, m.Up(t.Context()))
+	other := open(t, dbURL)
+	_, err := other.ExecContext(t.Context(), `SELECT pg_advisory_lock($1)`, lock.DefaultLockID)
+	require.NoError(t, err)
+
+	var g errgroup.Group
+	g.Go(func() error { return m.Down(t.Context(), 0) })
+	waitForQuery(t, other, "SELECT pg_try_advisory_lock%")
+	assert.Equal(t, []int64{1, 2, 3}, versions(t, other))
+	_, err = other.ExecContext(t.Context(), `SELECT pg_advisory_unlock($1)`, lock.DefaultLockID)
+	require.NoError(t, err)
+
+	require.NoError(t, g.Wait())
+	assert.Empty(t, versions(t, other))
+}
+
+func TestMigrator_Status(t *testing.T) {
+	t.Parallel()
+	db := open(t, databasetest.NewEmptyURL(t))
+	// goose stores local times of the session, so a zone other than UTC must not shift them. The pool's only
+	// connection keeps the setting.
+	_, err := db.ExecContext(t.Context(), `SET TIME ZONE 'Asia/Tokyo'`)
+	require.NoError(t, err)
+	m, _ := newMigrator(t, db, threeMigrations())
+	assertStatus := func(applied int) {
+		t.Helper()
+		statuses, err := m.Status(t.Context())
+		require.NoError(t, err)
+		require.Len(t, statuses, 3)
+		for i, name := range []string{"create_first", "create_second", "create_third"} {
+			assert.Equal(t, int64(i+1), statuses[i].Version)
+			assert.Equal(t, name, statuses[i].Name)
+			if i < applied {
+				assert.WithinDuration(t, time.Now(), statuses[i].AppliedAt, time.Minute)
+				assert.Equal(t, time.UTC, statuses[i].AppliedAt.Location())
+			} else {
+				assert.Zero(t, statuses[i].AppliedAt)
+			}
+		}
+	}
+
+	assertStatus(0)
+	assert.False(t, tableExists(t, db, "goose_db_version"), "the status writes nothing")
+
+	require.NoError(t, m.Up(t.Context()))
+	assertStatus(3)
+
+	require.NoError(t, m.Down(t.Context(), 1))
+	assertStatus(1)
+}

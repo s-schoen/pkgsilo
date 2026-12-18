@@ -9,8 +9,10 @@ import (
 	"io/fs"
 	"log/slog"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/pressly/goose/v3"
@@ -31,22 +33,32 @@ var ErrNewerDatabase = errors.New("the database is newer than this version of pk
 type Migrator struct {
 	db       *sqlx.DB
 	provider *goose.Provider
-	store    goosedb.Store
 	log      *slog.Logger
+}
+
+// Status is the state of one migration in a database.
+type Status struct {
+	Version int64
+	// Name is the migration's name, such as create_groups.
+	Name string
+	// AppliedAt is when the migration was applied, in UTC, and zero while it's pending.
+	AppliedAt time.Time
+}
+
+// appliedMigration is a migration that the version table records as applied.
+type appliedMigration struct {
+	Version   int64
+	AppliedAt time.Time
 }
 
 // New returns a Migrator that migrates db with the goose SQL files at the root of fsys and logs to log.
 func New(db *sqlx.DB, fsys fs.FS, log *slog.Logger) (*Migrator, error) {
-	store, err := goosedb.NewStore(goosedb.DialectPostgres, goose.DefaultTablename)
-	if err != nil {
-		return nil, fmt.Errorf("create version store: %w", err)
-	}
 	locker, err := lock.NewPostgresSessionLocker(lock.WithLockTimeout(lockPeriodSeconds, lockAttempts))
 	if err != nil {
 		return nil, fmt.Errorf("create session locker: %w", err)
 	}
 
-	m := &Migrator{db: db, store: store, log: log}
+	m := &Migrator{db: db, log: log}
 	m.provider, err = goose.NewProvider(goose.DialectPostgres, db.DB, fsys,
 		goose.WithSessionLocker(checkingLocker{SessionLocker: locker, check: m.checkNotNewer}),
 		goose.WithDisableGlobalRegistry(true),
@@ -73,9 +85,7 @@ func (m *Migrator) Up(ctx context.Context) error {
 	}
 
 	results, err := m.provider.Up(ctx)
-	if partial, ok := errors.AsType[*goose.PartialError](err); ok {
-		results = partial.Applied
-	}
+	results = completed(results, err)
 	for _, result := range results {
 		m.log.InfoContext(ctx, "applied migration",
 			"version", result.Source.Version, "name", migrationName(result.Source), "duration", result.Duration)
@@ -90,25 +100,82 @@ func (m *Migrator) Up(ctx context.Context) error {
 	return nil
 }
 
+// Down reverts every applied migration that is newer than the version to, newest first, each in a transaction of its
+// own together with its version, and logs it. The version is one of m's migrations, or 0 to revert all of them. A
+// migration that fails to revert, or that the cancellation of ctx interrupts, stays applied, and those reverted before
+// it stay reverted.
+//
+// Down holds the same lock as Up, and fails with ErrNewerDatabase on a newer database.
+func (m *Migrator) Down(ctx context.Context, to int64) error {
+	// Checked again under the lock, but a refusal needn't wait for it. It comes before the check of the version, which
+	// may be one that only the newer pkgsilo has.
+	if err := m.checkNotNewer(ctx, m.db); err != nil {
+		return err
+	}
+	known := slices.ContainsFunc(m.provider.ListSources(), func(source *goose.Source) bool {
+		return source.Version == to
+	})
+	if to != 0 && !known {
+		return fmt.Errorf("this version of pkgsilo has no migration %d: "+
+			"pass 0 or a version that `pkgsilo migrate status` lists", to)
+	}
+
+	results, err := m.provider.DownTo(ctx, to)
+	results = completed(results, err)
+	for _, result := range results {
+		m.log.InfoContext(ctx, "reverted migration",
+			"version", result.Source.Version, "name", migrationName(result.Source), "duration", result.Duration)
+	}
+	if err != nil {
+		return fmt.Errorf("revert migrations: %w", err)
+	}
+	if len(results) == 0 {
+		m.log.InfoContext(ctx, "no migrations to revert")
+	}
+
+	return nil
+}
+
+// Status returns the state of each of m's migrations, oldest first. It writes nothing to the database and doesn't wait
+// for a running migration. It fails with ErrNewerDatabase on a newer database.
+func (m *Migrator) Status(ctx context.Context) ([]Status, error) {
+	applied, err := listApplied(ctx, m.db)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.checkKnown(applied); err != nil {
+		return nil, err
+	}
+
+	appliedAt := make(map[int64]time.Time, len(applied))
+	for _, migration := range applied {
+		appliedAt[migration.Version] = migration.AppliedAt
+	}
+	sources := m.provider.ListSources()
+	statuses := make([]Status, 0, len(sources))
+	for _, source := range sources {
+		statuses = append(statuses, Status{
+			Version: source.Version, Name: migrationName(source), AppliedAt: appliedAt[source.Version],
+		})
+	}
+
+	return statuses, nil
+}
+
 // checkNotNewer returns ErrNewerDatabase if the database of conn has an applied migration that m doesn't have. It
 // writes nothing.
 func (m *Migrator) checkNotNewer(ctx context.Context, conn goosedb.DBTxConn) error {
-	var migrated bool
-	err := conn.QueryRowContext(ctx, "SELECT to_regclass($1) IS NOT NULL", m.store.Tablename()).Scan(&migrated)
+	applied, err := listApplied(ctx, conn)
 	if err != nil {
-		return fmt.Errorf("check version table: %w", err)
-	}
-	if !migrated {
-		return nil
+		return err
 	}
 
-	applied, err := m.store.ListMigrations(ctx, conn)
-	if err != nil {
-		return fmt.Errorf("list applied migrations: %w", err)
-	}
+	return m.checkKnown(applied)
+}
 
-	// goose records version 0 when it creates its table.
-	known := map[int64]bool{0: true}
+// checkKnown returns ErrNewerDatabase if m doesn't have one of the applied migrations.
+func (m *Migrator) checkKnown(applied []appliedMigration) error {
+	known := map[int64]bool{}
 	var newest int64
 	for _, source := range m.provider.ListSources() {
 		known[source.Version] = true
@@ -127,6 +194,54 @@ func (m *Migrator) checkNotNewer(ctx context.Context, conn goosedb.DBTxConn) err
 	}
 
 	return nil
+}
+
+// listApplied returns the migrations that the database of conn records as applied, the last applied one first. Unlike
+// goose's own methods, it doesn't create the version table if it's missing.
+func listApplied(ctx context.Context, conn goosedb.DBTxConn) ([]appliedMigration, error) {
+	var migrated bool
+	err := conn.QueryRowContext(ctx, "SELECT to_regclass($1) IS NOT NULL", goose.DefaultTablename).Scan(&migrated)
+	if err != nil {
+		return nil, fmt.Errorf("check version table: %w", err)
+	}
+	if !migrated {
+		return nil, nil
+	}
+
+	// goose records version 0 when it creates its table. Its timestamps have no time zone and are in that of the
+	// session, which the cast takes into account.
+	rows, err := conn.QueryContext(ctx, `
+		SELECT version_id, tstamp::timestamptz
+		FROM `+goose.DefaultTablename+`
+		WHERE version_id > 0
+		ORDER BY id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("list applied migrations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var applied []appliedMigration
+	for rows.Next() {
+		var migration appliedMigration
+		if err := rows.Scan(&migration.Version, &migration.AppliedAt); err != nil {
+			return nil, fmt.Errorf("scan applied migration: %w", err)
+		}
+		applied = append(applied, migration)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list applied migrations: %w", err)
+	}
+
+	return applied, nil
+}
+
+// completed returns the migrations that a run of goose completed, given what it returned: if one failed, err holds
+// those before it.
+func completed(results []*goose.MigrationResult, err error) []*goose.MigrationResult {
+	if partial, ok := errors.AsType[*goose.PartialError](err); ok {
+		return partial.Applied
+	}
+
+	return results
 }
 
 // migrationName returns the name of the migration in source: create_groups for 20261102185939_create_groups.sql.
