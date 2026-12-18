@@ -1,3 +1,4 @@
+-- +goose Up
 -- A session keeps a browser logged in as its identity: deleting the identity removes its sessions.
 CREATE TABLE sessions (
     id           uuid        PRIMARY KEY,
@@ -21,3 +22,6 @@ CREATE TABLE sessions (
 
 -- Serves the cascade when an identity is deleted, and ending all sessions of an identity.
 CREATE INDEX sessions_identity_id_idx ON sessions (identity_id);
+
+-- +goose Down
+DROP TABLE sessions;

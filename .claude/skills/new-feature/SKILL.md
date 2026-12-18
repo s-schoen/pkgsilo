@@ -23,7 +23,7 @@ Done when every field has a settable/optional decision and every operation has a
 ## 2. Migration and repository
 
 Read `docs/agents/layers.md`.
-Create the migration with `task db:migrate:new -- create_<things>` and write the `.up.sql` and `.down.sql`.
+Create the migration with `task db:migrate:new -- create_<things>` and write its `-- +goose Up` and `-- +goose Down` sections.
 Write `repository/{types,errors,repository}.go` and the repository tests.
 
 Done when `go test ./feature/<name>/repository/...` passes, with a test for every constraint the migration declares.

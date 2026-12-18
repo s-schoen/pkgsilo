@@ -1,4 +1,4 @@
-// Command pkgsilo serves the HTTP API and the web UI.
+// Command pkgsilo serves the HTTP API and the web UI, and migrates the database.
 package main
 
 import (

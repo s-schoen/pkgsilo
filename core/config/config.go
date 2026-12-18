@@ -14,20 +14,31 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
-// Config holds the application configuration, loaded from environment variables.
-type Config struct {
+// Base holds the configuration that every command needs, loaded from environment variables.
+type Base struct {
 	// Env selects the runtime environment. "dev" enables human-friendly, colored logs.
-	Env      string `env:"ENV"       envDefault:"prod"`
+	Env      string     `env:"ENV"       envDefault:"prod"`
+	LogLevel slog.Level `env:"LOG_LEVEL" envDefault:"info"`
+	// DatabaseURL is the PostgreSQL connection string, e.g. postgres://user:pass@host:5432/db.
+	DatabaseURL string `env:"DATABASE_URL,notEmpty"`
+}
+
+// IsDev reports whether the application runs in the development environment.
+func (b Base) IsDev() bool {
+	return b.Env == "dev"
+}
+
+// Config holds the configuration of the server, loaded from environment variables.
+type Config struct {
+	Base
+
 	HTTPAddr string `env:"HTTP_ADDR" envDefault:":8080"`
 	// MetricsAddr is the address of the listener that serves the metrics, defaultMetricsAddr if
 	// METRICS_ADDR is unset. Empty turns metrics off.
-	MetricsAddr string     `env:"METRICS_ADDR"`
-	LogLevel    slog.Level `env:"LOG_LEVEL"    envDefault:"info"`
+	MetricsAddr string `env:"METRICS_ADDR"`
 	// TrustedProxies are the reverse proxies (IPs or CIDRs, comma-separated) whose
 	// X-Forwarded-For header is used to determine the client IP. Empty: the header is ignored.
 	TrustedProxies Prefixes `env:"TRUSTED_PROXIES"`
-	// DatabaseURL is the PostgreSQL connection string, e.g. postgres://user:pass@host:5432/db.
-	DatabaseURL string `env:"DATABASE_URL,notEmpty"`
 	// DatabaseMaxConns caps the open connections in the pool.
 	DatabaseMaxConns int `env:"DATABASE_MAX_CONNS" envDefault:"10"`
 	// StorageDir is the directory of the stored files, such as the packages. A backup needs it and the database
@@ -59,7 +70,12 @@ type Config struct {
 // defaultMetricsAddr is the address of the metrics listener if METRICS_ADDR is unset.
 const defaultMetricsAddr = ":9090"
 
-// Load parses the configuration from the process environment.
+// LoadBase parses the configuration that every command needs from the process environment, and no more.
+func LoadBase() (Base, error) {
+	return env.ParseAs[Base]()
+}
+
+// Load parses the configuration of the server from the process environment.
 func Load() (Config, error) {
 	cfg, err := env.ParseAs[Config]()
 	if err != nil {
@@ -114,11 +130,6 @@ func (e *TracesExporter) UnmarshalText(text []byte) error {
 		return fmt.Errorf("unsupported exporter %q: only %s and %s are supported", text, TracesExporterOTLP,
 			TracesExporterNone)
 	}
-}
-
-// IsDev reports whether the application runs in the development environment.
-func (c Config) IsDev() bool {
-	return c.Env == "dev"
 }
 
 // minSecretLength is the least number of bytes of a Secret. Hex-encoded random bytes, as from

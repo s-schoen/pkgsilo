@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE signing_keys (
     id                 uuid        PRIMARY KEY,
     name               text        NOT NULL,
@@ -26,3 +27,6 @@ CREATE TABLE signing_keys (
 );
 
 CREATE INDEX signing_keys_created_at_id_idx ON signing_keys (created_at, id);
+
+-- +goose Down
+DROP TABLE signing_keys;

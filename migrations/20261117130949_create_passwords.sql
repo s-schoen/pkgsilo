@@ -1,3 +1,4 @@
+-- +goose Up
 -- An identity has at most one password, which belongs to it: deleting the identity removes its password.
 CREATE TABLE passwords (
     identity_id uuid        PRIMARY KEY,
@@ -9,3 +10,6 @@ CREATE TABLE passwords (
     CONSTRAINT passwords_identity_id_fkey
         FOREIGN KEY (identity_id) REFERENCES identities (id) ON DELETE CASCADE
 );
+
+-- +goose Down
+DROP TABLE passwords;

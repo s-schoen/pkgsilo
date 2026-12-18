@@ -71,7 +71,7 @@ Every commit to master publishes two image variants to `ghcr.io/s-schoen/pkgsilo
 `edge` follows master, and `latest` is reserved for the first release.
 Pin `<short-commit>` for a deployment that changes only when you update it.
 
-Both images embed the web UI and include the `migrate` CLI with the migrations in `/migrations`.
+Both images embed the web UI and hold the database migrations.
 The server doesn't migrate on startup, so apply them first, with the database reachable from the container (on Linux, `--network host` reaches `localhost`):
 
 ```sh
@@ -81,10 +81,7 @@ export API_KEY_PEPPER="$(openssl rand -hex 32)"
 # Once as well; keep it with your backups, since the private signing keys are lost without it.
 export SIGNING_KEY_SECRET="$(openssl rand -hex 32)"
 
-docker run --rm --network host -e DATABASE_URL \
-  --entrypoint /usr/local/bin/migrate \
-  ghcr.io/s-schoen/pkgsilo:edge \
-  -path /migrations -database "$DATABASE_URL" up
+docker run --rm --network host -e DATABASE_URL ghcr.io/s-schoen/pkgsilo:edge migrate up
 ```
 
 Then start the server:

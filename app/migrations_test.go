@@ -15,8 +15,7 @@ import (
 	"pkgsilo/test/databasetest"
 )
 
-// insertIdentityRow stores an identity created by the given actor, as a database from before the
-// migration holds it, and returns its ID.
+// insertIdentityRow stores an identity created by the given actor and returns its ID.
 func insertIdentityRow(t *testing.T, db *sqlx.DB, username string, createdBy uuid.UUID) uuid.UUID {
 	t.Helper()
 
@@ -31,14 +30,10 @@ func insertIdentityRow(t *testing.T, db *sqlx.DB, username string, createdBy uui
 	return id
 }
 
-// TestManageOwnAPIKeysMigration checks that the migration lets every identity manage its own API keys and
-// nobody else's, and that every instance applies it and its reversal on its next request.
-func TestManageOwnAPIKeysMigration(t *testing.T) {
+// TestSeededPolicies_ManageOwnAPIKeys checks that the seeded policies let every identity manage its own API keys
+// and nobody else's.
+func TestSeededPolicies_ManageOwnAPIKeys(t *testing.T) {
 	t.Parallel()
-	const (
-		up   = "20261107213000_create_manage_own_api_keys_policy.up.sql"
-		down = "20261107213000_create_manage_own_api_keys_policy.down.sql"
-	)
 	db := databasetest.New(t)
 	engine := authz.New(db, noop.NewMeterProvider(), tracenoop.NewTracerProvider())
 	ada := insertIdentityRow(t, db, "ada", uuid.NewV4())
@@ -58,23 +53,12 @@ func TestManageOwnAPIKeysMigration(t *testing.T) {
 
 	assertCanDelete(true, keyOf(ada))
 	assertCanDelete(false, keyOf(grace))
-
-	databasetest.RunMigration(t, db, down)
-	assertCanDelete(false, keyOf(ada))
-
-	databasetest.RunMigration(t, db, up)
-	assertCanDelete(true, keyOf(ada))
 }
 
-// TestExtendSelfServicePoliciesMigration checks that the migration lets every identity read the fields of
-// its own identity and API keys and nobody else's, that every instance applies it and its reversal on its
-// next request, and that it leaves an edited policy as its editor left it.
-func TestExtendSelfServicePoliciesMigration(t *testing.T) {
+// TestSeededPolicies_ReadOwnFields checks that the seeded policies let every identity read the fields of its own
+// identity and API keys and nobody else's.
+func TestSeededPolicies_ReadOwnFields(t *testing.T) {
 	t.Parallel()
-	const (
-		up   = "20261108120000_extend_self_service_policies_to_fields.up.sql"
-		down = "20261108120000_extend_self_service_policies_to_fields.down.sql"
-	)
 	db := databasetest.New(t)
 	engine := authz.New(db, noop.NewMeterProvider(), tracenoop.NewTracerProvider())
 	ada := insertIdentityRow(t, db, "ada", uuid.NewV4())
@@ -98,35 +82,12 @@ func TestExtendSelfServicePoliciesMigration(t *testing.T) {
 	assertCan(false, readUsername, identity(grace))
 	assertCan(true, readKeyName, keyOf(ada))
 	assertCan(false, readKeyName, keyOf(grace))
-
-	databasetest.RunMigration(t, db, down)
-	assertCan(false, readUsername, identity(ada))
-	assertCan(false, readKeyName, keyOf(ada))
-
-	// An edited policy stays as it is.
-	const edited = `permit (principal, action == Action::"identity:read", resource);`
-	_, err := db.ExecContext(t.Context(),
-		`UPDATE policies SET source = $1 WHERE id = 'b52e0d47-6c19-4f3a-8e75-2a9c14d7e608'`, edited)
-	require.NoError(t, err)
-
-	databasetest.RunMigration(t, db, up)
-	assertCan(false, readUsername, identity(ada))
-	assertCan(true, readKeyName, keyOf(ada))
-	var source string
-	require.NoError(t, db.GetContext(t.Context(), &source,
-		`SELECT source FROM policies WHERE id = 'b52e0d47-6c19-4f3a-8e75-2a9c14d7e608'`))
-	assert.Equal(t, edited, source)
 }
 
-// TestManageOwnPasswordMigration checks that the migration lets every identity read and change its own
-// password and nobody else's, and never reset one, and that every instance applies it and its reversal on its
-// next request.
-func TestManageOwnPasswordMigration(t *testing.T) {
+// TestSeededPolicies_ManageOwnPassword checks that the seeded policies let every identity read and change its own
+// password and nobody else's, and never reset one.
+func TestSeededPolicies_ManageOwnPassword(t *testing.T) {
 	t.Parallel()
-	const (
-		up   = "20261117130950_create_manage_own_password_policy.up.sql"
-		down = "20261117130950_create_manage_own_password_policy.down.sql"
-	)
 	db := databasetest.New(t)
 	engine := authz.New(db, noop.NewMeterProvider(), tracenoop.NewTracerProvider())
 	ada := insertIdentityRow(t, db, "ada", uuid.NewV4())
@@ -151,10 +112,4 @@ func TestManageOwnPasswordMigration(t *testing.T) {
 	assertCan(false, reset, passwordOf(ada))
 	assertCan(false, readSetAt, passwordOf(grace))
 	assertCan(false, change, passwordOf(grace))
-
-	databasetest.RunMigration(t, db, down)
-	assertCan(false, change, passwordOf(ada))
-
-	databasetest.RunMigration(t, db, up)
-	assertCan(true, change, passwordOf(ada))
 }
