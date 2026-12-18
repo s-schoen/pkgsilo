@@ -1,9 +1,10 @@
-// Command pkgsilo serves the HTTP API.
+// Command pkgsilo serves the HTTP API and the web UI.
 package main
 
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -35,19 +36,31 @@ const telemetryShutdownTimeout = 5 * time.Second
 var version = "dev"
 
 func main() {
-	if err := run(); err != nil {
-		// The process exits either way, so a failed write has nowhere left to be reported.
-		_, _ = fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run() error {
+// run executes the command line args and returns the exit code of the process. It is canceled by SIGINT and SIGTERM.
+func run(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	// Restore default signal handling once the first signal arrives, so a second one force-quits.
 	context.AfterFunc(ctx, stop)
 
+	cmd := newRootCommand()
+	cmd.SetArgs(args)
+	cmd.SetOut(stdout)
+	cmd.SetErr(stderr)
+	if err := cmd.ExecuteContext(ctx); err != nil {
+		// The process exits either way, so a failed write has nowhere left to be reported.
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+
+	return 0
+}
+
+// runServer starts the server, configured by the environment, and serves until ctx is canceled.
+func runServer(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -57,15 +70,16 @@ func run() error {
 	// Only for third-party code logging through slog: our own code uses the injected logger.
 	slog.SetDefault(log)
 
-	log.Info("starting pkgsilo", "version", version)
+	log.InfoContext(ctx, "starting pkgsilo", "version", version)
 	if !ui.Built {
-		log.Warn("built without the web ui: / serves a placeholder page, build with `task build:prod` to embed the ui")
+		log.WarnContext(ctx,
+			"built without the web ui: / serves a placeholder page, build with `task build:prod` to embed the ui")
 	}
 
 	// OpenTelemetry reports its own errors, such as failed exports, to a global handler, which would
 	// otherwise print them with the standard library's log.
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		log.Error("opentelemetry", "error", err)
+		log.ErrorContext(ctx, "opentelemetry", "error", err)
 	}))
 
 	tel, err := telemetry.New(ctx, telemetry.Options{
@@ -88,7 +102,7 @@ func run() error {
 	}
 	defer closeLogged(log, "database", db.Close)
 
-	log.Info("database connected")
+	log.InfoContext(ctx, "database connected")
 
 	storage, err := app.OpenStorage(ctx, cfg.StorageDir, tel.TracerProvider())
 	if err != nil {

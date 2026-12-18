@@ -1,0 +1,58 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestRun_Version(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--version"}, &stdout, &stderr)
+
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "pkgsilo version "+version+"\n", stdout.String())
+	assert.Empty(t, stderr.String())
+}
+
+func TestRun_InvalidArguments(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		args []string
+		want string
+	}{
+		"unknown argument":   {args: []string{"unknown"}, want: "unknown command \"unknown\" for \"pkgsilo\"\n"},
+		"unknown flag":       {args: []string{"--unknown"}, want: "unknown flag: --unknown\n"},
+		"completion command": {args: []string{"completion"}, want: "unknown command \"completion\" for \"pkgsilo\"\n"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var stdout, stderr bytes.Buffer
+			code := run(tt.args, &stdout, &stderr)
+
+			assert.Equal(t, 1, code)
+			assert.Equal(t, tt.want, stderr.String())
+			assert.Empty(t, stdout.String())
+		})
+	}
+}
+
+func TestRun_RuntimeError(t *testing.T) {
+	// An invalid configuration stops the start before it opens anything.
+	t.Setenv("DATABASE_URL", "")
+
+	var stdout, stderr bytes.Buffer
+	code := run(nil, &stdout, &stderr)
+
+	assert.Equal(t, 1, code)
+	assert.Equal(t, 1, strings.Count(stderr.String(), "load config: "))
+	assert.NotContains(t, stderr.String(), "Usage:")
+	assert.Empty(t, stdout.String())
+}
