@@ -16,8 +16,10 @@ prek = "0.6.0"
 cocogitto = "7.0.0"
 # Runs the GitHub Actions workflows locally (`task ci:push`, `task ci:pr`).
 act = "0.2.99"
-# Build the UI in ui/ (`task ui:build`), which `task build:prod` embeds.
+# Build the UI in ui/ (`task ui:build`), which `task build:prod` and GoReleaser embed.
 node = "26.13.1"
 pnpm = "12.21.0"
 # Lints and formats the Markdown files (.rumdl.toml), run by prek.
 rumdl = "0.3.4"
+# Builds the files of a release (.goreleaser.yaml, `task release:snapshot`).
+goreleaser = "2.20.6"

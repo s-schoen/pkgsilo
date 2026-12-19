@@ -8,7 +8,8 @@ The app itself, in `ui/`, is described in `ui/AGENTS.md`.
 - `ui/embed.go` (`//go:build webui`) embeds `ui/dist`, the output of `task ui:build`.
 - Without the tag, `ui/embed_stub.go` embeds `ui/stub/index.html`, a page that says the UI isn't built, and the server logs a warning at startup.
   So `go build`, `go test` and the linters need no Node.
-- `task build:prod` builds the UI first and passes `-tags webui`; the CI job `build` runs it.
+- `task build:prod` builds the UI first and passes `-tags webui`.
+- `.goreleaser.yaml` builds the release binaries the same way, for both architectures; the CI job `build` runs it with `task release:snapshot`.
 - `go.mod` ignores `ui/node_modules`, since npm packages may ship `.go` files.
 
 ## Serving (`core/spa`)

@@ -17,6 +17,11 @@ tasks:
     cmds:
       - go build -trimpath -tags webui -ldflags "-s -w -X main.version={{.VERSION}}" -o build/pkgsilo ./cmd/
 
+  "release:snapshot":
+    desc: Build the files of a release into build/release with GoReleaser, without publishing anything
+    cmds:
+      - goreleaser release --snapshot --clean
+
   # The generators below depend on it, and a task that needs several of them starts them at once: run once,
   # so that only one pnpm install writes into node_modules.
   "ui:install":

@@ -263,7 +263,8 @@ The [operator guide](docs/operators.md) covers first start, storage and backups,
 - `task lint` runs golangci-lint, and `task generate` regenerates the mocks.
 - `task ui:dev` serves the UI with a proxy to `task run`; `task ui:dev:mock` needs no backend.
 - `task ui:test` and `task ui:lint` test and lint the web UI.
-- `task build:prod` builds the release binary with the embedded UI.
+- `task build:prod` builds the binary with the embedded UI.
+- `task release:snapshot` builds the files of a release into `build/release`, without publishing them.
 
 Read [`docs/agents/`](docs/agents/) before changing layer code, authorization, MCP tools or the OpenAPI document.
 [`ui/AGENTS.md`](ui/AGENTS.md) covers the web UI.
