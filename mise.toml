@@ -23,3 +23,5 @@ pnpm = "12.21.0"
 rumdl = "0.3.4"
 # Builds the files of a release (.goreleaser.yaml, `task release:snapshot`).
 goreleaser = "2.20.6"
+# Checks the scripts of the Debian package, run by prek.
+shellcheck = "0.12.0"

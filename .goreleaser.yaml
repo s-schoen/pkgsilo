@@ -41,5 +41,48 @@ archives:
       - binary
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
+# The Debian package. Its scripts create what it can't ship: the user, and the configuration with its secrets.
+nfpms:
+  - formats:
+      - deb
+    maintainer: Steffen Schön <2357479+s-schoen@users.noreply.github.com>
+    homepage: https://github.com/s-schoen/pkgsilo
+    license: MIT
+    section: admin
+    description: |-
+      Self-hosted APT and DNF repositories
+      pkgsilo serves signed repositories to apt, dnf, yum and zypper, managed
+      through a REST API, a web UI and MCP tools. It needs a PostgreSQL 18
+      database.
+    dependencies:
+      - systemd
+    recommends:
+      - ca-certificates
+    # Not recommended, since Debian 13's PostgreSQL 17 is too old.
+    suggests:
+      - postgresql
+    # Like mod_timestamp above.
+    mtime: "{{ .CommitDate }}"
+    contents:
+      - src: packaging/deb/pkgsilo.service
+        dst: /usr/lib/systemd/system/pkgsilo.service
+        file_info: &file_info
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+      - src: packaging/deb/pkgsilo.sysusers
+        dst: /usr/lib/sysusers.d/pkgsilo.conf
+        file_info: *file_info
+      # No file below /etc: dpkg would make it a conffile.
+      - src: packaging/deb/pkgsilo.env
+        dst: /usr/share/pkgsilo/pkgsilo.env
+        file_info: *file_info
+      - src: LICENSE
+        dst: /usr/share/doc/pkgsilo/copyright
+        file_info: *file_info
+    scripts:
+      postinstall: packaging/deb/postinst.sh
+      preremove: packaging/deb/prerm.sh
+      postremove: packaging/deb/postrm.sh
+
 checksum:
   name_template: checksums.txt
