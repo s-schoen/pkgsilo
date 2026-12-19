@@ -33,6 +33,7 @@ pkgsilo is a Go service with a REST API under `/api/v1` and an MCP endpoint at `
 - **API routes, request or response types** (`feature/*/api`, its `docs.go`): `docs/agents/openapi.md`.
 - **End-to-end tests** (`e2e_test.go`): `docs/agents/e2e-tests.md`.
 - **Telemetry** (metrics, spans, or logging errors): `docs/agents/telemetry.md`.
+- **Releases** (choosing a version, tagging a release or candidate, a failed release run, `release.yml`, `packaging/release`): `docs/agents/releases.md`.
 - **The web UI** (`ui/`): `ui/AGENTS.md`.
 - **Embedding or serving the web UI** (`ui/embed*.go`, `core/spa`): `docs/agents/ui.md`.
 
