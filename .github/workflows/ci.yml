@@ -4,15 +4,23 @@ name: CI
 # UI's tests and stories. Pull requests and master add the tests that need a PostgreSQL container. The test
 # jobs upload their coverage and results to Codecov (.github/codecov.yml). Go comes from the toolchain
 # line in go.mod, every other tool from mise.toml.
+#
+# release.yml calls it for a pushed version tag, and then every job runs. Such a run uploads nothing, since
+# master's run of the same commit did. Only there the ref is a tag: in a called run, the github context is
+# the caller's, and a pushed tag doesn't start this workflow by itself.
 on:
   push:
+    # Every branch, but no tags.
+    branches: ["**"]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # A fixed prefix, since github.workflow is the caller's name in a called run.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -45,7 +53,7 @@ jobs:
       # Shows the findings, gosec's among them, in the Security tab and on the lines of a pull request.
       # Under act, the upload would send a local run to GitHub. A pull request from a fork has a token
       # that can't upload.
-      - if: ${{ !cancelled() && hashFiles('build/golangci-lint.sarif') != '' && !env.ACT && !github.event.pull_request.head.repo.fork }}
+      - if: ${{ !cancelled() && hashFiles('build/golangci-lint.sarif') != '' && !env.ACT && github.ref_type != 'tag' && !github.event.pull_request.head.repo.fork }}
         uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
           sarif_file: build/golangci-lint.sarif
@@ -107,13 +115,13 @@ jobs:
       - run: task ui:install
       - run: task ui:test:unit
       # As in the test (PostgreSQL) job below.
-      - if: ${{ !env.ACT }}
+      - if: ${{ !env.ACT && github.ref_type != 'tag' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           files: ui/build/coverage/lcov.info
           disable_search: true
-      - if: ${{ !cancelled() && !env.ACT }}
+      - if: ${{ !cancelled() && !env.ACT && github.ref_type != 'tag' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           report_type: test_results
@@ -147,13 +155,13 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: ui
       - run: task ui:test:stories
-      - if: ${{ !env.ACT }}
+      - if: ${{ !env.ACT && github.ref_type != 'tag' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           files: ui/build/coverage/lcov.info
           disable_search: true
-      - if: ${{ !cancelled() && !env.ACT }}
+      - if: ${{ !cancelled() && !env.ACT && github.ref_type != 'tag' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           report_type: test_results
@@ -164,7 +172,7 @@ jobs:
   test:
     name: test (PostgreSQL)
     # Codecov compares a pull request with the coverage of its base commit, so master uploads as well.
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -190,14 +198,14 @@ jobs:
       # Under act, the uploads would send a local run to Codecov. A pull request from a fork gets no OIDC
       # token: the action then uploads without one, which Codecov accepts for a public repository. An
       # upload error doesn't fail the job, so that a Codecov outage doesn't hold back Renovate's automerge.
-      - if: ${{ !env.ACT }}
+      - if: ${{ !env.ACT && github.ref_type != 'tag' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           files: build/coverage
           disable_search: true
       # Runs after failed tests too, so that Codecov reports which tests failed.
-      - if: ${{ !cancelled() && !env.ACT }}
+      - if: ${{ !cancelled() && !env.ACT && github.ref_type != 'tag' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           report_type: test_results
