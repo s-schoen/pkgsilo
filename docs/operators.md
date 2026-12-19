@@ -2,6 +2,147 @@
 
 pkgsilo reads its configuration from the environment; `.env.example` lists every variable with its meaning.
 
+## Debian package
+
+The package from the [releases page](https://github.com/s-schoen/pkgsilo/releases) runs pkgsilo as the systemd service `pkgsilo`, under the system user of the same name.
+It needs systemd, and a PostgreSQL 18 database on this host or another one.
+
+### PostgreSQL 18
+
+Debian 13 ships PostgreSQL 17, which is too old.
+The PostgreSQL project's [APT repository](https://wiki.postgresql.org/wiki/Apt) has version 18 for Debian and Ubuntu:
+
+```sh
+sudo apt install postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+sudo apt install postgresql-18
+```
+
+Create a role and a database for pkgsilo; the first command asks for the role's password:
+
+```sh
+sudo -u postgres createuser --pwprompt pkgsilo
+sudo -u postgres createdb --owner pkgsilo pkgsilo
+```
+
+### Install
+
+1. Install the downloaded file; the `./` tells apt that it's a file:
+
+   ```sh
+   sudo apt install ./pkgsilo_0.1.0_linux_amd64.deb
+   ```
+
+2. Set `DATABASE_URL` in `/etc/pkgsilo/pkgsilo.env`, with the characters of the password that are special in a URL percent-encoded:
+
+   ```sh
+   DATABASE_URL=postgres://pkgsilo:<password>@localhost:5432/pkgsilo?sslmode=disable
+   ```
+
+3. Start the service, now and at every boot:
+
+   ```sh
+   sudo systemctl enable --now pkgsilo
+   ```
+
+4. Take the bootstrap key from the journal, and go on with [First start](#first-start):
+
+   ```sh
+   sudo journalctl -u pkgsilo --output cat | grep '"api_key"'
+   ```
+
+If the service doesn't come up, `sudo journalctl -u pkgsilo` says why.
+It tries again every 5 seconds, for example until its database is reachable.
+
+### Configuration file
+
+`/etc/pkgsilo/pkgsilo.env` holds the whole configuration, and only root can read it.
+The first installation creates it with a generated `API_KEY_PEPPER` and `SIGNING_KEY_SECRET`: keep a copy of it, apart from the database backups (see [Signing key secret](#signing-key-secret)).
+Run `sudo systemctl restart pkgsilo` after a change.
+
+No upgrade changes the file.
+Settings that a new version adds appear in its template, `/usr/share/pkgsilo/pkgsilo.env`, and have their defaults until you add them to your file.
+In bash, this compares the two without printing any value, such as a secret:
+
+```bash
+names='s/^# //; s/=.*//'
+diff <(sudo sed "$names" /etc/pkgsilo/pkgsilo.env) <(sed "$names" /usr/share/pkgsilo/pkgsilo.env)
+```
+
+### Upgrade the package
+
+**Back up before `apt install`,** since it restarts a running service at once, and the new version then migrates the database.
+
+1. Back up the database and the storage directory (see [Storage and backups](#storage-and-backups)).
+2. Install the new file with `sudo apt install ./pkgsilo_<version>_linux_amd64.deb`.
+3. Watch the journal, with `sudo journalctl -u pkgsilo -f`, for `server started`.
+   apt succeeds even if the new version fails to start.
+
+A service that was stopped stays stopped: start it with `sudo systemctl start pkgsilo`.
+With several instances on one database, stop all of them first, as [Upgrading](#upgrading) says.
+
+### Run the migrate commands
+
+The [`migrate` commands](#migrations) need the configuration and the user of the service, which `systemd-run` gives them:
+
+```sh
+sudo systemd-run --quiet --pipe --wait --collect --uid=pkgsilo \
+  --property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /usr/bin/pkgsilo migrate status
+```
+
+### Go back to an older package
+
+This is [Going back to an older version](#going-back-to-an-older-version) with the package.
+The newer version has to revert its migrations before the older one replaces it:
+
+1. Unpack the older package next to the installed one, and run its `migrate status`, which shows the version to revert to:
+
+   ```sh
+   sudo dpkg-deb --extract ./pkgsilo_<older>_linux_amd64.deb /opt/pkgsilo-older
+   sudo systemd-run --quiet --pipe --wait --collect --uid=pkgsilo \
+     --property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /opt/pkgsilo-older/usr/bin/pkgsilo migrate status
+   ```
+
+2. Stop the service with `sudo systemctl stop pkgsilo`.
+3. Back up the database and the storage directory.
+4. Revert the migrations with the installed, newer version, which **deletes the data** that they added:
+
+   ```sh
+   sudo systemd-run --quiet --pipe --wait --collect --uid=pkgsilo \
+     --property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /usr/bin/pkgsilo migrate down --to <version>
+   ```
+
+5. Install the older package, and start the service:
+
+   ```sh
+   sudo apt install --allow-downgrades ./pkgsilo_<older>_linux_amd64.deb
+   sudo systemctl start pkgsilo
+   sudo rm -r /opt/pkgsilo-older
+   ```
+
+### Move the storage directory
+
+The packages are in `/var/lib/pkgsilo`.
+`STORAGE_DIR` can be any other directory that belongs to `pkgsilo`, except below `/usr`, `/etc`, `/home`, `/root` and `/tmp`, which the service can't write to or doesn't see:
+
+```sh
+sudo systemctl stop pkgsilo
+sudo install -d -o pkgsilo -g pkgsilo -m 0750 /srv/pkgsilo
+sudo cp -a /var/lib/pkgsilo/. /srv/pkgsilo/
+sudo sed -i 's|^STORAGE_DIR=.*|STORAGE_DIR=/srv/pkgsilo|' /etc/pkgsilo/pkgsilo.env
+sudo systemctl start pkgsilo
+```
+
+Delete the files in `/var/lib/pkgsilo` once the service works with the new directory.
+
+### Uninstall
+
+`sudo apt remove pkgsilo` stops and disables the service.
+It keeps the configuration, the packages and the user `pkgsilo`, so that installing the package again and enabling the service goes on where it stopped.
+
+`sudo apt purge pkgsilo` keeps them too, and prints where they are: the database may live on, and its private signing keys are lost without the `SIGNING_KEY_SECRET` in the configuration.
+Once you need neither the database nor its backups anymore, delete `/etc/pkgsilo`, the storage directory, the database and the user yourself.
+
 ## First start
 
 On its first start, against a database without identities, pkgsilo creates:
@@ -122,6 +263,7 @@ The older version can't revert them, since it doesn't have them, so use the newe
 4. Run `pkgsilo migrate down --to <version>` with the newer version.
 5. Start the older version.
 
+With the Debian package, [Go back to an older package](#go-back-to-an-older-package) has the commands.
 Restoring a backup from before the upgrade works as well, and loses what changed since.
 
 ## Signing key secret
