@@ -1,4 +1,5 @@
-# Builds the files of a release: `task release:snapshot` locally and in CI, without publishing them.
+# Builds the files of a release: `task release:snapshot` locally and in CI, without publishing them, and
+# release.yml for a version tag, into a draft release.
 version: 2
 
 project_name: pkgsilo
@@ -87,8 +88,13 @@ nfpms:
 checksum:
   name_template: checksums.txt
 
-# The release notes: the message of the tag, then the commits since the last stable release.
+# The release, with its notes: the message of the tag, then the commits since the last stable release.
 release:
+  # The workflow publishes the draft once the images are there too. A rerun replaces the draft of a failed run.
+  draft: true
+  replace_existing_draft: true
+  # A version with a suffix, such as -rc.1, is a pre-release.
+  prerelease: auto
   # The message without its subject, which is only the version. GoReleaser adds the changelog below.
   header: "{{ .TagBody }}"
 
