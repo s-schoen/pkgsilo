@@ -9,7 +9,7 @@ Versions are in `package.json`.
 
 - React, TypeScript and Vite.
 - React Aria Components as the base of the components, styled with CSS modules, which Vite compiles with Lightning CSS; Tabler's icons (`@tabler/icons-react`).
-- TanStack Router (routes by file), Query (the API's data), DB (collections on the client) and Form.
+- TanStack Router (routes by file), Query (the API's data), DB (collections on the client), Form and Table (the state of the data table).
   TanStack Devtools show their panels on the dev server only; add the panel of a new TanStack library in `main.tsx`.
 - zod v4 for validation, imported from `zod/v4`.
 - Orval generates the API client, its zod schemas and its MSW handlers from the OpenAPI document.
@@ -29,7 +29,7 @@ Run the tasks from the repo root: each one generates the files it needs first, w
   Open the URL that Vite prints.
 - `task ui:dev:mock`: the same dev server with no backend: a service worker (`src/mocks/`) answers `/api/…` in the browser, signed in as `admin` from the first request, with the generated MSW handlers' random data.
   Fix a response in `src/mocks/handlers.ts` once a view needs stable data.
-  Sign out and in again with the username `reader` (may only read) or `self` (may also edit its own identity, change its own password and manage its own API keys), any password, to see the UI with fewer permissions (`src/mocks/personas.ts`).
+  Sign out and in again with the username `reader` (may read, download packages and pull repositories) or `self` (may read, download packages, edit its own identity, change its own password and manage its own API keys), any password, to see the UI with fewer permissions (`src/mocks/personas.ts`).
   Identities, passwords, API keys, groups with their members, policies, repositories with their distributions and packages, and signing keys keep their changes until a reload (a policy source needs a `permit` or `forbid`; the mock can't parse an uploaded package, so it derives one from the file's size, `src/mocks/packages-store.ts`; nor can it parse a signing key, so an import takes any single armored private key block with any passphrase and derives the key's fields from the text, `src/mocks/signing-keys-store.ts`); changing a password needs the current one, `password` (`src/mocks/credentials-data.ts`), and setting the signed-in identity's password signs it out.
 - `task ui:test`: every test and story, with coverage.
   `task ui:test:unit` runs the tests alone, without a browser, and `task ui:test:stories` the stories alone: CI runs these two in separate jobs.
@@ -40,7 +40,7 @@ Run the tasks from the repo root: each one generates the files it needs first, w
 - `task ui:gen:api`: the API client, after `go test ./app -run TestDocs -update` rewrote the OpenAPI document.
 - `task ui:build`: the production build in `ui/dist/`, which `task build:prod` embeds.
 
-The prek hooks `oxfmt` and `oxlint`, which runs `task ui:lint` and so stylelint too, run on a commit that touches `ui/`.
+The prek hooks `oxfmt` and `oxlint`, which runs `task ui:lint` and so stylelint too, run on a commit that touches `ui/`; `oxlint` also runs on one that changes `app/testdata/openapi.json`, which the API client is generated from.
 
 ## Layout and rules
 
@@ -89,7 +89,7 @@ Change the source; the tasks regenerate the output, which git ignores.
 ## Storybook MCP
 
 `.mcp.json` registers the `storybook` server at `http://localhost:6006/mcp`, which `task ui:storybook` serves.
-Agents connect to it when the session starts: when its tools are missing, start Storybook and ask the user to reconnect with `/mcp`.
+Agents connect to it when the session starts: when its tools are missing, start Storybook and search for them again, which makes Claude Code reconnect; ask the user to reconnect with `/mcp` only if they are still missing.
 
 Follow the server's workflow.
 Its guidance is generic, and this repo differs from it:
