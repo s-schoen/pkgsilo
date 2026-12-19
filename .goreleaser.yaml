@@ -86,3 +86,28 @@ nfpms:
 
 checksum:
   name_template: checksums.txt
+
+# The release notes: the message of the tag, then the commits since the last stable release.
+release:
+  # The message without its subject, which is only the version. GoReleaser adds the changelog below.
+  header: "{{ .TagBody }}"
+
+changelog:
+  # GORELEASER_PREVIOUS_TAG names the last stable release. Without one, the list would hold every commit.
+  disable: '{{ not (isEnvSet "GORELEASER_PREVIOUS_TAG") }}'
+  # By message, so that the commits of a scope stand together.
+  sort: asc
+  # A commit goes into the first group that matches, and one that matches none is left out.
+  groups:
+    - title: Breaking changes
+      regexp: '^\w+(\([^)]+\))?!:'
+      order: 0
+    - title: Features
+      regexp: '^feat(\([^)]+\))?:'
+      order: 1
+    - title: Bug fixes
+      regexp: '^fix(\([^)]+\))?:'
+      order: 2
+    - title: Performance
+      regexp: '^perf(\([^)]+\))?:'
+      order: 3
