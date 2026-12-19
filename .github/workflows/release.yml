@@ -1,0 +1,156 @@
+name: release
+
+# Releases a pushed version tag: vX.Y.Z, or vX.Y.Z-rc.N for a candidate. It checks the tag, runs the whole CI,
+# uploads the files to a draft release while docker.yml pushes the images, and then publishes both.
+#
+# Nothing is public under a moving name before the publish job, so a failed run can be rerun. A rerun of single
+# jobs keeps the check job's results, which another release may have outdated. That's why the jobs that change the
+# release check the tag again.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One group for all tags, so that a second release waits for the first one. A third one would cancel the waiting
+  # second one, which can then be rerun: `queue: max` would prevent that, but act refuses a workflow with it.
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # act runs the push workflows without their tag filter, and its event has no ref. Every other job needs this
+    # one, so none runs there.
+    if: startsWith(github.event.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      # With all branches and tags, for the script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          packaging/release/check-tag.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+    # What its jobs ask for. Without them, GitHub refuses the call, even though a called run uploads nothing.
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+
+  files:
+    needs: [check, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # The draft release.
+      contents: write
+      # The attestation, signed with an OIDC token.
+      id-token: write
+      attestations: write
+    steps:
+      # With the whole history, for the release notes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # GoReleaser would change a release that's already published.
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          packaging/release/check-tag.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        with:
+          install_args: goreleaser node pnpm task
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # A candidate and its stable version can be tags of the same commit.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+          GORELEASER_PREVIOUS_TAG: ${{ steps.tag.outputs.previous-tag }}
+        run: goreleaser release --clean
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            build/release/pkgsilo_${{ steps.tag.outputs.version }}_*
+            build/release/checksums.txt
+
+  images:
+    needs: [check, ci]
+    uses: ./.github/workflows/docker.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+    permissions:
+      contents: read
+      packages: write
+
+  attest-images:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ needs.images.outputs.distroless-digest }}
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ needs.images.outputs.trixie-digest }}
+
+  publish:
+    needs: [files, images, attest-images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Whether this is still the newest stable version.
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          packaging/release/check-tag.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Such as 0.1 and latest, and the same with -trixie. A candidate and an older version have none.
+      - env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          TAGS: ${{ steps.tag.outputs.floating-tags }}
+          DISTROLESS: ${{ needs.images.outputs.distroless-digest }}
+          TRIXIE: ${{ needs.images.outputs.trixie-digest }}
+        run: |
+          for tag in $TAGS; do
+            docker buildx imagetools create --tag "$IMAGE:$tag" "$IMAGE@$DISTROLESS"
+            docker buildx imagetools create --tag "$IMAGE:$tag-trixie" "$IMAGE@$TRIXIE"
+          done
+      # The last step: from here on, a rerun stops at the check.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.tag.outputs.latest }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest="$LATEST"
