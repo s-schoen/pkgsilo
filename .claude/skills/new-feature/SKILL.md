@@ -14,7 +14,7 @@ Decide and write down, in the conversation or the ticket:
 
 - the domain model's fields, which of them are settable on create and on update, and which are optional;
 - the authz type name, which also prefixes the actions and tool names, and any further actions beyond read, create, update and delete (`docs/agents/authorization.md`);
-- whether its list has per-row rules (every top-level list so far does; a child list such as a group's members uses `limit+1`), whether the resource can be a group member, and whether it's owned by an identity, and if so by at most one resource per identity (`OnePerOwner`);
+- whether its list has per-row rules (every list of a type's own objects so far does, under a parent too, as API keys and packages; a list without them, such as a group's members or a repository's distributions, uses `limit+1`), whether the resource can be a group member, and whether it's owned by an identity, and if so by at most one resource per identity (`OnePerOwner`);
 - the REST routes, and which of them get MCP tools; rare, irreversible operations and anything that returns a secret stay REST-only (`docs/agents/mcp-tools.md`);
 - whether the slice ships a web UI now (step 8).
 
