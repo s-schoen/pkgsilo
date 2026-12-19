@@ -2,3 +2,5 @@
 # Messages that git writes itself (Merge …, fixup!/squash!/amend! …) pass unchecked.
 ignore_merge_commits = true
 ignore_fixup_commits = true
+# The releases' tags are vX.Y.Z. Without it, `cog bump` doesn't see them and always proposes the first version.
+tag_prefix = "v"
