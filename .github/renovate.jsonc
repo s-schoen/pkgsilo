@@ -12,8 +12,8 @@
     // Reads the `# renovate:` comments above the root Dockerfile's *_VERSION ARGs.
     "customManagers:dockerfileVersions"
   ],
-  // Not docker-compose: postgres:18-alpine is also pinned in test/databasetest, and a major upgrade
-  // breaks existing dev volumes, so it's raised by hand.
+  // Not docker-compose: postgres:18-alpine is also pinned in test/databasetest and the CI workflow, and a
+  // major upgrade breaks existing dev volumes, so it's raised by hand.
   "enabledManagers": [
     "gomod",
     // Renovate's manager for package.json: ui/, whose pnpm-lock.yaml it updates with pnpm, and

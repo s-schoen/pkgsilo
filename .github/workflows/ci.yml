@@ -66,7 +66,7 @@ jobs:
       - run: task test:short
 
   # Builds the files of a release for both architectures, with the web UI embedded, which the other jobs
-  # leave out, and publishes nothing.
+  # leave out, and publishes nothing. Then it installs the Debian package and runs its service.
   build:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
@@ -80,6 +80,13 @@ jobs:
         with:
           install_args: goreleaser node pnpm task
       - run: task release:snapshot
+      # Installs the package on the runner, which has a running systemd, and act's container hasn't. The service
+      # keeps retrying until the database is up, so nothing waits for it here.
+      - if: ${{ !env.ACT }}
+        run: |
+          docker run --detach --publish 127.0.0.1:5432:5432 --env POSTGRES_PASSWORD=pkgsilo postgres:18-alpine
+          sudo DATABASE_URL='postgres://postgres:pkgsilo@localhost:5432/postgres?sslmode=disable' \
+            packaging/deb/test.sh build/release/pkgsilo_*_linux_amd64.deb
 
   # Uploads on every push, so that Codecov has the web UI's coverage of each branch commit and of master.
   # The tests and the stories run in jobs of their own: beside the stories' two Chromium instances, the
