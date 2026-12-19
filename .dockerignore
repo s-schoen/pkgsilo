@@ -11,6 +11,7 @@
 .env
 build
 docs
+packaging
 test
 ui/node_modules
 ui/dist

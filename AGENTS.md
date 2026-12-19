@@ -10,6 +10,7 @@ pkgsilo is a Go service with a REST API under `/api/v1` and an MCP endpoint at `
 - `core/`: shared infrastructure; each package's doc comment describes it.
 - `test/<name>test`: shared test helpers, one package each.
 - `app/`: assembles the features (`app/app.go`); `migrations/`: the SQL migrations (goose), which the binary embeds and `core/migration` applies.
+- `packaging/deb/`: the files and install scripts of the Debian package, which `.goreleaser.yaml` assembles; a variable added to `.env.example` goes into its `pkgsilo.env` too.
 - `ui/`: the web UI, a Vite + React + TypeScript app (pnpm) that the binary embeds; `core/spa` serves it.
   Cut by feature as well: `ui/src/features/<feature>/` holds the slices, `ui/src/app/` the router and its routes.
 

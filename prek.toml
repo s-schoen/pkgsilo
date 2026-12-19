@@ -76,13 +76,21 @@ entry = "goreleaser check"
 files = '^\.goreleaser\.yaml$'
 pass_filenames = false
 
+[[repos.hooks]]
+id = "shellcheck"
+name = "shellcheck"
+language = "system"
+entry = "shellcheck"
+files = '^packaging/.*\.sh$'
+
 # Short mode skips the tests that need a PostgreSQL container.
 [[repos.hooks]]
 id = "go-test-short"
 name = "go test -short"
 language = "system"
 entry = "go test -short ./..."
-files = '(^go\.(mod|sum)|\.go)$'
+# The env files: a test compares them.
+files = '(^go\.(mod|sum)|\.go|^\.env\.example|^packaging/deb/pkgsilo\.env)$'
 pass_filenames = false
 
 # The web UI's hooks check all of ui/, since import sorting and type-aware rules span files. Like

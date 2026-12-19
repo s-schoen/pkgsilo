@@ -1,0 +1,50 @@
+[Unit]
+Description=pkgsilo, self-hosted APT and DNF repositories
+Documentation=https://github.com/s-schoen/pkgsilo/blob/master/docs/operators.md
+Wants=network-online.target
+# postgresql.service only matters for a database on this host, and is ignored if it doesn't exist.
+After=network-online.target postgresql.service
+
+[Service]
+# Started once the process runs. The ports open later, after the pending migrations.
+Type=exec
+TimeoutStartSec=infinity
+User=pkgsilo
+Group=pkgsilo
+EnvironmentFile=/etc/pkgsilo/pkgsilo.env
+ExecStart=/usr/bin/pkgsilo
+Restart=on-failure
+# Long enough to never reach the start limit, by default 5 starts in 10 seconds, so that the service keeps trying
+# until its database is up.
+RestartSec=5s
+
+# The default STORAGE_DIR, /var/lib/pkgsilo, which systemd creates.
+StateDirectory=pkgsilo
+StateDirectoryMode=0750
+UMask=0027
+
+# "full" makes /usr and /etc read-only. "strict" would make everything else read-only too, and moving STORAGE_DIR
+# would then need a change of this unit.
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
