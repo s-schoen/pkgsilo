@@ -1,7 +1,7 @@
 name: CI
 
-# Every pushed commit gets the prek hooks, the short tests, the build with the web UI and the web UI's
-# tests and stories. Pull requests and master add the tests that need a PostgreSQL container. The test
+# Every pushed commit gets the prek hooks, the short tests, the build of the release's files and the web
+# UI's tests and stories. Pull requests and master add the tests that need a PostgreSQL container. The test
 # jobs upload their coverage and results to Codecov (.github/codecov.yml). Go comes from the toolchain
 # line in go.mod, every other tool from mise.toml.
 on:
@@ -32,7 +32,7 @@ jobs:
       - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
         with:
           # node, pnpm and task for the web UI's hooks, oxfmt and oxlint; rumdl for the Markdown hook.
-          install_args: golangci-lint mockery prek node pnpm task rumdl
+          install_args: golangci-lint goreleaser mockery prek node pnpm task rumdl
       # Verifies the config, then lints with mise's golangci-lint and writes the findings for code scanning.
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -65,7 +65,8 @@ jobs:
           install_args: task
       - run: task test:short
 
-  # Builds the binary as it's released, with the web UI embedded, which the other jobs leave out.
+  # Builds the files of a release for both architectures, with the web UI embedded, which the other jobs
+  # leave out, and publishes nothing.
   build:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
@@ -77,8 +78,8 @@ jobs:
           go-version-file: go.mod
       - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
         with:
-          install_args: node pnpm task
-      - run: task build:prod
+          install_args: goreleaser node pnpm task
+      - run: task release:snapshot
 
   # Uploads on every push, so that Codecov has the web UI's coverage of each branch commit and of master.
   # The tests and the stories run in jobs of their own: beside the stories' two Chromium instances, the

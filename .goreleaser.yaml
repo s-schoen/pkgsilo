@@ -1,0 +1,45 @@
+# Builds the files of a release: `task release:snapshot` locally and in CI, without publishing them.
+version: 2
+
+project_name: pkgsilo
+
+# Below build/, which git ignores.
+dist: build/release
+
+before:
+  hooks:
+    - task ui:build
+
+# The flags of `task build:prod`.
+builds:
+  - main: ./cmd
+    binary: pkgsilo
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    tags:
+      - webui
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    # The commit's time, so that two builds of a commit give the same files.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    # GoReleaser uses the release's file names only for the upload. The links have them on disk too, so that
+    # `sha256sum -c checksums.txt` finds the files.
+    hooks:
+      post:
+        - ln -f "{{ .Path }}" "build/release/{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+# The bare executables, not archives.
+archives:
+  - formats:
+      - binary
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt

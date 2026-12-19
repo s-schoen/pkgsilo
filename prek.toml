@@ -68,6 +68,14 @@ files = '(^go\.(mod|sum)|^\.golangci\.yml|\.go)$'
 pass_filenames = false
 require_serial = true
 
+[[repos.hooks]]
+id = "goreleaser-check"
+name = "goreleaser check"
+language = "system"
+entry = "goreleaser check"
+files = '^\.goreleaser\.yaml$'
+pass_filenames = false
+
 # Short mode skips the tests that need a PostgreSQL container.
 [[repos.hooks]]
 id = "go-test-short"

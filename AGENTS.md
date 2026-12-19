@@ -37,7 +37,7 @@ pkgsilo is a Go service with a REST API under `/api/v1` and an MCP endpoint at `
 
 ## Commands
 
-`task generate` (mocks), `task lint`, `task test` (needs Docker for PostgreSQL), `task test:short` (without), `task db:migrate:new -- <name>`, `task build:prod` (the binary with the web UI); the web UI's tasks are in `ui/AGENTS.md`.
+`task generate` (mocks), `task lint`, `task test` (needs Docker for PostgreSQL), `task test:short` (without), `task db:migrate:new -- <name>`, `task build:prod` (the binary with the web UI), `task release:snapshot` (the files of a release, unpublished); the web UI's tasks are in `ui/AGENTS.md`.
 Run changed workflows locally with `task ci:push` and `task ci:pr` (act) before pushing them.
 
 ## Git
