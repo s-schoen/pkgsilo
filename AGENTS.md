@@ -44,6 +44,6 @@ Run changed workflows locally with `task ci:push` and `task ci:pr` (act) before 
 
 ## Git
 
-- NEVER create git commits or branches on your own unless you're explicitly told so
+- Create git commits and branches only when explicitly told to.
 - Every commit passes the prek hooks (`prek.toml`): when one fails, fix what it reports or stage the files it rewrote, then commit again.
-- NEVER add a trailer like Co-Authored-By to commit messages
+- Leave trailers like Co-Authored-By out of commit messages, even where a tool adds one by default.
