@@ -29,49 +29,62 @@ A caching proxy for upstream repositories, as a modern alternative to apt-cacher
 - **Embedded web UI** - a React interface in English and German, served from the same origin as the API.
 - **PostgreSQL, metrics and traces** - tested against PostgreSQL 18, with Prometheus metrics and OTLP/HTTP spans.
 
-## Requirements
-
-- Go 1.27 or later.
-- PostgreSQL 18.
-- [Task](https://taskfile.dev) and the tools pinned in `mise.toml`, installed with `mise install`.
-- Docker, for the development database that `task db:up` starts; unnecessary if you have PostgreSQL elsewhere.
-- Node 26 and pnpm 12, only to build the web UI with `task build:prod`.
-
 ## Install
 
-Build the server from source:
+pkgsilo runs on Linux, on amd64 and arm64, and needs a PostgreSQL 18 database.
+The [releases page](https://github.com/s-schoen/pkgsilo/releases) has a Debian package and a plain binary for each architecture, and every release has container images too.
+All of them embed the web UI.
+
+The commands below install version 0.1.0 on amd64:
 
 ```sh
-git clone https://github.com/s-schoen/pkgsilo.git
-cd pkgsilo
-task build
+VERSION=0.1.0
+ARCH=amd64 # or arm64
 ```
 
-This writes `build/pkgsilo` without the web UI.
+### Debian package
 
-<details>
-<summary>Build the binary with the web UI</summary>
-
-`task build:prod` embeds the compiled UI, so it needs Node and pnpm:
+For Debian, Ubuntu and their derivatives with systemd:
 
 ```sh
-task build:prod
+curl -fLO "https://github.com/s-schoen/pkgsilo/releases/download/v${VERSION}/pkgsilo_${VERSION}_linux_${ARCH}.deb"
+sudo apt install "./pkgsilo_${VERSION}_linux_${ARCH}.deb"
 ```
 
-</details>
+The package installs a systemd service, which starts only once you have set its database: [Debian package](docs/operators.md#debian-package) in the operator guide has the next steps, upgrades included.
+
+### Binary
+
+Download the binary with the checksums, check it, and install it:
+
+```sh
+curl -fLO "https://github.com/s-schoen/pkgsilo/releases/download/v${VERSION}/pkgsilo_${VERSION}_linux_${ARCH}"
+curl -fLO "https://github.com/s-schoen/pkgsilo/releases/download/v${VERSION}/checksums.txt"
+sha256sum --check --ignore-missing checksums.txt
+sudo install -m 0755 "pkgsilo_${VERSION}_linux_${ARCH}" /usr/local/bin/pkgsilo
+```
+
+It's static and has no dependencies, and reads its [configuration](#configuration) from the environment.
 
 ### Container images
 
-Every commit to master publishes two image variants to `ghcr.io/s-schoen/pkgsilo`, each for `linux/amd64` and `linux/arm64`:
+`ghcr.io/s-schoen/pkgsilo` has two variants, each for `linux/amd64` and `linux/arm64`:
 
-- `edge` and `<short-commit>`: distroless, with no shell, as user and group 65532.
-- `edge-trixie` and `<short-commit>-trixie`: Debian 13 with bash, as the same user and group.
+- Distroless, with no shell, as user and group 65532.
+- Debian 13 with bash, as the same user and group; its tags end in `-trixie`.
   `docker exec -it <container> bash` opens the shell; `docker exec -it -u 0 <container> bash` opens it as root.
 
-`edge` follows master, and `latest` is reserved for the first release.
-Pin `<short-commit>` for a deployment that changes only when you update it.
+| Tag                | With bash                 | What it is                                                             |
+| ------------------ | ------------------------- | ---------------------------------------------------------------------- |
+| `0.1.0`            | `0.1.0-trixie`            | Exactly that release.                                                  |
+| `0.1`              | `0.1-trixie`              | The newest `0.1.x` release; from 1.0.0 on, there's a tag `1` as well.  |
+| `latest`           | `latest-trixie`           | The newest release.                                                    |
+| `edge`             | `edge-trixie`             | The newest commit on master, not released yet.                         |
+| `<short-commit>`   | `<short-commit>-trixie`   | Exactly that commit on master.                                         |
 
-Both images embed the web UI.
+Pin an exact version for a deployment that changes only when you update it.
+Until 1.0.0, a minor version may break things, so read the release notes before you move to one.
+
 The server creates and upgrades its database schema when it starts, so all it needs is an empty PostgreSQL database that the container reaches (on Linux, `--network host` reaches `localhost`):
 
 ```sh
@@ -86,7 +99,7 @@ docker run --rm --network host \
   -e API_KEY_PEPPER="$API_KEY_PEPPER" \
   -e SIGNING_KEY_SECRET="$SIGNING_KEY_SECRET" \
   -v pkgsilo-data:/var/lib/pkgsilo \
-  ghcr.io/s-schoen/pkgsilo:edge
+  ghcr.io/s-schoen/pkgsilo:latest
 ```
 
 The packages are stored in `/var/lib/pkgsilo` (`STORAGE_DIR`), which belongs to user and group 65532.
@@ -96,11 +109,39 @@ The API and the web UI are on port 8080, and `/metrics` is on 9090.
 With a database outside the host, drop `--network host`, publish the ports with `-p 8080:8080 -p 9090:9090`, and use the database's address in `DATABASE_URL`.
 The image needs the same [configuration](#configuration) as the binary.
 Before an upgrade, read [Migrations](docs/operators.md#migrations) in the operator guide.
-If the package is private, `docker login ghcr.io` first with a token that has `read:packages`.
+
+### Verify a download
+
+The files and the images of a release carry a signed attestation that this repository's release workflow built them.
+The [GitHub CLI](https://cli.github.com), logged in, checks it, for a file and for an image:
+
+```sh
+gh attestation verify "pkgsilo_${VERSION}_linux_${ARCH}.deb" --repo s-schoen/pkgsilo
+gh attestation verify "oci://ghcr.io/s-schoen/pkgsilo:${VERSION}" --repo s-schoen/pkgsilo
+```
+
+The images of `edge` and of single commits have no attestation.
+
+### Build from source
+
+Building needs:
+
+- Go 1.27 or later;
+- [Task](https://taskfile.dev) and the tools pinned in `mise.toml`, installed with `mise install`;
+- Docker, for the development database that `task db:up` starts, unless you have PostgreSQL elsewhere;
+- Node 26 and pnpm 12, only for the web UI.
+
+```sh
+git clone https://github.com/s-schoen/pkgsilo.git
+cd pkgsilo
+task build
+```
+
+This writes `build/pkgsilo` without the web UI; `task build:prod` builds it with the web UI.
 
 ## Quickstart
 
-The shortest path uses the PostgreSQL container from `docker-compose.dev.yaml`; the commands assume Linux or WSL.
+The shortest path from a checkout, with the tools of [Build from source](#build-from-source), uses the PostgreSQL container from `docker-compose.dev.yaml`; the commands assume Linux or WSL.
 
 ```sh
 cp .env.example .env
@@ -245,7 +286,7 @@ These are the settings most deployments touch:
 | `DATABASE_URL`                 | -       | PostgreSQL connection string, required.                          |
 | `API_KEY_PEPPER`               | -       | Secret for API key hashes, at least 32 characters, required.     |
 | `SIGNING_KEY_SECRET`           | -       | Secret of the signing keys, at least 32 characters, required.    |
-| `STORAGE_DIR`                  | -       | Directory of the stored packages, required; the images set it.   |
+| `STORAGE_DIR`                  | -       | Package directory, required; the images and the deb set it.       |
 | `MAX_PACKAGE_SIZE`             | 1 GiB   | Largest package an upload accepts, in bytes.                     |
 | `LOG_LEVEL`                    | `info`  | Minimum log level.                                               |
 | `METRICS_ADDR`                 | `:9090` | Address of `/metrics`; an empty value turns metrics off.         |
@@ -272,7 +313,7 @@ Read [`docs/agents/`](docs/agents/) before changing layer code, authorization, M
 ## Documentation
 
 - [Client guide](docs/clients.md) - apt, dnf, yum and zypper, authentication, public and unsigned repositories.
-- [Operator guide](docs/operators.md) - first start, the bootstrap key, storage and backups, passwords and sessions, serving repositories behind a proxy.
+- [Operator guide](docs/operators.md) - the Debian package, first start, the bootstrap key, storage and backups, passwords and sessions, serving repositories behind a proxy.
 - [Security policy](SECURITY.md) - supported versions and how to report a vulnerability.
 - `GET /api/v1/openapi.json` - every endpoint of the API.
 
