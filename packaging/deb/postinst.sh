@@ -49,6 +49,9 @@ pkgsilo is installed, but not started yet:
   1. Set DATABASE_URL in $env_file, to a PostgreSQL 18 database.
      The file also holds generated secrets: back it up.
   2. Run: systemctl enable --now pkgsilo
+  3. Create an administrator, who logs in with the password that this asks for:
+     sudo systemd-run --quiet --pty --pipe --wait --collect --uid=pkgsilo \\
+       --property=EnvironmentFile=$env_file /usr/bin/pkgsilo identity create admin --admin
 
 EOF
 	fi
