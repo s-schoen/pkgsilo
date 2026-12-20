@@ -22,6 +22,9 @@ type IdentityService interface {
 	// Get returns the identity with the given ID. An identity that the actor may not read is reported
 	// like a missing one.
 	Get(ctx context.Context, actor, id uuid.UUID) (Identity, error)
+	// GetByUsername returns the identity with the given username. An identity that the actor may not read,
+	// or whose username it may not read, is reported like a missing one.
+	GetByUsername(ctx context.Context, actor uuid.UUID, username string) (Identity, error)
 	// List returns the page of up to limit identities that skips the first offset, out of those that
 	// the actor may read, ordered by creation time. Only the last page can be short.
 	List(ctx context.Context, actor uuid.UUID, offset, limit int) (pagination.Page[Identity], error)
@@ -111,6 +114,36 @@ func (s *identityService) Get(ctx context.Context, actor, id uuid.UUID) (Identit
 	}
 
 	return toIdentity.Map(rec, access), nil
+}
+
+func (s *identityService) GetByUsername(ctx context.Context, actor uuid.UUID, username string) (Identity, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return Identity{}, fmt.Errorf("get identity by username: %w", err)
+	}
+
+	rec, err := s.repo.GetByUsername(ctx, username)
+	if err != nil {
+		return Identity{}, fmt.Errorf("get identity by username: %w", translateError(err))
+	}
+
+	resource, err := s.checkReadable(ctx, decider, rec)
+	if err != nil {
+		return Identity{}, fmt.Errorf("get identity by username: %w", err)
+	}
+
+	access, err := actions.Access(decider, resource)
+	if err != nil {
+		return Identity{}, fmt.Errorf("get identity by username: %w", err)
+	}
+
+	identity := toIdentity.Map(rec, access)
+	// Finding the identity would otherwise reveal the username that the actor may not read.
+	if _, visible := identity.Username.Get(); !visible {
+		return Identity{}, fmt.Errorf("get identity by username: %w", ErrIdentityNotFound)
+	}
+
+	return identity, nil
 }
 
 func (s *identityService) List(
@@ -265,21 +298,34 @@ func (s *identityService) getReadable(
 		return repository.IdentityRecord{}, authz.Resource{}, translateError(err)
 	}
 
-	groups, err := s.groupsOf(ctx, []repository.IdentityRecord{rec})
+	resource, err := s.checkReadable(ctx, decider, rec)
 	if err != nil {
 		return repository.IdentityRecord{}, authz.Resource{}, err
+	}
+
+	return rec, resource, nil
+}
+
+// checkReadable returns the identity of the record as a resource of decisions, or ErrIdentityNotFound if the
+// decider doesn't allow to read it.
+func (s *identityService) checkReadable(
+	ctx context.Context, decider authz.Decider, rec repository.IdentityRecord,
+) (authz.Resource, error) {
+	groups, err := s.groupsOf(ctx, []repository.IdentityRecord{rec})
+	if err != nil {
+		return authz.Resource{}, err
 	}
 
 	resource := toResource(rec, groups)
 	can, err := decider.Can(actions.Read(), resource)
 	if err != nil {
-		return repository.IdentityRecord{}, authz.Resource{}, fmt.Errorf("check read: %w", err)
+		return authz.Resource{}, fmt.Errorf("check read: %w", err)
 	}
 	if !can {
-		return repository.IdentityRecord{}, authz.Resource{}, ErrIdentityNotFound
+		return authz.Resource{}, ErrIdentityNotFound
 	}
 
-	return rec, resource, nil
+	return resource, nil
 }
 
 // groupsOf returns the groups of each of the given identities, loaded in one query.
