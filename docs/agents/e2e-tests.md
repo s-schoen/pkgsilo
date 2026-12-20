@@ -5,10 +5,11 @@ It covers what only the whole app shows: flows across requests, database constra
 
 ## Clients
 
-- `apptest.New(t)` serves the app; its client authenticates as the `admin` identity of the first start.
+- `apptest.New(t)` serves the app; its client authenticates as the administrator `admin`, which it creates with `app.CreateAdministrator`, the function behind `pkgsilo identity create --admin`.
+  `apptest.AdminPassword` is its password.
 - `api.Anonymous()` sends no credential.
 - `apptest.NewIdentity` creates an identity outside the `administrators` group, with a client that authenticates as it.
-- `apptest.AdministratorsGroup` finds the `administrators` group, which the first start creates with a random ID.
+- `apptest.AdministratorsGroup` finds the `administrators` group, which `apptest.New` creates along with `admin`, with a random ID.
 - `apptest.MCP(t, api)` calls tools; each feature adds one MCP flow across tool calls.
 - Inside a subtest, use `api.For(t)`, so that the client reports to the subtest.
 - `apptest.NewWithStorage` also returns the storage directory, for checking the files that the app keeps.

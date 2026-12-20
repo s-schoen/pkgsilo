@@ -105,6 +105,12 @@ docker run --rm --network host \
 The packages are stored in `/var/lib/pkgsilo` (`STORAGE_DIR`), which belongs to user and group 65532.
 Mount a named volume or a directory owned by 65532 there: without one, the packages are lost with the container.
 
+On a new database, create an administrator, who logs in with the password that this asks for:
+
+```sh
+docker exec -it <container> pkgsilo identity create admin --admin
+```
+
 The API and the web UI are on port 8080, and `/metrics` is on 9090.
 With a database outside the host, drop `--network host`, publish the ports with `-p 8080:8080 -p 9090:9090`, and use the database's address in `DATABASE_URL`.
 The image needs the same [configuration](#configuration) as the binary.
@@ -151,15 +157,18 @@ task db:up
 task run
 ```
 
-On its first start, pkgsilo migrates the empty database and creates the `admin` identity, the `administrators` group with a policy that permits everything, and an API key that never expires:
+On its first start, pkgsilo migrates the empty database, and warns that nobody can log in yet:
 
 ```text
-{"level":"WARN","msg":"created identity admin with an api key that never expires: create your own key and delete this one","api_key":"psk_…"}
+{"level":"WARN","msg":"nobody can log in, since there are no identities: create an administrator with `pkgsilo identity create <username> --admin`"}
 {"level":"INFO","msg":"server started","server":"api","addr":":8080","tls":false}
 ```
 
-Copy the `psk_…` key; it is logged only once.
-Reset the `admin` password and delete the bootstrap key as described in the [operator guide](docs/operators.md).
+Leave it running, and create the administrator `admin` in another terminal; the command asks for a password:
+
+```sh
+task run -- identity create admin --admin
+```
 
 Check that the server is up:
 
@@ -170,6 +179,21 @@ curl http://localhost:8080/api/v1/health
 ```json
 {"status":"healthy","service":"pkgsilo","components":[{"name":"database","status":"healthy"}]}
 ```
+
+Log in as `admin` with curl and [jq](https://jqlang.org), and create an API key, here in bash or zsh.
+The password is typed without echo and reaches curl through pipes, so it stays out of the shell history and the process list:
+
+```bash
+printf 'Password: '; read -rs PASSWORD; echo
+export PKGSILO_KEY=$(printf '%s' "$PASSWORD" | jq -Rs '{username: "admin", password: .}' |
+  curl -sS --fail-with-body -o /dev/null -c - --json @- http://localhost:8080/api/v1/sessions |
+  curl -sS --fail-with-body -b - --json '{"name":"quickstart"}' http://localhost:8080/api/v1/identities/me/api-keys |
+  jq -r '.data.key // empty')
+unset PASSWORD
+```
+
+`PKGSILO_KEY` now holds the key, which pkgsilo shows only this once, for the commands under [Usage](#usage).
+The [operator guide](docs/operators.md#first-start) has more on creating administrators.
 
 `task run` builds without the web UI, so `/` shows a placeholder page.
 To use the UI, run `task build:prod` and start `build/pkgsilo` instead.
@@ -183,11 +207,9 @@ API keys go in the `X-API-Key` header; a browser uses the session cookie from `P
 Errors are RFC 9457 Problem Details.
 The full API is described by the OpenAPI document at `/api/v1/openapi.json`.
 
-Create an identity with the bootstrap key:
+Create an identity, with the API key from the [quickstart](#quickstart) in `PKGSILO_KEY`:
 
 ```sh
-export PKGSILO_KEY="psk_…"
-
 curl -s -X POST http://localhost:8080/api/v1/identities \
   -H "X-API-Key: $PKGSILO_KEY" \
   -H "Content-Type: application/json" \
@@ -316,7 +338,7 @@ Read [`docs/agents/`](docs/agents/) before changing layer code, authorization, M
 ## Documentation
 
 - [Client guide](docs/clients.md) - apt, dnf, yum and zypper, authentication, public and unsigned repositories.
-- [Operator guide](docs/operators.md) - the Debian package, first start, the bootstrap key, TLS, storage and backups, passwords and sessions, serving repositories behind a proxy.
+- [Operator guide](docs/operators.md) - the Debian package, first start, lost passwords, TLS, storage and backups, passwords and sessions, serving repositories behind a proxy.
 - [Security policy](SECURITY.md) - supported versions and how to report a vulnerability.
 - `GET /api/v1/openapi.json` - every endpoint of the API.
 

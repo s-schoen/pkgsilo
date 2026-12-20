@@ -2,7 +2,7 @@
 
 A service enforces authorization with the `authz.Authorizer` it's given (`core/authz`, whose package doc describes the model): `For(ctx, actor)` once per request, then `Can(action, resource)` for each object.
 Everything that no policy permits is denied.
-`app.Bootstrap` passes `authz.AllowAll()`; every actor value goes through the checks.
+Code that runs without a caller, such as the functions in `app/` behind the `pkgsilo identity` commands (`app.CreateAdministrator`), passes `authz.AllowAll()`; every actor value goes through the checks.
 
 An error from `For` or `Can` is wrapped with `%w` and becomes a logged 500; only `authz.ErrDenied` and `*authz.FieldsDeniedError` are denials.
 The API answers an `*authz.FieldsDeniedError` with `request.FieldsDeniedProblem` and `authz.ErrDenied` with a 403.
