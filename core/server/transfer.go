@@ -31,7 +31,11 @@ func longBody(w http.ResponseWriter, body io.ReadCloser, timeout time.Duration) 
 // Read reads from the body, which must make progress within the timeout. Once a read fails, the connection reads
 // nothing more.
 func (b *Body) Read(p []byte) (int, error) {
-	_ = b.rc.SetReadDeadline(time.Now().Add(b.timeout))
+	start := time.Now()
+	_ = b.rc.SetReadDeadline(start.Add(b.timeout))
+	// Later than the read's: HTTP/2 resets the stream as soon as the write deadline passes, even while nothing is
+	// written, which would leave a stalled body without its response.
+	_ = b.rc.SetWriteDeadline(start.Add(2 * b.timeout))
 	n, err := b.body.Read(p)
 
 	// The read may have taken up to the timeout, which would leave the response no time.
