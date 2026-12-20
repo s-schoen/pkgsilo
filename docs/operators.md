@@ -45,11 +45,14 @@ sudo -u postgres createdb --owner pkgsilo pkgsilo
    sudo systemctl enable --now pkgsilo
    ```
 
-4. Take the bootstrap key from the journal, and go on with [First start](#first-start):
+4. Create an administrator, who logs in with the password that this asks for:
 
    ```sh
-   sudo journalctl -u pkgsilo --output cat | grep '"api_key"'
+   sudo systemd-run --quiet --pty --pipe --wait --collect --uid=pkgsilo \
+     --property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /usr/bin/pkgsilo identity create admin --admin
    ```
+
+   [First start](#first-start) has the details, and how to go on.
 
 If the service doesn't come up, `sudo journalctl -u pkgsilo` says why.
 It tries again every 5 seconds, for example until its database is reachable.
@@ -81,14 +84,24 @@ diff <(sudo sed "$names" /etc/pkgsilo/pkgsilo.env) <(sed "$names" /usr/share/pkg
 A service that was stopped stays stopped: start it with `sudo systemctl start pkgsilo`.
 With several instances on one database, stop all of them first, as [Upgrading](#upgrading) says.
 
-### Run the migrate commands
+### Run the migrate and identity commands
 
-The [`migrate` commands](#migrations) need the configuration and the user of the service, which `systemd-run` gives them:
+The [`migrate` commands](#migrations) and the [`identity` commands](#the-identity-commands) need the configuration and the user of the service, which `systemd-run` gives them:
 
 ```sh
 sudo systemd-run --quiet --pipe --wait --collect --uid=pkgsilo \
   --property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /usr/bin/pkgsilo migrate status
 ```
+
+The `identity` commands need `--pty` as well, since they ask for a password:
+
+```sh
+sudo systemd-run --quiet --pty --pipe --wait --collect --uid=pkgsilo \
+  --property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /usr/bin/pkgsilo identity set-password admin
+```
+
+With `--pipe` alone, Ctrl-C at the prompt ends only `systemd-run`: the command keeps waiting for the password, and the terminal no longer shows what you type.
+With both, Ctrl-C ends the command, and piped input still works.
 
 ### Go back to an older package
 
@@ -145,36 +158,115 @@ Once you need neither the database nor its backups anymore, delete `/etc/pkgsilo
 
 ## First start
 
-On its first start, against a database without identities, pkgsilo creates:
+pkgsilo creates no identity by itself.
+While there is none, it logs a warning at every start that nobody can log in.
+Create an administrator with the command `identity create`, which asks for a password:
 
-- the identity `admin`, with no password;
-- the group `administrators`, with `admin` as its member, and a policy that grants the group everything;
-- an API key of `admin` that never expires, the bootstrap key.
+- With the Debian package:
 
-It logs the bootstrap key once, at warn level, as `api_key` in the message `created identity admin with an api key that never expires`.
-The key can't be retrieved later.
+  ```sh
+  sudo systemd-run --quiet --pty --pipe --wait --collect --uid=pkgsilo \
+    --property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /usr/bin/pkgsilo identity create admin --admin
+  ```
 
-There is no default password and no password in the environment.
-To log in as `admin` with a password, reset its password with the bootstrap key, here in bash:
+- In a container:
 
-```bash
-export PKGSILO_URL=https://pkgsilo.example.com
-export PKGSILO_KEY=psk_...   # the bootstrap key from the log
+  ```sh
+  docker exec -it <container> pkgsilo identity create admin --admin
+  ```
 
-# The ID of admin, the only identity so far.
-ADMIN_ID=$(curl -s -H "X-API-Key: $PKGSILO_KEY" "$PKGSILO_URL/api/v1/identities" | jq -r '.data[0].id')
+Then log in to the web UI as `admin`, and create an API key on the page of the identity.
+Over the API, `POST /api/v1/sessions` logs in and `POST /api/v1/identities/me/api-keys` creates the key; the [quickstart](../README.md#quickstart) does both with curl.
 
-# Prompts for the password and pipes it through the printf builtin, so that it stays out of the shell
-# history and of every process's arguments.
-read -rsp 'Password: ' PASSWORD; echo
-printf '%s' "$PASSWORD" | jq -Rs '{newPassword: .}' |
-  curl -s -X PUT -H "X-API-Key: $PKGSILO_KEY" -H "Content-Type: application/json" --data-binary @- \
-    "$PKGSILO_URL/api/v1/identities/$ADMIN_ID/password"
-unset PASSWORD
+### The identity commands
+
+| Command | What it does |
+| --- | --- |
+| `pkgsilo identity create <username>` | Creates an identity with a password, which has no special rights. `--display-name <name>` sets its display name, which is otherwise the username; `--admin` makes it an administrator. |
+| `pkgsilo identity set-password <username>` | Sets the password of an identity without asking for the current one, also a first one. It ends every session of the identity; its API keys stay valid. |
+
+- They work on the database directly, so they need no login: whoever can read `DATABASE_URL` can run them.
+  They read `ENV` and `LOG_LEVEL` too, and no other variable.
+- They may run while the server does, which sees the change at the next request.
+- They never migrate, and refuse to run while migrations are pending: start the server first, or run [`pkgsilo migrate up`](#migrations).
+- On any error, they exit with the code 1 and change nothing.
+  `create` fails if the username is taken, with `--admin` too: it never promotes an existing identity.
+  To do that, add the identity to the administrators' group in the web UI or over the API.
+
+### What `--admin` does
+
+The new identity joins the group that the policy `administrators` grants everything.
+What else happens depends on that policy:
+
+| The policy `administrators` | What `--admin` does |
+| --- | --- |
+| is as pkgsilo created it | Adds the identity to the policy's group, even if the group was renamed. |
+| is missing, as on a new database | Creates the policy for the group `administrators`, and the group if it's missing too. |
+| was edited, or its group was deleted | **Replaces the policy** with one for the group `administrators`, and creates the group if it's missing. |
+
+It replaces an edited policy without asking, and prints the old source to stderr: save it if you need it, since pkgsilo keeps no history of policies.
+A created or replaced policy grants everything to all members that the group `administrators` already has, too.
+
+### Passwords from scripts
+
+Without a terminal, the commands need `--password-stdin`, and then read the password from the first line of stdin.
+No option or environment variable takes the password itself, since it would show up in process lists, the shell history or the metadata of the container.
+For example, in a script that runs as root, with the password in a file that only root can read:
+
+```sh
+systemd-run --quiet --pty --pipe --wait --collect --uid=pkgsilo \
+  --property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /usr/bin/pkgsilo identity create admin --admin \
+  --password-stdin </root/pkgsilo-admin-password
 ```
 
-The `administrators` policy lets its members reset any password, their own included, without the current one.
-Afterwards, create an API key of your own and delete the bootstrap key.
+In a container, `docker exec` needs `-i` for it, without `-t`:
+
+```sh
+docker exec -i <container> pkgsilo identity create admin --admin --password-stdin </root/pkgsilo-admin-password
+```
+
+## Getting back in
+
+### Lost password
+
+Set a new password, here with the Debian package:
+
+```sh
+sudo systemd-run --quiet --pty --pipe --wait --collect --uid=pkgsilo \
+  --property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /usr/bin/pkgsilo identity set-password admin
+```
+
+and in a container:
+
+```sh
+docker exec -it <container> pkgsilo identity set-password admin
+```
+
+### No administrator left
+
+If nobody has the rights of an administrator anymore, for example because the policy `administrators` was edited or its group deleted, create another one with `identity create <username> --admin`, which [repairs both](#what---admin-does).
+
+### A policy that locks everyone out
+
+A `forbid` in any policy wins over every `permit`, so one that is too broad locks out administrators too, new ones included.
+Delete its policy in the database, with `sudo -u postgres psql pkgsilo` or another client.
+Find it first:
+
+```sql
+SELECT name, source FROM policies WHERE source LIKE '%forbid%';
+```
+
+Then delete it by its name:
+
+```sql
+BEGIN;
+UPDATE policy_revision SET revision = revision + 1;
+DELETE FROM policies WHERE name = '<name>';
+COMMIT;
+```
+
+Advancing the revision makes every running server load the policies again at its next request; without it, they keep applying the deleted policy.
+Both belong in one transaction, so that no server loads the old policies under the new revision.
 
 ## TLS
 
@@ -253,8 +345,7 @@ They need only `DATABASE_URL`, and read `ENV` and `LOG_LEVEL` too:
    Rolling updates aren't supported across a migration: an old instance may fail on the new schema, and refuses to start again once the database is migrated.
 3. Start the new version, and watch its log for `applied migration` and then `server started`.
 
-Several instances may start at once on a database that has been in use: one of them migrates, and the others wait for it, for up to 5 minutes, then fail.
-On the first start ever, start a single instance: it also creates the `admin` identity, at which all but one of several would fail until they're restarted.
+Several instances may start at once, on an empty database too: one of them migrates, and the others wait for it, for up to 5 minutes, then fail.
 
 The ports open only after the migrations, so probes fail while they run, and nothing limits how long they take.
 A strict liveness probe would kill the server during a long migration, which rolls back and begins anew at the next start.
@@ -315,6 +406,7 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
 
 - An identity has at most one password, which an administrator sets with `PUT /api/v1/identities/{identityID}/password`.
   Nobody can give themselves a first password.
+- `pkgsilo identity set-password <username>` sets one from the command line, also when [nobody can log in anymore](#lost-password).
 - The seeded, editable policy `manage-own-password` lets every identity see when its own password was set and change it with `PUT`, giving the current one in `currentPassword`.
 - `DELETE` on the same path removes a password; the identity then only uses its API keys.
 - Passwords are stored as Argon2id hashes, each of which takes 19 MiB of memory.
