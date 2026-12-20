@@ -182,6 +182,9 @@ func TestRun_IdentityCreate_Refusals(t *testing.T) {
 			args: []string{"taken", "--password-stdin"}, want: "create identity taken: username already taken",
 		},
 		"no terminal": {args: []string{"ada"}, want: "--password-stdin"},
+		"replace policy without admin": {
+			args: []string{"ada", "--replace-policy", "--password-stdin"}, want: "--replace-policy needs --admin",
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -279,10 +282,49 @@ func TestRun_IdentityCreate_Admin(t *testing.T) {
 	assert.Equal(t, 2, count(t, dbURL, `SELECT count(*) FROM group_members`))
 }
 
-// TestRun_IdentityCreate_Admin_ReplacesPolicy checks that the old source goes to stderr, and that a running server
-// applies the new one at the next request, also to a member that the group already had.
+// TestRun_IdentityCreate_Admin_EditedPolicy checks that the command refuses to take the rights of a renamed group whose
+// policy was edited, before it reads the password, and that --replace-policy names the group too.
+func TestRun_IdentityCreate_Admin_EditedPolicy(t *testing.T) {
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	migrate(t, "up")
+	code, _, stderr := runIdentity(t, strings.NewReader(testPassword), "create", "ada", "--admin", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	db := openDatabase(t, dbURL)
+	_, err := db.ExecContext(t.Context(), `UPDATE policies SET source = E'// Full access.\n' || source
+		WHERE name = 'administrators'`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `UPDATE groups SET name = 'ops'`)
+	require.NoError(t, err)
+	edited := administratorsSource(t, dbURL)
+
+	code, stdout, stderr := runIdentity(t, failingReader{t}, "create", "grace", "--admin", "--password-stdin")
+
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "create administrator grace: the policy administrators was edited, and replacing it may take rights "+
+		"from the members of \"ops\": add --replace-policy to replace it, or create the identity without --admin and "+
+		"add it to a group that has the rights\n", stderr)
+	assert.Empty(t, stdout)
+	assert.Equal(t, edited, administratorsSource(t, dbURL))
+	assert.Equal(t, 1, count(t, dbURL, `SELECT count(*) FROM identities`))
+	assert.Equal(t, 1, count(t, dbURL, `SELECT count(*) FROM groups`))
+
+	code, stdout, stderr = runIdentity(t, strings.NewReader(testPassword),
+		"create", "grace", "--admin", "--replace-policy", "--password-stdin")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "Created the identity grace in the group \"administrators\".\n", stdout)
+	assert.Equal(t, "Replaced the policy administrators, which was edited or whose group is gone. This may have taken "+
+		"rights from the members of \"ops\". Its old source was:\n\n"+edited+"\n", stderr)
+}
+
+// TestRun_IdentityCreate_Admin_ReplacesPolicy checks that the old source goes to stderr, escaped, and that a running
+// server applies the new one at the next request, also to a member that the group already had.
 func TestRun_IdentityCreate_Admin_ReplacesPolicy(t *testing.T) {
-	const edited = "// Nobody.\nforbid (principal, action, resource) when { false };"
+	const (
+		edited  = "// Nobody.\x1b[2K\nforbid (principal, action, resource) when { false };"
+		escaped = "// Nobody.\\u{1b}[2K\nforbid (principal, action, resource) when { false };"
+	)
 	dbURL := databasetest.NewEmptyURL(t)
 	t.Setenv("DATABASE_URL", dbURL)
 	addr := setServerEnv(t, dbURL)
@@ -300,12 +342,13 @@ func TestRun_IdentityCreate_Admin_ReplacesPolicy(t *testing.T) {
 		require.NotContains(t, getIdentities(t, addr, adaKey), `"read-by-admins-only"`)
 
 		code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword),
-			"create", "grace", "--display-name", "read-by-admins-only", "--admin", "--password-stdin")
+			"create", "grace", "--display-name", "read-by-admins-only", "--admin", "--replace-policy",
+			"--password-stdin")
 
 		require.Equal(t, 0, code, stderr)
 		assert.Equal(t, "Created the identity grace in the group \"administrators\".\n", stdout)
 		assert.Equal(t, "Replaced the policy administrators, which was edited or whose group is gone. "+
-			"Its old source was:\n\n"+edited+"\n", stderr)
+			"Its old source was:\n\n"+escaped+"\n", stderr)
 		assert.Equal(t, original, administratorsSource(t, dbURL))
 		assert.Contains(t, getIdentities(t, addr, adaKey), `"read-by-admins-only"`)
 		assert.Contains(t, getIdentities(t, addr, createAPIKey(t, dbURL, "grace")), `"ada"`)
@@ -326,7 +369,8 @@ func TestRun_IdentityCreate_Admin_FailurePrintsNoNote(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), `ALTER TABLE group_members ADD CHECK (false)`)
 	require.NoError(t, err)
 
-	code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword), "create", "ada", "--admin", "--password-stdin")
+	code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword),
+		"create", "ada", "--admin", "--replace-policy", "--password-stdin")
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr, "create administrator ada: add group member")
@@ -453,6 +497,27 @@ func TestRun_IdentitySetPassword_PendingMigrations(t *testing.T) {
 	assert.Contains(t, stderr, "`pkgsilo migrate up`")
 	assert.Empty(t, stdout)
 	assert.Zero(t, countTables(t, dbURL), "the check writes nothing")
+}
+
+func TestEscapeSource(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct{ in, want string }{
+		"plain":             {in: "permit (principal, action, resource);", want: "permit (principal, action, resource);"},
+		"line breaks, tabs": {in: "// a\n\tb\r\n", want: "// a\n\tb\r\n"},
+		"other scripts":     {in: "// Schön, 日本, 🎉", want: "// Schön, 日本, 🎉"},
+		"escape sequence":   {in: "// \x1b]0;title\x07", want: `// \u{1b}]0;title\u{7}`},
+		"lone CR":           {in: "// permit\rforbid\r", want: `// permit\u{d}forbid\u{d}`},
+		"C1 control":        {in: "// \u009b2K", want: `// \u{9b}2K`},
+		"bidi override":     {in: "// \u202egnp", want: `// \u{202e}gnp`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, escapeSource(tt.in))
+		})
+	}
 }
 
 func TestReadFirstLine(t *testing.T) {

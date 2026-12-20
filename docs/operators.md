@@ -83,6 +83,7 @@ diff <(sudo sed "$names" /etc/pkgsilo/pkgsilo.env) <(sed "$names" /usr/share/pkg
 
 A service that was stopped stays stopped: start it with `sudo systemctl start pkgsilo`.
 With several instances on one database, stop all of them first, as [Upgrading](#upgrading) says.
+After an upgrade from 0.1.0, [delete its API key `bootstrap`](#upgrading-from-010).
 
 ### Run the migrate and identity commands
 
@@ -202,9 +203,15 @@ What else happens depends on that policy:
 | --- | --- |
 | is as pkgsilo created it | Adds the identity to the policy's group, even if the group was renamed. |
 | is missing, as on a new database | Creates the policy for the group `administrators`, and the group if it's missing too. |
-| was edited, or its group was deleted | **Replaces the policy** with one for the group `administrators`, and creates the group if it's missing. |
+| is as pkgsilo created it, but its group was deleted | Replaces the policy with one for the group `administrators`, and creates the group if it's missing. |
+| was edited, even if only by a comment | Fails and changes nothing, unless `--replace-policy` is given too, which **replaces the policy** in the same way. |
 
-It replaces an edited policy without asking, and prints the old source to stderr: save it if you need it, since pkgsilo keeps no history of policies.
+Replacing an edited policy can take rights from others: if it names a group that isn't called `administrators` anymore, the members of that group lose what it granted them at their next request.
+The error names such groups.
+To keep the policy, create the identity without `--admin`, and add it to a group that has the rights in the web UI or over the API.
+
+Whenever the policy is replaced, the old source is printed to stderr: save it if you need it, since pkgsilo keeps no history of policies.
+Control characters and invisible ones are printed as escapes, such as `\u{1b}`.
 A created or replaced policy grants everything to all members that the group `administrators` already has, too.
 
 ### Passwords from scripts
@@ -244,7 +251,8 @@ docker exec -it <container> pkgsilo identity set-password admin
 
 ### No administrator left
 
-If nobody has the rights of an administrator anymore, for example because the policy `administrators` was edited or its group deleted, create another one with `identity create <username> --admin`, which [repairs both](#what---admin-does).
+If nobody has the rights of an administrator anymore, for example because the policy `administrators` was edited or its group deleted, create another one with `identity create <username> --admin`.
+If the policy was edited, that needs `--replace-policy` as well: [What `--admin` does](#what---admin-does) has the details.
 
 ### A policy that locks everyone out
 
@@ -350,6 +358,18 @@ Several instances may start at once, on an empty database too: one of them migra
 The ports open only after the migrations, so probes fail while they run, and nothing limits how long they take.
 A strict liveness probe would kill the server during a long migration, which rolls back and begins anew at the next start.
 In Kubernetes, use a startup probe on `GET /api/v1/health` that allows for the longest migration, since the liveness probe only begins after it.
+
+### Upgrading from 0.1.0
+
+The first start of 0.1.0 created the identity `admin` with the API key `bootstrap`, and logged the key.
+**The key survives the upgrade:** it never expires, has the rights of an administrator, and may still be in old logs, such as the journal.
+Later versions create no such key, and don't delete this one, so delete it yourself:
+
+1. If `admin` has no password yet, set one with [`pkgsilo identity set-password admin`](#lost-password).
+   This alone leaves the key valid.
+2. Log in to the web UI as `admin`.
+   If a script or a package client still uses the key `bootstrap`, create another key for it.
+3. Delete the key `bootstrap` on the page of the identity `admin`.
 
 ### A separate database role
 
