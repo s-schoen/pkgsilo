@@ -22,6 +22,10 @@ line-length = 0
 reflow = true
 reflow-mode = "sentence-per-line"
 
+# Items stay tight even when one of them holds several paragraphs or a code block.
+[MD076]
+allow-loose-continuation = true
+
 # Consistent fenced code blocks.
 [MD048]
 style = "backtick"
