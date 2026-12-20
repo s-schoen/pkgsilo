@@ -23,6 +23,10 @@ StateDirectory=pkgsilo
 StateDirectoryMode=0750
 UMask=0027
 
+# For ports below 1024, such as HTTP_ADDR=:443. The service can't get any other capability.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
 # "full" makes /usr and /etc read-only. "strict" would make everything else read-only too, and moving STORAGE_DIR
 # would then need a change of this unit.
 ProtectSystem=full
