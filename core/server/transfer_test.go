@@ -26,16 +26,63 @@ const (
 	chunk       = "0123456789"
 )
 
-// newTestServer starts a server with the timeouts testTimeout, as Run sets them, that serves handler.
-func newTestServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
+// connectPath is the path of the requests of connect, which don't reach the test's handler.
+const connectPath = "/connect"
+
+// forEachProtocol runs test for HTTP/1.1 and for HTTP/2 with TLS, the protocols that Run serves.
+func forEachProtocol(t *testing.T, test func(t *testing.T, http2 bool)) {
 	t.Helper()
-	srv := httptest.NewUnstartedServer(handler)
+	for name, http2 := range map[string]bool{"http1": false, "http2": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			test(t, http2)
+		})
+	}
+}
+
+// newTestServer starts a server with the timeouts testTimeout, as Run sets them, that serves handler over HTTP/1.1,
+// or over HTTP/2 with TLS. A request over another protocol fails the test.
+func newTestServer(t *testing.T, http2 bool, handler http.HandlerFunc) *httptest.Server {
+	t.Helper()
+	wantProto := 1
+	if http2 {
+		wantProto = 2
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == connectPath {
+			return
+		}
+		assert.Equal(t, wantProto, r.ProtoMajor)
+		handler(w, r)
+	}))
 	srv.Config.ReadTimeout = testTimeout
 	srv.Config.WriteTimeout = testTimeout
-	srv.Start()
+	if http2 {
+		srv.EnableHTTP2 = true
+		// Keeps the connection that connect opens, for which the default is the ReadTimeout.
+		srv.Config.IdleTimeout = time.Minute
+		srv.StartTLS()
+	} else {
+		srv.Start()
+	}
 	t.Cleanup(srv.Close)
+	if http2 {
+		connect(t, srv)
+	}
 
 	return srv
+}
+
+// connect opens the connection of srv's client, which HTTP/2 uses for every request. The server's timeouts apply to
+// the TLS handshake too, which can take longer than testTimeout on a busy machine, so connect tries again.
+func connect(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		res, err := srv.Client().Get(srv.URL + connectPath)
+		if assert.NoError(c, err) {
+			_ = res.Body.Close()
+		}
+	}, 10*time.Second, 10*time.Millisecond)
 }
 
 // slowBody returns a body that sends all chunks a chunkGap apart.
@@ -80,6 +127,11 @@ func slowResponder(long bool, canceled chan<- error) http.HandlerFunc {
 // response is written after it, where the server's timeouts cut off both without LongBody.
 func TestLongBody(t *testing.T) {
 	t.Parallel()
+	forEachProtocol(t, testLongBody)
+}
+
+func testLongBody(t *testing.T, http2 bool) {
+	t.Helper()
 	tests := map[string]struct {
 		long     bool
 		wantRead bool
@@ -91,7 +143,7 @@ func TestLongBody(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			read := make(chan error, 1)
-			srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			srv := newTestServer(t, http2, func(w http.ResponseWriter, r *http.Request) {
 				var body io.Reader = r.Body
 				if tt.long {
 					body = longBody(w, r.Body, testTimeout)
@@ -125,29 +177,56 @@ func TestLongBody(t *testing.T) {
 // and that the handler can still answer.
 func TestLongBody_Stall(t *testing.T) {
 	t.Parallel()
-	failed := make(chan error, 1)
-	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		body := longBody(w, r.Body, testTimeout)
-		_, err := io.ReadAll(body)
-		assert.ErrorIs(t, err, body.Err())
-		failed <- body.Err()
-		w.WriteHeader(http.StatusBadRequest)
+	forEachProtocol(t, func(t *testing.T, http2 bool) {
+		t.Helper()
+		failed := make(chan error, 1)
+		srv := newTestServer(t, http2, func(w http.ResponseWriter, r *http.Request) {
+			body := longBody(w, r.Body, testTimeout)
+			_, err := io.ReadAll(body)
+			assert.ErrorIs(t, err, body.Err())
+			failed <- body.Err()
+			w.WriteHeader(http.StatusBadRequest)
+		})
+
+		status := postStalled(t, srv, http2)
+
+		netErr, ok := errors.AsType[net.Error](<-failed)
+		require.True(t, ok, "the body didn't fail with a network error")
+		assert.True(t, netErr.Timeout())
+		assert.Equal(t, http.StatusBadRequest, status)
 	})
+}
+
+// postStalled sends a request to srv with half of its body, then nothing, and returns the status of the
+// response.
+func postStalled(t *testing.T, srv *httptest.Server, http2 bool) int {
+	t.Helper()
+
+	if http2 {
+		r, w := io.Pipe()
+		t.Cleanup(func() { _ = w.Close() })
+		go func() { _, _ = io.WriteString(w, "01234") }()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, r)
+		require.NoError(t, err)
+		req.ContentLength = 10
+		res, err := srv.Client().Do(req)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+
+		return res.StatusCode
+	}
+
+	// A raw connection, since the client may report the connection that the server closes instead of the response.
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-
-	// Half of the body, then nothing.
 	_, err = io.WriteString(conn, "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 10\r\n\r\n01234")
 	require.NoError(t, err)
 	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	require.NoError(t, err)
 	require.NoError(t, res.Body.Close())
 
-	netErr, ok := errors.AsType[net.Error](<-failed)
-	require.True(t, ok, "the body didn't fail with a network error")
-	assert.True(t, netErr.Timeout())
-	assert.Equal(t, http.StatusBadRequest, res.StatusCode)
+	return res.StatusCode
 }
 
 // TestLongBody_End checks that Err is nil for a body read to its end.
@@ -167,6 +246,11 @@ func TestLongBody_End(t *testing.T) {
 // the request's context alive, where the server's timeouts cut it off without LongResponse.
 func TestLongResponse(t *testing.T) {
 	t.Parallel()
+	forEachProtocol(t, testLongResponse)
+}
+
+func testLongResponse(t *testing.T, http2 bool) {
+	t.Helper()
 	tests := map[string]struct {
 		long      bool
 		wantWhole bool
@@ -178,7 +262,7 @@ func TestLongResponse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			canceled := make(chan error, 1)
-			srv := newTestServer(t, slowResponder(tt.long, canceled))
+			srv := newTestServer(t, http2, slowResponder(tt.long, canceled))
 
 			res, err := srv.Client().Get(srv.URL)
 			require.NoError(t, err)
