@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,4 +65,33 @@ func TestCreateIdentity_FailureLeavesNothingBehind(t *testing.T) {
 	require.Error(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
 
 	assert.Equal(t, 0, countRows(t, db, "identities"), "the identity must not survive without its password")
+}
+
+func TestSetPassword_UnknownIdentity(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+
+	_, err := FindIdentity(t.Context(), db, "ada")
+	require.ErrorIs(t, err, identityservice.ErrIdentityNotFound)
+
+	// As if the identity was deleted after it was found.
+	err = SetPassword(t.Context(), db, uuid.New(), "correct horse")
+	require.ErrorIs(t, err, passwordservice.ErrIdentityNotFound)
+}
+
+func TestSetPassword_FailureChangesNothing(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+	id, err := FindIdentity(t.Context(), db, "ada")
+	require.NoError(t, err)
+	// Ending the sessions fails, after the password was set.
+	_, err = db.ExecContext(t.Context(), "DROP TABLE sessions")
+	require.NoError(t, err)
+
+	require.Error(t, SetPassword(t.Context(), db, id, "battery staple"))
+
+	verifier := passwordservice.NewVerifier(passwordrepo.NewPostgresPasswordRepository(db))
+	_, err = verifier.Verify(t.Context(), "ada", "correct horse")
+	require.NoError(t, err, "the old password must survive if the sessions do")
 }

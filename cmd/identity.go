@@ -24,7 +24,7 @@ func newIdentityCommand() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	cmd.AddCommand(newIdentityCreateCommand())
+	cmd.AddCommand(newIdentityCreateCommand(), newIdentitySetPasswordCommand())
 
 	return cmd
 }
@@ -80,6 +80,49 @@ func createIdentity(cmd *cobra.Command, in identityservice.IdentityInput, passwo
 		}
 
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Created the identity %s.\n", in.Username); err != nil {
+			return fmt.Errorf("print the result: %w", err)
+		}
+
+		return nil
+	})
+}
+
+// newIdentitySetPasswordCommand returns the command identity set-password, which sets the password of an identity.
+func newIdentitySetPasswordCommand() *cobra.Command {
+	var passwordStdin bool
+	cmd := &cobra.Command{
+		Use:   "set-password <username>",
+		Short: "Set the password of an identity and end its sessions",
+		Long: "Asks for a new password of an identity, or reads it from stdin with --" + passwordStdinFlag + ". " +
+			"It doesn't need the current password. Every session of the identity ends, but its API keys stay valid.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return setPassword(cmd, args[0], passwordStdin)
+		},
+	}
+	addPasswordStdinFlag(cmd, &passwordStdin)
+
+	return cmd
+}
+
+// setPassword sets the password of the identity with the username to the one that cmd reads, and prints that it did.
+// It looks up the identity before it asks for the password.
+func setPassword(cmd *cobra.Command, username string, passwordStdin bool) error {
+	return withMigratedDatabase(cmd, func(db *sqlx.DB) error {
+		identityID, err := app.FindIdentity(cmd.Context(), db, username)
+		if err != nil {
+			return fmt.Errorf("set password of identity %s: %w", username, err)
+		}
+
+		password, err := readNewPassword(cmd, passwordStdin)
+		if err != nil {
+			return err
+		}
+		if err := app.SetPassword(cmd.Context(), db, identityID, password); err != nil {
+			return fmt.Errorf("set password of identity %s: %w", username, err)
+		}
+
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Set the password of the identity %s.\n", username); err != nil {
 			return fmt.Errorf("print the result: %w", err)
 		}
 
