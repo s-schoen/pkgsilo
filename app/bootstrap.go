@@ -19,11 +19,9 @@ import (
 )
 
 const (
-	adminUsername            = "admin"
-	adminDisplayName         = "Administrator"
-	administratorsGroupName  = "administrators"
-	administratorsPolicyName = "administrators"
-	bootstrapKeyName         = "bootstrap"
+	adminUsername    = "admin"
+	adminDisplayName = "Administrator"
+	bootstrapKeyName = "bootstrap"
 )
 
 // Bootstrap makes a database without identities usable: without an identity, no request can
@@ -78,7 +76,7 @@ func Bootstrap(ctx context.Context, db *sqlx.DB, apiKeyPepper []byte) (string, e
 	policies := policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(tx), authz.AllowAll(), schema())
 	_, err = policies.Create(ctx, audit.SystemActor(), policyservice.PolicyInput{
 		Name:   administratorsPolicyName,
-		Source: fmt.Sprintf(`permit (principal in Group::%q, action, resource);`, administrators.ID),
+		Source: administratorsSource(administrators.ID),
 	})
 	if err != nil {
 		return "", fmt.Errorf("create administrators policy: %w", err)
