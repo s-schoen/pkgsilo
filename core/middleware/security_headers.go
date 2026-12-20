@@ -1,10 +1,14 @@
 package middleware
 
-import "net/http"
+import (
+	"net/http"
+	"strconv"
+	"time"
+)
 
 // SecurityHeaders sets restrictive browser security headers suitable for a JSON API. Responses aren't stored
-// by browsers or proxies, unless their handler sets its own Cache-Control. HSTS is left to the proxy that
-// terminates TLS.
+// by browsers or proxies, unless their handler sets its own Cache-Control. Strict-Transport-Security is
+// HSTS's job, since only a server that terminates TLS may send it.
 func SecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -22,4 +26,20 @@ func SecurityHeaders(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// HSTS sets Strict-Transport-Security, which makes browsers use only HTTPS for the host, on all its ports, until maxAge
+// has passed since its last response. maxAge is cut to whole seconds. Only a server that terminates TLS itself may use
+// it: RFC 6797 forbids the header over plain HTTP. It has no includeSubDomains or preload, which would decide for other
+// hosts.
+func HSTS(maxAge time.Duration) func(http.Handler) http.Handler {
+	value := "max-age=" + strconv.FormatInt(int64(maxAge/time.Second), 10)
+
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Strict-Transport-Security", value)
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }

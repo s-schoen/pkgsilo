@@ -70,8 +70,14 @@ func newTLSClient(t *testing.T, certFile string) *http.Client {
 	return &http.Client{Transport: transport}
 }
 
-// get returns the status and the major HTTP version of the response of client to a GET of url.
-func get(t *testing.T, client *http.Client, url string) (status, protoMajor int) {
+// response is what the tests check of an HTTP response.
+type response struct {
+	status, protoMajor int
+	header             http.Header
+}
+
+// get returns the response of client to a GET of url.
+func get(t *testing.T, client *http.Client, url string) response {
 	t.Helper()
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
@@ -80,7 +86,7 @@ func get(t *testing.T, client *http.Client, url string) (status, protoMajor int)
 	require.NoError(t, err)
 	require.NoError(t, res.Body.Close())
 
-	return res.StatusCode, res.ProtoMajor
+	return response{status: res.StatusCode, protoMajor: res.ProtoMajor, header: res.Header}
 }
 
 // TestRunServer_TLS checks that the server serves the API over HTTPS with HTTP/2, and the metrics still over HTTP.
@@ -94,16 +100,58 @@ func TestRunServer_TLS(t *testing.T) {
 	client := newTLSClient(t, certFile)
 
 	whileServing(t, client, "https://"+addr, func() {
-		status, protoMajor := get(t, client, "https://"+addr+"/api/v1/health")
-		assert.Equal(t, http.StatusOK, status)
-		assert.Equal(t, 2, protoMajor)
+		res := get(t, client, "https://"+addr+"/api/v1/health")
+		assert.Equal(t, http.StatusOK, res.status)
+		assert.Equal(t, 2, res.protoMajor)
 
-		status, _ = get(t, http.DefaultClient, "http://"+addr+"/api/v1/health")
-		assert.Equal(t, http.StatusBadRequest, status, "the port of HTTPS serves no HTTP")
+		res = get(t, http.DefaultClient, "http://"+addr+"/api/v1/health")
+		assert.Equal(t, http.StatusBadRequest, res.status, "the port of HTTPS serves no HTTP")
 
-		status, _ = get(t, http.DefaultClient, "http://"+metricsAddr+"/metrics")
-		assert.Equal(t, http.StatusOK, status)
+		res = get(t, http.DefaultClient, "http://"+metricsAddr+"/metrics")
+		assert.Equal(t, http.StatusOK, res.status)
 	})
+}
+
+// TestRunServer_HSTS checks that every response of the main listener has the Strict-Transport-Security header once if
+// HSTS_MAX_AGE is set, and none otherwise, and that the metrics listener never sends it.
+func TestRunServer_HSTS(t *testing.T) {
+	certFile, keyFile := writeCertificate(t)
+	client := newTLSClient(t, certFile)
+	for name, tt := range map[string]struct {
+		maxAge string
+		want   []string
+	}{
+		"on":  {maxAge: "8760h", want: []string{"max-age=31536000"}},
+		"off": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			addr := setServerEnv(t, databasetest.NewEmptyURL(t))
+			metricsAddr := freeAddr(t)
+			t.Setenv("METRICS_ADDR", metricsAddr)
+			t.Setenv("TLS_CERT_FILE", certFile)
+			t.Setenv("TLS_KEY_FILE", keyFile)
+			t.Setenv("HSTS_MAX_AGE", tt.maxAge)
+
+			whileServing(t, client, "https://"+addr, func() {
+				for path, wantStatus := range map[string]int{
+					"/":                         http.StatusOK,
+					"/api/v1/health":            http.StatusOK,
+					"/api/v1/identities":        http.StatusUnauthorized,
+					"/api/v1/missing":           http.StatusNotFound,
+					"/mcp":                      http.StatusUnauthorized,
+					"/repos/missing/dists/file": http.StatusUnauthorized,
+				} {
+					res := get(t, client, "https://"+addr+path)
+					assert.Equal(t, wantStatus, res.status, path)
+					assert.Equal(t, tt.want, res.header.Values("Strict-Transport-Security"), path)
+				}
+
+				res := get(t, http.DefaultClient, "http://"+metricsAddr+"/metrics")
+				assert.Equal(t, http.StatusOK, res.status)
+				assert.Empty(t, res.header.Values("Strict-Transport-Security"))
+			})
+		})
+	}
 }
 
 // TestRun_TLS_Refusals checks that a wrong TLS configuration stops the start before it touches the database.

@@ -159,7 +159,11 @@ func newHandler(
 		IdleTimeout: time.Duration(cfg.SessionIdleTimeout), MaxAge: time.Duration(cfg.SessionMaxAge),
 	}
 
-	return app.NewHandler(router.Options{TrustedProxies: cfg.TrustedProxies, Dev: cfg.IsDev()}, db,
+	opts := router.Options{
+		TrustedProxies: cfg.TrustedProxies, Dev: cfg.IsDev(), HSTSMaxAge: time.Duration(cfg.HSTSMaxAge),
+	}
+
+	return app.NewHandler(opts, db,
 		app.Storage{Files: storage, MaxPackageSize: int64(cfg.MaxPackageSize)},
 		app.Secrets{APIKeyPepper: cfg.APIKeyPepper, SigningKeys: signingKeys}, sessionLifetimes,
 		log, tel.MeterProvider(), tel.TracerProvider())

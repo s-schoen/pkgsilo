@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -27,6 +28,9 @@ type Options struct {
 	TrustedProxies []netip.Prefix
 	// Dev prints the stack traces of recovered panics in a readable form instead of logging them.
 	Dev bool
+	// HSTSMaxAge is the max-age of the Strict-Transport-Security header of every response, for a server that
+	// terminates TLS itself. Zero sends no header.
+	HSTSMaxAge time.Duration
 	// UnmeasuredPaths are the paths whose requests aren't measured and get no span, such as the
 	// health check, which would only measure the health checker. A path matches with a trailing
 	// slash too, since a subrouter mounted at it serves both.
@@ -61,6 +65,9 @@ func New(
 	r.Use(middleware.RequestLogger(logger))
 	r.Use(middleware.Recoverer(logger, opts.Dev))
 	r.Use(middleware.SecurityHeaders)
+	if opts.HSTSMaxAge > 0 {
+		r.Use(middleware.HSTS(opts.HSTSMaxAge))
+	}
 
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		forgetRoute(req)

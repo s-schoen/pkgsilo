@@ -38,6 +38,9 @@ type Config struct {
 	// Both set turn HTTPS on at HTTPAddr, and both empty serve HTTP.
 	TLSCertFile string `env:"TLS_CERT_FILE"`
 	TLSKeyFile  string `env:"TLS_KEY_FILE"`
+	// HSTSMaxAge is how long browsers use only HTTPS for the host after a response, at least a second. It needs HTTPS.
+	// Zero, if HSTS_MAX_AGE is unset or empty, sends no Strict-Transport-Security header.
+	HSTSMaxAge Lifetime `env:"HSTS_MAX_AGE"`
 	// MetricsAddr is the address of the listener that serves the metrics, defaultMetricsAddr if
 	// METRICS_ADDR is unset. Empty turns metrics off.
 	MetricsAddr string `env:"METRICS_ADDR"`
@@ -93,6 +96,9 @@ func Load() (Config, error) {
 	if err := cfg.checkTLS(); err != nil {
 		return Config{}, err
 	}
+	if err := cfg.checkHSTS(); err != nil {
+		return Config{}, err
+	}
 
 	// Not an envDefault, which env also applies to an empty value, the one that turns metrics off.
 	if _, set := os.LookupEnv("METRICS_ADDR"); !set {
@@ -132,6 +138,22 @@ func (c Config) checkTLS() error {
 		return errors.New("TLS_CERT_FILE is missing: TLS_KEY_FILE is set, and HTTPS needs both")
 	case c.TLSKeyFile == "" && c.TLSCertFile != "":
 		return errors.New("TLS_KEY_FILE is missing: TLS_CERT_FILE is set, and HTTPS needs both")
+	default:
+		return nil
+	}
+}
+
+// checkHSTS returns an error if HSTS_MAX_AGE is set to less than a second, which would become max-age=0 and make
+// browsers forget the policy, or without HTTPS, since RFC 6797 forbids the header over plain HTTP.
+func (c Config) checkHSTS() error {
+	switch {
+	case c.HSTSMaxAge == 0:
+		return nil
+	case time.Duration(c.HSTSMaxAge) < time.Second:
+		return fmt.Errorf("HSTS_MAX_AGE must be at least 1s, not %s", time.Duration(c.HSTSMaxAge))
+	case !c.TLSEnabled():
+		return errors.New("HSTS_MAX_AGE needs HTTPS: set TLS_CERT_FILE and TLS_KEY_FILE too, " +
+			"or let the proxy that terminates TLS send the header")
 	default:
 		return nil
 	}
