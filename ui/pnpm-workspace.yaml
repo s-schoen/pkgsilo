@@ -12,3 +12,7 @@ allowBuilds:
 auditLevel: moderate
 engineStrict: true
 pmOnFail: error
+overrides:
+  # glob 13 has known vulnerabilities and gets no fix, but the plugin still asks for it. Remove this with
+  # Storybook 11, whose @storybook/react-vite doesn't depend on the plugin.
+  "@joshwooding/vite-plugin-react-docgen-typescript>glob": ^14.0.9
