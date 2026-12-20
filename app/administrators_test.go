@@ -103,7 +103,7 @@ func TestCreateAdministrator_NewDatabase(t *testing.T) {
 	t.Parallel()
 	db := databasetest.New(t)
 
-	created, err := CreateAdministrator(t.Context(), db, ada, "correct horse")
+	created, err := CreateAdministrator(t.Context(), db, ada, "correct horse", false)
 	require.NoError(t, err)
 
 	assert.Equal(t, CreatedAdministrator{GroupName: "administrators"}, created)
@@ -113,12 +113,35 @@ func TestCreateAdministrator_NewDatabase(t *testing.T) {
 	assert.Equal(t, 1, countRows(t, db, "passwords"))
 }
 
+// assertEditedPolicyRefused asserts that checkErr, which CheckAdministratorsPolicy returned, and creating the
+// administrator grace without replaceEdited say that the policy was edited and names the groups, and that nothing of
+// grace is left behind.
+func assertEditedPolicyRefused(t *testing.T, db *sqlx.DB, checkErr error, groups []string) {
+	t.Helper()
+
+	want := &EditedPolicyError{Groups: groups}
+	assert.Equal(t, want, checkErr)
+	groupsBefore := countRows(t, db, "groups")
+
+	_, err := CreateAdministrator(t.Context(), db, grace, "battery staple", false)
+
+	assert.Equal(t, want, err)
+	_, err = FindIdentity(t.Context(), db, "grace")
+	require.ErrorIs(t, err, identityservice.ErrIdentityNotFound)
+	assert.Equal(t, groupsBefore, countRows(t, db, "groups"))
+}
+
 // TestCreateAdministrator_Existing creates the administrator ada, changes the group or the policy, and checks what
 // creating the administrator grace does.
 func TestCreateAdministrator_Existing(t *testing.T) {
 	t.Parallel()
 
 	const edited = "permit (principal, action, resource) when { false };"
+	// addComment edits the policy, which keeps granting ada's group everything.
+	addComment := func(t *testing.T, db *sqlx.DB) {
+		t.Helper()
+		exec(t, db, `UPDATE policies SET source = E'// Full access.\n' || source WHERE name = 'administrators'`)
+	}
 	tests := map[string]struct {
 		// change runs after ada was created, whose group has the ID group.
 		change func(t *testing.T, db *sqlx.DB, group uuid.UUID)
@@ -132,6 +155,10 @@ func TestCreateAdministrator_Existing(t *testing.T) {
 		wantKept bool
 		// wantReplaced reports whether the source that change left is returned as replaced.
 		wantReplaced bool
+		// wantEdited reports whether that needs replaceEdited, and fails without it.
+		wantEdited bool
+		// wantReplacedGroups are the groups that only the replaced source named.
+		wantReplacedGroups []string
 	}{
 		"original": {
 			change:        func(*testing.T, *sqlx.DB, uuid.UUID) {},
@@ -173,7 +200,20 @@ func TestCreateAdministrator_Existing(t *testing.T) {
 				t.Helper()
 				exec(t, db, `UPDATE policies SET source = $1 WHERE name = 'administrators'`, edited)
 			},
-			wantGroupName: "administrators", wantGroups: 1, wantReplaced: true,
+			wantGroupName: "administrators", wantGroups: 1, wantReplaced: true, wantEdited: true,
+		},
+		"edited policy that names the group administrators": {
+			change:        func(t *testing.T, db *sqlx.DB, _ uuid.UUID) { t.Helper(); addComment(t, db) },
+			wantGroupName: "administrators", wantGroups: 1, wantReplaced: true, wantEdited: true,
+		},
+		"edited policy that names a renamed group": {
+			change: func(t *testing.T, db *sqlx.DB, _ uuid.UUID) {
+				t.Helper()
+				addComment(t, db)
+				exec(t, db, `UPDATE groups SET name = 'admins'`)
+			},
+			wantGroupName: "administrators", wantNewGroup: true, wantGroups: 2, wantReplaced: true, wantEdited: true,
+			wantReplacedGroups: []string{"admins"},
 		},
 		"edited policy without the group administrators": {
 			change: func(t *testing.T, db *sqlx.DB, _ uuid.UUID) {
@@ -181,7 +221,7 @@ func TestCreateAdministrator_Existing(t *testing.T) {
 				exec(t, db, `UPDATE policies SET source = $1 WHERE name = 'administrators'`, edited)
 				exec(t, db, `UPDATE groups SET name = 'admins'`)
 			},
-			wantGroupName: "administrators", wantNewGroup: true, wantGroups: 2, wantReplaced: true,
+			wantGroupName: "administrators", wantNewGroup: true, wantGroups: 2, wantReplaced: true, wantEdited: true,
 		},
 		"deleted group": {
 			change: func(t *testing.T, db *sqlx.DB, group uuid.UUID) {
@@ -195,7 +235,7 @@ func TestCreateAdministrator_Existing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			db := databasetest.New(t)
-			_, err := CreateAdministrator(t.Context(), db, ada, "correct horse")
+			_, err := CreateAdministrator(t.Context(), db, ada, "correct horse", false)
 			require.NoError(t, err)
 			adaID, err := FindIdentity(t.Context(), db, "ada")
 			require.NoError(t, err)
@@ -205,10 +245,18 @@ func TestCreateAdministrator_Existing(t *testing.T) {
 			require.NoError(t, db.GetContext(t.Context(), &changed,
 				"SELECT max(source) FROM policies WHERE name = 'administrators'"))
 
-			created, err := CreateAdministrator(t.Context(), db, grace, "battery staple")
+			checkErr := CheckAdministratorsPolicy(t.Context(), db)
+			if tt.wantEdited {
+				assertEditedPolicyRefused(t, db, checkErr, tt.wantReplacedGroups)
+				assert.Equal(t, *changed, administratorsPolicy(t, db))
+			} else {
+				require.NoError(t, checkErr)
+			}
+
+			created, err := CreateAdministrator(t.Context(), db, grace, "battery staple", tt.wantEdited)
 			require.NoError(t, err)
 
-			want := CreatedAdministrator{GroupName: tt.wantGroupName}
+			want := CreatedAdministrator{GroupName: tt.wantGroupName, ReplacedGroups: tt.wantReplacedGroups}
 			if tt.wantReplaced {
 				want.ReplacedSource = changed
 			}
@@ -248,12 +296,20 @@ func TestCreateAdministrator_UsernameTaken(t *testing.T) {
 	db := databasetest.New(t)
 	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
 
-	_, err := CreateAdministrator(t.Context(), db, ada, "battery staple")
+	_, err := CreateAdministrator(t.Context(), db, ada, "battery staple", false)
 
 	require.ErrorIs(t, err, identityservice.ErrUsernameTaken)
 	assert.Equal(t, 1, countRows(t, db, "identities"))
 	assert.Equal(t, 0, countRows(t, db, "groups"))
 	assert.Equal(t, 0, countAdministratorsPolicies(t, db))
+}
+
+func TestEditedPolicyError(t *testing.T) {
+	t.Parallel()
+
+	require.EqualError(t, &EditedPolicyError{}, "the policy administrators was edited")
+	require.EqualError(t, &EditedPolicyError{Groups: []string{"ops", "a\x1b[2Kb"}},
+		`the policy administrators was edited, and replacing it may take rights from the members of "ops", "a\x1b[2Kb"`)
 }
 
 func TestCreateAdministrator_FailureLeavesNothingBehind(t *testing.T) {
@@ -262,7 +318,7 @@ func TestCreateAdministrator_FailureLeavesNothingBehind(t *testing.T) {
 	// Adding the member fails, after everything else was written.
 	exec(t, db, "ALTER TABLE group_members ADD CHECK (false)")
 
-	_, err := CreateAdministrator(t.Context(), db, ada, "correct horse")
+	_, err := CreateAdministrator(t.Context(), db, ada, "correct horse", false)
 
 	require.Error(t, err)
 	assert.Equal(t, 0, countRows(t, db, "identities"))

@@ -152,7 +152,7 @@ func createAdmin(t *testing.T, db *sqlx.DB) string {
 	t.Helper()
 
 	_, err := app.CreateAdministrator(t.Context(), db,
-		identityservice.IdentityInput{Username: "admin", DisplayName: "Administrator"}, AdminPassword)
+		identityservice.IdentityInput{Username: "admin", DisplayName: "Administrator"}, AdminPassword, false)
 	require.NoError(t, err)
 	adminID, err := app.FindIdentity(t.Context(), db, "admin")
 	require.NoError(t, err)
