@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -219,6 +220,120 @@ func TestRun_IdentityCreate_InvalidPassword(t *testing.T) {
 			assert.Zero(t, count(t, dbURL, `SELECT count(*) FROM identities`))
 		})
 	}
+}
+
+// administratorsSource returns the source of the policy administrators in the database at dbURL.
+func administratorsSource(t *testing.T, dbURL string) string {
+	t.Helper()
+
+	var source string
+	require.NoError(t, openDatabase(t, dbURL).GetContext(t.Context(), &source,
+		`SELECT source FROM policies WHERE name = 'administrators'`))
+
+	return source
+}
+
+// getIdentities requests the identities from the server at addr with the API key, and returns the body of the response.
+func getIdentities(t *testing.T, addr, apiKey string) string {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/api/v1/identities", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-Api-Key", apiKey)
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	require.NoError(t, res.Body.Close())
+	require.Equal(t, http.StatusOK, res.StatusCode)
+
+	return string(body)
+}
+
+// TestRun_IdentityCreate_Admin checks the output in a group of any name, and that a taken username isn't promoted.
+func TestRun_IdentityCreate_Admin(t *testing.T) {
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	migrate(t, "up")
+
+	code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword), "create", "ada", "--admin", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "Created the identity ada in the group \"administrators\".\n", stdout)
+	assert.Empty(t, stderr)
+
+	_, err := openDatabase(t, dbURL).ExecContext(t.Context(), `UPDATE groups SET name = 'Site admins'`)
+	require.NoError(t, err)
+	code, stdout, stderr = runIdentity(t, strings.NewReader(testPassword),
+		"create", "grace", "--admin", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "Created the identity grace in the group \"Site admins\".\n", stdout)
+	assert.Empty(t, stderr)
+
+	code, _, stderr = runIdentity(t, strings.NewReader(testPassword), "create", "bot", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	code, stdout, stderr = runIdentity(t, failingReader{t}, "create", "bot", "--admin", "--password-stdin")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "create identity bot: username already taken\n", stderr)
+	assert.Empty(t, stdout)
+	assert.Equal(t, 1, count(t, dbURL, `SELECT count(*) FROM groups`))
+	assert.Equal(t, 2, count(t, dbURL, `SELECT count(*) FROM group_members`))
+}
+
+// TestRun_IdentityCreate_Admin_ReplacesPolicy checks that the old source goes to stderr, and that a running server
+// applies the new one at the next request, also to a member that the group already had.
+func TestRun_IdentityCreate_Admin_ReplacesPolicy(t *testing.T) {
+	const edited = "// Nobody.\nforbid (principal, action, resource) when { false };"
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	addr := setServerEnv(t, dbURL)
+	migrate(t, "up")
+	code, _, stderr := runIdentity(t, strings.NewReader(testPassword), "create", "ada", "--admin", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	original := administratorsSource(t, dbURL)
+	_, err := openDatabase(t, dbURL).ExecContext(t.Context(),
+		`UPDATE policies SET source = $1 WHERE name = 'administrators'`, edited)
+	require.NoError(t, err)
+	adaKey := createAPIKey(t, dbURL, "ada")
+
+	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+		// The other policies let ada read only itself. The request also makes the server load the edited policy.
+		require.NotContains(t, getIdentities(t, addr, adaKey), `"read-by-admins-only"`)
+
+		code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword),
+			"create", "grace", "--display-name", "read-by-admins-only", "--admin", "--password-stdin")
+
+		require.Equal(t, 0, code, stderr)
+		assert.Equal(t, "Created the identity grace in the group \"administrators\".\n", stdout)
+		assert.Equal(t, "Replaced the policy administrators, which was edited or whose group is gone. "+
+			"Its old source was:\n\n"+edited+"\n", stderr)
+		assert.Equal(t, original, administratorsSource(t, dbURL))
+		assert.Contains(t, getIdentities(t, addr, adaKey), `"read-by-admins-only"`)
+		assert.Contains(t, getIdentities(t, addr, createAPIKey(t, dbURL, "grace")), `"ada"`)
+	})
+}
+
+// TestRun_IdentityCreate_Admin_FailurePrintsNoNote checks that the note is only printed once the policy is replaced.
+func TestRun_IdentityCreate_Admin_FailurePrintsNoNote(t *testing.T) {
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	migrate(t, "up")
+	db := openDatabase(t, dbURL)
+	// Adding the member, which comes after the policy, fails.
+	_, err := db.ExecContext(t.Context(), `
+		INSERT INTO policies (id, name, source, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, 'administrators', 'permit (principal, action, resource);', $1, $1, now(), now())`, uuid.New())
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `ALTER TABLE group_members ADD CHECK (false)`)
+	require.NoError(t, err)
+
+	code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword), "create", "ada", "--admin", "--password-stdin")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "create administrator ada: add group member")
+	assert.NotContains(t, stderr, "Replaced")
+	assert.Empty(t, stdout)
+	assert.Equal(t, "permit (principal, action, resource);", administratorsSource(t, dbURL))
+	assert.Zero(t, count(t, dbURL, `SELECT count(*) FROM identities`))
 }
 
 func TestRun_IdentityCreate_WithoutDatabaseURL(t *testing.T) {

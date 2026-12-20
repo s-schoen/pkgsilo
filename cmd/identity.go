@@ -34,31 +34,35 @@ func newIdentityCreateCommand() *cobra.Command {
 	const displayNameFlag = "display-name"
 	var (
 		displayName   string
+		admin         bool
 		passwordStdin bool
 	)
 	cmd := &cobra.Command{
 		Use:   "create <username>",
 		Short: "Create an identity with a password",
-		Long:  "Creates an identity and asks for its password, or reads it from stdin with --" + passwordStdinFlag + ".",
-		Args:  cobra.ExactArgs(1),
+		Long: "Creates an identity and asks for its password, or reads it from stdin with --" + passwordStdinFlag + ". " +
+			"With --admin, the identity joins the group that the policy administrators grants everything. The group and " +
+			"the policy are created if they are missing, and a policy that was edited is replaced.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			in := identityservice.IdentityInput{Username: args[0], DisplayName: displayName}
 			if !cmd.Flags().Changed(displayNameFlag) {
 				in.DisplayName = in.Username
 			}
 
-			return createIdentity(cmd, in, passwordStdin)
+			return createIdentity(cmd, in, admin, passwordStdin)
 		},
 	}
 	cmd.Flags().StringVar(&displayName, displayNameFlag, "", "the human-readable `name` (default: the username)")
+	cmd.Flags().BoolVar(&admin, "admin", false, "make the identity an administrator, who may do everything")
 	addPasswordStdinFlag(cmd, &passwordStdin)
 
 	return cmd
 }
 
-// createIdentity creates the identity in with the password that cmd reads, and prints that it did. Everything that can
-// be checked without the password is checked before it's asked for.
-func createIdentity(cmd *cobra.Command, in identityservice.IdentityInput, passwordStdin bool) error {
+// createIdentity creates the identity in with the password that cmd reads, as an administrator if admin is set, and
+// prints that it did. Everything that can be checked without the password is checked before it's asked for.
+func createIdentity(cmd *cobra.Command, in identityservice.IdentityInput, admin, passwordStdin bool) error {
 	if err := validation.Validate(in.Username, identityservice.UsernameRules...); err != nil {
 		return fmt.Errorf("invalid username: %w", err)
 	}
@@ -75,6 +79,9 @@ func createIdentity(cmd *cobra.Command, in identityservice.IdentityInput, passwo
 		if err != nil {
 			return err
 		}
+		if admin {
+			return createAdministrator(cmd, db, in, password)
+		}
 		if err := app.CreateIdentity(cmd.Context(), db, in, password); err != nil {
 			return fmt.Errorf("create identity %s: %w", in.Username, err)
 		}
@@ -85,6 +92,32 @@ func createIdentity(cmd *cobra.Command, in identityservice.IdentityInput, passwo
 
 		return nil
 	})
+}
+
+// createAdministrator creates the identity in with the password as an administrator, and prints that it did. If that
+// replaced the policy administrators, it prints the old source to stderr, since policies have no history.
+func createAdministrator(cmd *cobra.Command, db *sqlx.DB, in identityservice.IdentityInput, password string) error {
+	created, err := app.CreateAdministrator(cmd.Context(), db, in, password)
+	if err != nil {
+		return fmt.Errorf("create administrator %s: %w", in.Username, err)
+	}
+
+	// Before the result, so that a closed stdout can't lose the old source.
+	if created.ReplacedSource != nil {
+		_, err := fmt.Fprintf(cmd.ErrOrStderr(),
+			"Replaced the policy administrators, which was edited or whose group is gone. Its old source was:\n\n%s\n",
+			*created.ReplacedSource)
+		if err != nil {
+			return fmt.Errorf("print the replaced policy: %w", err)
+		}
+	}
+
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Created the identity %s in the group %q.\n", in.Username, created.GroupName)
+	if err != nil {
+		return fmt.Errorf("print the result: %w", err)
+	}
+
+	return nil
 }
 
 // newIdentitySetPasswordCommand returns the command identity set-password, which sets the password of an identity.

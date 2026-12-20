@@ -1,0 +1,220 @@
+package app
+
+import (
+	"testing"
+	"uuid"
+
+	"github.com/jmoiron/sqlx"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric/noop"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
+
+	"pkgsilo/core/authz"
+	identityservice "pkgsilo/feature/identity/service"
+	"pkgsilo/test/databasetest"
+)
+
+var grace = identityservice.IdentityInput{Username: "grace", DisplayName: "Grace Hopper"}
+
+// exec runs the statement, which must succeed.
+func exec(t *testing.T, db *sqlx.DB, query string, args ...any) {
+	t.Helper()
+
+	_, err := db.ExecContext(t.Context(), query, args...)
+	require.NoError(t, err)
+}
+
+// administratorsPolicy returns the source of the policy administrators.
+func administratorsPolicy(t *testing.T, db *sqlx.DB) string {
+	t.Helper()
+
+	var source string
+	require.NoError(t, db.GetContext(t.Context(), &source, "SELECT source FROM policies WHERE name = 'administrators'"))
+
+	return source
+}
+
+// mayDoEverything reports whether the policies allow the identity an action that only the policy administrators grants.
+func mayDoEverything(t *testing.T, db *sqlx.DB, identity uuid.UUID) bool {
+	t.Helper()
+
+	decider, err := authz.New(db, noop.NewMeterProvider(), tracenoop.NewTracerProvider()).For(t.Context(), identity)
+	require.NoError(t, err)
+	can, err := decider.Can(authz.NewAction("other:anything"), authz.Resource{Type: "Other", ID: uuid.New()})
+	require.NoError(t, err)
+
+	return can
+}
+
+func TestCreateAdministrator_NewDatabase(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+
+	created, err := CreateAdministrator(t.Context(), db, ada, "correct horse")
+	require.NoError(t, err)
+
+	assert.Equal(t, CreatedAdministrator{GroupName: "administrators"}, created)
+	id, err := FindIdentity(t.Context(), db, "ada")
+	require.NoError(t, err)
+	assertAdministrator(t, db, id)
+	assert.Equal(t, 1, countRows(t, db, "passwords"))
+}
+
+// TestCreateAdministrator_Existing creates the administrator ada, changes the group or the policy, and checks what
+// creating the administrator grace does.
+func TestCreateAdministrator_Existing(t *testing.T) {
+	t.Parallel()
+
+	const edited = "permit (principal, action, resource) when { false };"
+	tests := map[string]struct {
+		// change runs after ada was created, whose group has the ID group.
+		change func(t *testing.T, db *sqlx.DB, group uuid.UUID)
+		// wantGroupName is the name of the group that grace joins.
+		wantGroupName string
+		// wantNewGroup reports whether that is a new group, with grace alone, rather than ada's.
+		wantNewGroup bool
+		// wantGroups is the number of groups afterwards.
+		wantGroups int
+		// wantKept reports whether the policy stays as it is.
+		wantKept bool
+		// wantReplaced reports whether the source that change left is returned as replaced.
+		wantReplaced bool
+	}{
+		"original": {
+			change:        func(*testing.T, *sqlx.DB, uuid.UUID) {},
+			wantGroupName: "administrators", wantGroups: 1, wantKept: true,
+		},
+		"original with whitespace": {
+			change: func(t *testing.T, db *sqlx.DB, _ uuid.UUID) {
+				t.Helper()
+				exec(t, db, `UPDATE policies SET source = E'\n ' || source || E' \r\n' WHERE name = 'administrators'`)
+			},
+			wantGroupName: "administrators", wantGroups: 1, wantKept: true,
+		},
+		"renamed group": {
+			change: func(t *testing.T, db *sqlx.DB, _ uuid.UUID) {
+				t.Helper()
+				exec(t, db, `UPDATE groups SET name = 'admins'`)
+			},
+			wantGroupName: "admins", wantGroups: 1, wantKept: true,
+		},
+		"renamed group next to another administrators": {
+			change: func(t *testing.T, db *sqlx.DB, _ uuid.UUID) {
+				t.Helper()
+				exec(t, db, `UPDATE groups SET name = 'admins'`)
+				exec(t, db, `
+					INSERT INTO groups (id, name, created_by, updated_by, created_at, updated_at)
+					VALUES ($1, 'administrators', $1, $1, now(), now())`, uuid.New())
+			},
+			wantGroupName: "admins", wantGroups: 2, wantKept: true,
+		},
+		"missing policy": {
+			change: func(t *testing.T, db *sqlx.DB, _ uuid.UUID) {
+				t.Helper()
+				exec(t, db, `DELETE FROM policies WHERE name = 'administrators'`)
+			},
+			wantGroupName: "administrators", wantGroups: 1,
+		},
+		"edited policy": {
+			change: func(t *testing.T, db *sqlx.DB, _ uuid.UUID) {
+				t.Helper()
+				exec(t, db, `UPDATE policies SET source = $1 WHERE name = 'administrators'`, edited)
+			},
+			wantGroupName: "administrators", wantGroups: 1, wantReplaced: true,
+		},
+		"edited policy without the group administrators": {
+			change: func(t *testing.T, db *sqlx.DB, _ uuid.UUID) {
+				t.Helper()
+				exec(t, db, `UPDATE policies SET source = $1 WHERE name = 'administrators'`, edited)
+				exec(t, db, `UPDATE groups SET name = 'admins'`)
+			},
+			wantGroupName: "administrators", wantNewGroup: true, wantGroups: 2, wantReplaced: true,
+		},
+		"deleted group": {
+			change: func(t *testing.T, db *sqlx.DB, group uuid.UUID) {
+				t.Helper()
+				exec(t, db, `DELETE FROM groups WHERE id = $1`, group)
+			},
+			wantGroupName: "administrators", wantNewGroup: true, wantGroups: 1, wantReplaced: true,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := databasetest.New(t)
+			_, err := CreateAdministrator(t.Context(), db, ada, "correct horse")
+			require.NoError(t, err)
+			adaID, err := FindIdentity(t.Context(), db, "ada")
+			require.NoError(t, err)
+			adaGroup := administratorsGroup(t, db)
+			tt.change(t, db, adaGroup)
+			var changed *string
+			require.NoError(t, db.GetContext(t.Context(), &changed,
+				"SELECT max(source) FROM policies WHERE name = 'administrators'"))
+
+			created, err := CreateAdministrator(t.Context(), db, grace, "battery staple")
+			require.NoError(t, err)
+
+			want := CreatedAdministrator{GroupName: tt.wantGroupName}
+			if tt.wantReplaced {
+				want.ReplacedSource = changed
+			}
+			assert.Equal(t, want, created)
+			assert.Equal(t, tt.wantGroups, countRows(t, db, "groups"))
+
+			graceID, err := FindIdentity(t.Context(), db, "grace")
+			require.NoError(t, err)
+			group, members := adaGroup, []uuid.UUID{adaID, graceID}
+			if tt.wantNewGroup {
+				group, members = administratorsGroup(t, db), []uuid.UUID{graceID}
+				assert.NotEqual(t, adaGroup, group)
+			}
+			assert.ElementsMatch(t, members, groupMembers(t, db, group))
+			var memberships int
+			require.NoError(t, db.GetContext(t.Context(), &memberships,
+				"SELECT count(*) FROM group_members WHERE identity_id = $1", graceID))
+			assert.Equal(t, 1, memberships, "grace must join no other group")
+
+			if tt.wantKept {
+				require.NotNil(t, changed)
+				assert.Equal(t, *changed, administratorsPolicy(t, db))
+			} else {
+				assert.Equal(t, `permit (principal in Group::"`+group.String()+`", action, resource);`,
+					administratorsPolicy(t, db))
+			}
+			assert.True(t, mayDoEverything(t, db, graceID))
+			assert.Equal(t, !tt.wantNewGroup, mayDoEverything(t, db, adaID))
+		})
+	}
+}
+
+// TestCreateAdministrator_UsernameTaken checks that an existing identity isn't promoted, and that the group and the
+// policy, which the command would otherwise create, stay missing.
+func TestCreateAdministrator_UsernameTaken(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+
+	_, err := CreateAdministrator(t.Context(), db, ada, "battery staple")
+
+	require.ErrorIs(t, err, identityservice.ErrUsernameTaken)
+	assert.Equal(t, 1, countRows(t, db, "identities"))
+	assert.Equal(t, 0, countRows(t, db, "groups"))
+	assert.Equal(t, 0, countAdministratorsPolicies(t, db))
+}
+
+func TestCreateAdministrator_FailureLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	// Adding the member fails, after everything else was written.
+	exec(t, db, "ALTER TABLE group_members ADD CHECK (false)")
+
+	_, err := CreateAdministrator(t.Context(), db, ada, "correct horse")
+
+	require.Error(t, err)
+	assert.Equal(t, 0, countRows(t, db, "identities"))
+	assert.Equal(t, 0, countRows(t, db, "passwords"))
+	assert.Equal(t, 0, countRows(t, db, "groups"))
+	assert.Equal(t, 0, countAdministratorsPolicies(t, db))
+}

@@ -55,16 +55,8 @@ func CreateIdentity(ctx context.Context, db *sqlx.DB, in identityservice.Identit
 	// Does nothing once the transaction is committed.
 	defer func() { _ = tx.Rollback() }()
 
-	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(tx), authz.AllowAll())
-	identity, err := identities.Create(ctx, audit.SystemActor(), in)
-	if err != nil {
-		return err //nolint:wrapcheck // The service's error says what failed.
-	}
-
-	_, err = newSystemPasswordService(tx).Set(ctx, audit.SystemActor(), identity.ID,
-		passwordservice.PasswordInput{NewPassword: password})
-	if err != nil {
-		return err //nolint:wrapcheck // The service's error says what failed.
+	if _, err := createIdentity(ctx, tx, in, password); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -72,6 +64,25 @@ func CreateIdentity(ctx context.Context, db *sqlx.DB, in identityservice.Identit
 	}
 
 	return nil
+}
+
+// createIdentity creates an identity with the password in tx, as pkgsilo itself, and returns its ID.
+func createIdentity(
+	ctx context.Context, tx *sqlx.Tx, in identityservice.IdentityInput, password string,
+) (uuid.UUID, error) {
+	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(tx), authz.AllowAll())
+	identity, err := identities.Create(ctx, audit.SystemActor(), in)
+	if err != nil {
+		return uuid.UUID{}, err //nolint:wrapcheck // The service's error says what failed.
+	}
+
+	_, err = newSystemPasswordService(tx).Set(ctx, audit.SystemActor(), identity.ID,
+		passwordservice.PasswordInput{NewPassword: password})
+	if err != nil {
+		return uuid.UUID{}, err //nolint:wrapcheck // The service's error says what failed.
+	}
+
+	return identity.ID, nil
 }
 
 // SetPassword sets the password of the identity, also a first one, and ends its sessions, in one transaction, as
