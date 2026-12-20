@@ -47,17 +47,17 @@ var (
 		"createdAt": "2026-10-24T10:00:00.123456Z",
 		"allowedActions": ["apikey:delete"]
 	}`
-	// bootstrap is an API key that never expires and that the actor may read only the name and expiry of: its
+	// deploy is an API key that never expires and that the actor may read only the name and expiry of: its
 	// expiry is a visible null, its last use is hidden. The actor may not delete it.
-	bootstrap = service.APIKey{
+	deploy = service.APIKey{
 		ID:             uuid.MustParse("9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d"),
-		Name:           authz.Visible("bootstrap"),
+		Name:           authz.Visible("deploy"),
 		ExpiresAt:      authz.Visible[*time.Time](nil),
 		AllowedActions: authz.AllowedActions{},
 	}
-	bootstrapJSON = `{
+	deployJSON = `{
 		"id": "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
-		"name": "bootstrap",
+		"name": "deploy",
 		"expiresAt": null,
 		"allowedActions": []
 	}`
@@ -123,8 +123,8 @@ func TestTools_List(t *testing.T) {
 	}{
 		{
 			name: "defaults", args: `{` + identityArg + `}`, offset: 0, limit: 50,
-			page: pagination.Page[service.APIKey]{Items: []service.APIKey{ci, bootstrap}},
-			want: `{"items":[` + ciJSON + `,` + bootstrapJSON + `]}`,
+			page: pagination.Page[service.APIKey]{Items: []service.APIKey{ci, deploy}},
+			want: `{"items":[` + ciJSON + `,` + deployJSON + `]}`,
 		},
 		{
 			name: "more follow", args: `{` + identityArg + `,"limit":1}`, offset: 0, limit: 1,
@@ -133,8 +133,8 @@ func TestTools_List(t *testing.T) {
 		},
 		{
 			name: "last page", args: `{` + identityArg + `,"offset":1,"limit":1}`, offset: 1, limit: 1,
-			page: pagination.Page[service.APIKey]{Items: []service.APIKey{bootstrap}},
-			want: `{"items":[` + bootstrapJSON + `]}`,
+			page: pagination.Page[service.APIKey]{Items: []service.APIKey{deploy}},
+			want: `{"items":[` + deployJSON + `]}`,
 		},
 		{
 			name: "empty", args: `{` + identityArg + `,"offset":5}`, offset: 5, limit: 50,
@@ -162,7 +162,7 @@ func TestTools_Get(t *testing.T) {
 		want string
 	}{
 		{name: "readable", key: ci, want: ciJSON},
-		{name: "partly hidden", key: bootstrap, want: bootstrapJSON},
+		{name: "partly hidden", key: deploy, want: deployJSON},
 		{
 			name: "expiry hidden",
 			key:  service.APIKey{ID: ci.ID, Name: ci.Name, LastUsedAt: ci.LastUsedAt},

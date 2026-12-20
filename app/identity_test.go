@@ -18,6 +18,20 @@ import (
 
 var ada = identityservice.IdentityInput{Username: "ada", DisplayName: "Ada Lovelace"}
 
+func TestHasIdentities(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+
+	has, err := HasIdentities(t.Context(), db)
+	require.NoError(t, err)
+	assert.False(t, has)
+
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+	has, err = HasIdentities(t.Context(), db)
+	require.NoError(t, err)
+	assert.True(t, has)
+}
+
 func TestCreateIdentity(t *testing.T) {
 	t.Parallel()
 	db := databasetest.New(t)

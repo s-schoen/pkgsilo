@@ -63,14 +63,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// runServer starts the server, configured by the environment, and serves until ctx is canceled.
-func runServer(ctx context.Context) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("load config: %w", err)
-	}
-
-	log := logger.New(os.Stderr, logger.Options{Dev: cfg.IsDev(), Level: cfg.LogLevel})
+// runServer starts the server, configured by cfg and logging to logOutput, and serves until ctx is canceled.
+func runServer(ctx context.Context, cfg config.Config, logOutput io.Writer) error {
+	log := logger.New(logOutput, logger.Options{Dev: cfg.IsDev(), Level: cfg.LogLevel})
 	// Only for third-party code logging through slog: our own code uses the injected logger.
 	slog.SetDefault(log)
 
@@ -111,7 +106,7 @@ func runServer(ctx context.Context) error {
 	}
 	defer closeLogged(log, "storage", storage.Close)
 
-	if err := bootstrap(ctx, db, cfg.APIKeyPepper, log); err != nil {
+	if err := warnWithoutIdentities(ctx, db, log); err != nil {
 		return err
 	}
 
@@ -200,16 +195,15 @@ func openSigningKeys(
 	return box, nil
 }
 
-// bootstrap seeds an empty database with app.Bootstrap and logs the bootstrap key that it creates.
-func bootstrap(ctx context.Context, db *sqlx.DB, apiKeyPepper []byte, log *slog.Logger) error {
-	apiKey, err := app.Bootstrap(ctx, db, apiKeyPepper)
+// warnWithoutIdentities logs how to create an administrator if db has no identities.
+func warnWithoutIdentities(ctx context.Context, db *sqlx.DB, log *slog.Logger) error {
+	exist, err := app.HasIdentities(ctx, db)
 	if err != nil {
-		return fmt.Errorf("bootstrap: %w", err)
+		return fmt.Errorf("check for identities: %w", err)
 	}
-	if apiKey != "" {
-		log.WarnContext(ctx,
-			"created identity admin with an api key that never expires: create your own key and delete this one",
-			"api_key", apiKey)
+	if !exist {
+		log.WarnContext(ctx, "nobody can log in, since there are no identities: "+
+			"create an administrator with `pkgsilo identity create <username> --admin`")
 	}
 
 	return nil

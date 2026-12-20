@@ -23,13 +23,18 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"pkgsilo/app"
+	"pkgsilo/core/audit"
+	"pkgsilo/core/authz"
 	"pkgsilo/core/logger"
 	"pkgsilo/core/router"
 	"pkgsilo/core/secretbox"
 	"pkgsilo/core/telemetry"
 	apikeyapi "pkgsilo/feature/apikey/api"
+	apikeyrepo "pkgsilo/feature/apikey/repository"
+	apikeyservice "pkgsilo/feature/apikey/service"
 	groupapi "pkgsilo/feature/group/api"
 	identityapi "pkgsilo/feature/identity/api"
+	identityservice "pkgsilo/feature/identity/service"
 	sessionapi "pkgsilo/feature/session/api"
 	sessionservice "pkgsilo/feature/session/service"
 	"pkgsilo/test/apitest"
@@ -49,6 +54,9 @@ const (
 	sessionCookie = "__Host-session"
 )
 
+// AdminPassword is the password of the identity admin, which the client of New authenticates as.
+const AdminPassword = "admin-password"
+
 // MaxPackageSize is the size of the largest package that the application accepts.
 const MaxPackageSize = 1 << 20
 
@@ -57,8 +65,8 @@ const MaxPackageSize = 1 << 20
 var DefaultSessionLifetimes = sessionservice.Lifetimes{IdleTimeout: time.Hour, MaxAge: 24 * time.Hour}
 
 // New returns a client for the application, wired as cmd/main.go serves it with metrics disabled, on a
-// new database with all migrations applied and the first start done. The client authenticates as its
-// identity admin: use its Anonymous method for requests without a credential. It checks every response
+// new database with all migrations applied and the administrator admin, whose password is AdminPassword. The
+// client authenticates as admin: use its Anonymous method for requests without a credential. It checks every response
 // against the OpenAPI document, as apitest.Client.WithDocument does. The application logs to
 // the test's output, which is shown for failed tests and with -v. New skips the test in short mode.
 func New(t *testing.T) *apitest.Client {
@@ -120,7 +128,7 @@ func NewInstance(t *testing.T, api *apitest.Client, db *sqlx.DB) *apitest.Client
 }
 
 // newApp returns a client for the application on a new database with all migrations applied and the
-// first start done, storing its files in storageDir, and that database. The client authenticates as admin and
+// administrator admin, storing its files in storageDir, and that database. The client authenticates as admin and
 // checks every response against the OpenAPI document of the application. As in cmd/main.go, the application
 // and its database record their metrics with meterProvider and create their spans with
 // tracerProvider.
@@ -131,13 +139,30 @@ func newApp(
 
 	db := databasetest.NewWithProviders(t, meterProvider, tracerProvider)
 
-	key, err := app.Bootstrap(t.Context(), db, []byte(apiKeyPepper))
-	require.NoError(t, err)
-
+	key := createAdmin(t, db)
 	client := apitest.NewClient(t, newHandler(t, db, storageDir, meterProvider, tracerProvider)).
 		WithDocument(app.Docs().JSON())
 
 	return client.WithHeader(apiKeyHeader, key), db
+}
+
+// createAdmin creates the administrator admin in db, as pkgsilo identity create admin --admin does, with the
+// password AdminPassword and an API key that never expires, which it returns.
+func createAdmin(t *testing.T, db *sqlx.DB) string {
+	t.Helper()
+
+	_, err := app.CreateAdministrator(t.Context(), db,
+		identityservice.IdentityInput{Username: "admin", DisplayName: "Administrator"}, AdminPassword)
+	require.NoError(t, err)
+	adminID, err := app.FindIdentity(t.Context(), db, "admin")
+	require.NoError(t, err)
+
+	apiKeys := apikeyservice.NewAPIKeyService(apikeyrepo.NewPostgresAPIKeyRepository(db), authz.AllowAll(),
+		authz.NewOwners(db, identityservice.Actions().Read()), []byte(apiKeyPepper))
+	created, err := apiKeys.Create(t.Context(), audit.SystemActor(), adminID, apikeyservice.APIKeyInput{Name: "test"})
+	require.NoError(t, err)
+
+	return created.Key
 }
 
 // newTelemetry returns the telemetry of an application instance with metrics on, which is shut down at the
@@ -208,7 +233,7 @@ func NewIdentity(admin *apitest.Client, username string) (identityapi.IdentityRe
 	return created, admin.WithHeader(apiKeyHeader, key.Key.Value)
 }
 
-// AdministratorsGroup returns the ID of the group administrators, which the first start created with admin
+// AdministratorsGroup returns the ID of the group administrators, which New created with admin
 // as its member and a policy that grants it everything. It finds the group by its name through the client
 // admin.
 func AdministratorsGroup(t *testing.T, admin *apitest.Client) uuid.UUID {
