@@ -26,7 +26,7 @@ fail() {
 	exit 1
 }
 
-# Prints the service's journal without the bootstrap key and the generated secrets.
+# Prints the service's journal without API keys and the generated secrets.
 print_journal() {
 	local script='s/psk_[A-Za-z0-9_-]+/psk_REDACTED/g' secret
 	if [ -e "$env_file" ]; then
@@ -147,10 +147,25 @@ assert_runs_as_pkgsilo
 page=$(curl --silent --show-error --fail --header 'Accept: text/html' "$url/")
 [[ $page == *'<div id="root">'* ]] || fail "/ doesn't serve the web UI"
 
+step "Create an administrator"
+password=$(openssl rand -hex 16)
+# The command for the operator guide, which leaves out --password-stdin: keep the two the same.
+output=$(systemd-run --quiet --pty --pipe --wait --collect --uid=pkgsilo \
+	--property=EnvironmentFile=/etc/pkgsilo/pkgsilo.env /usr/bin/pkgsilo identity create admin --admin \
+	--password-stdin <<<"$password")
+echo "$output"
+[ "$output" = 'Created the identity admin in the group "administrators".' ] || fail "identity create printed something else"
+
+step "Log in and create an API key"
+cookies=$(mktemp)
+curl --silent --show-error --fail-with-body --cookie-jar "$cookies" --output /dev/null \
+	--json "{\"username\": \"admin\", \"password\": \"$password\"}" "$url/api/v1/sessions"
+api_key=$(curl --silent --show-error --fail-with-body --cookie "$cookies" --json '{"name": "test"}' \
+	"$url/api/v1/identities/me/api-keys" | jq --raw-output '.data.key // empty')
+rm "$cookies"
+[ -n "$api_key" ] || fail "the response has no API key"
+
 step "Store a package in $default_storage"
-journalctl --sync
-api_key=$(journalctl --unit pkgsilo --output cat | jq --raw-input --raw-output 'fromjson? | .api_key? // empty')
-[ -n "$api_key" ] || fail "the journal has no bootstrap key"
 assert_stores first "$default_storage"
 
 step "Run pkgsilo migrate status"
