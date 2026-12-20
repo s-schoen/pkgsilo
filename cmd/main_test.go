@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"pkgsilo/core/config"
 	"pkgsilo/test/databasetest"
 )
 
@@ -53,37 +56,72 @@ func setServerEnv(t *testing.T, dbURL string) string {
 	return addr
 }
 
-// requireServes starts the server, waits until it's healthy at addr, and stops it.
-func requireServes(t *testing.T, addr string) {
+// requireServes starts the server, waits until it's healthy at addr, stops it, and returns its log.
+func requireServes(t *testing.T, addr string) string {
 	t.Helper()
 
-	whileServing(t, http.DefaultClient, "http://"+addr, func() {})
+	return whileServing(t, http.DefaultClient, "http://"+addr, func() {})
 }
 
-// whileServing starts the server, waits until it's healthy for client at baseURL, calls check, and stops it.
-func whileServing(t *testing.T, client *http.Client, baseURL string, check func()) {
+// whileServing starts the server, waits until it's healthy for client at baseURL, calls check, stops the server, and
+// returns its log.
+func whileServing(t *testing.T, client *http.Client, baseURL string, check func()) string {
 	t.Helper()
 
+	s := startServer(t)
+	s.waitHealthy(t, client, baseURL)
+	check()
+
+	return s.stop(t)
+}
+
+// testServer is a server that startServer started.
+type testServer struct {
+	cancel context.CancelFunc
+	// done gets the error of the server once it has stopped.
+	done chan error
+	// log may only be read once the server has stopped.
+	log *bytes.Buffer
+}
+
+// startServer starts the server, configured by the environment, which may change once startServer returns. The server
+// stops at the end of the test at the latest.
+func startServer(t *testing.T) *testServer {
+	t.Helper()
+
+	cfg, err := config.Load()
+	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- runServer(ctx) }()
+	s := &testServer{cancel: cancel, done: make(chan error, 1), log: new(bytes.Buffer)}
+	go func() { s.done <- runServer(ctx, cfg, io.MultiWriter(os.Stderr, s.log)) }()
+
+	return s
+}
+
+// waitHealthy waits until the server is healthy for client at baseURL.
+func (s *testServer) waitHealthy(t *testing.T, client *http.Client, baseURL string) {
+	t.Helper()
 
 	deadline := time.After(30 * time.Second)
 	for !healthy(t, client, baseURL) {
 		select {
-		case err := <-done:
+		case err := <-s.done:
 			require.FailNow(t, "the server stopped", "error: %v", err)
 		case <-deadline:
 			require.FailNow(t, "the server isn't healthy in time")
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
 
-	check()
+// stop stops the server, which must not fail, and returns its log.
+func (s *testServer) stop(t *testing.T) string {
+	t.Helper()
 
-	cancel()
-	require.NoError(t, <-done)
+	s.cancel()
+	require.NoError(t, <-s.done)
+
+	return s.log.String()
 }
 
 // healthy reports whether the server at baseURL answers the health check of client with 200.
@@ -113,6 +151,42 @@ func TestRunServer_MigrateOnStart(t *testing.T) {
 
 	t.Setenv("MIGRATE_ON_START", "false")
 	requireServes(t, addr)
+}
+
+// TestRunServer_WarnsWithoutIdentities checks that every start without identities logs how to create an administrator,
+// and creates nothing itself, and that a start with an identity doesn't.
+func TestRunServer_WarnsWithoutIdentities(t *testing.T) {
+	const command = "`pkgsilo identity create <username> --admin`"
+	dbURL := databasetest.NewEmptyURL(t)
+	addr := setServerEnv(t, dbURL)
+	t.Setenv("MIGRATE_ON_START", "true")
+
+	assert.Equal(t, 1, strings.Count(requireServes(t, addr), command))
+	assert.Equal(t, 1, strings.Count(requireServes(t, addr), command))
+	for _, table := range []string{"identities", "groups", "api_keys"} {
+		assert.Zero(t, count(t, dbURL, "SELECT count(*) FROM "+table), table)
+	}
+
+	code, _, stderr := runIdentity(t, strings.NewReader(testPassword), "create", "ada", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	assert.NotContains(t, requireServes(t, addr), command)
+}
+
+// TestRunServer_ConcurrentFirstStarts checks that two servers that start at once on an empty database, which both
+// migrate, both come up.
+func TestRunServer_ConcurrentFirstStarts(t *testing.T) {
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("MIGRATE_ON_START", "true")
+
+	firstAddr := setServerEnv(t, dbURL)
+	first := startServer(t)
+	secondAddr := setServerEnv(t, dbURL)
+	second := startServer(t)
+
+	first.waitHealthy(t, http.DefaultClient, "http://"+firstAddr)
+	second.waitHealthy(t, http.DefaultClient, "http://"+secondAddr)
+	first.stop(t)
+	second.stop(t)
 }
 
 func TestRun_MigrateOnStartOff_Pending(t *testing.T) {

@@ -604,7 +604,7 @@ func TestAPIKeys_CreateUnreadable(t *testing.T) {
 // TestAuthentication_Required sends requests without a credential:
 //
 //  1. To every route of the identities, their API keys and the groups: 401 with the challenge.
-//  2. To the identities again, as the first start's admin: only admin exists, so nothing was created.
+//  2. To the identities again, as admin: only admin exists, so nothing was created.
 func TestAuthentication_Required(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -780,47 +780,30 @@ func TestAuthentication_ExpiredKeyStopsWorking(t *testing.T) {
 	}
 }
 
-// TestAuthentication_FirstStart checks what the first start leaves behind, and that its key can be
-// replaced as its log message asks:
+// TestAuthentication_FirstAPIKey checks the way from a new administrator, whom pkgsilo identity create --admin gives
+// only a password, to an API key:
 //
-//  1. List the identities: admin alone, attributed to pkgsilo itself.
-//  2. List admin's keys: bootstrap alone, which never expires, attributed to pkgsilo itself and last
-//     used by these requests.
-//  3. Create a key of admin with the bootstrap key: 201, attributed to admin.
-//  4. Delete the bootstrap key with the new key: 204.
-//  5. Use both: 401 with the challenge for the bootstrap key, and the new key still works.
-func TestAuthentication_FirstStart(t *testing.T) {
+//  1. Log in as admin with the password: a session.
+//  2. With the session, create an API key of /identities/me: 201, attributed to admin.
+//  3. With the key, list the identities: admin alone, attributed to pkgsilo itself.
+func TestAuthentication_FirstAPIKey(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
 
-	// 1. List the identities.
-	identities := api.Get(identitiesPath).DecodeCollection[identity](http.StatusOK).Data
+	// 1. Log in.
+	session, asSession := apptest.LogIn(t, api, "admin", apptest.AdminPassword)
+
+	// 2. Create a key.
+	created := createKey(asSession, identitiesPath+"/me/api-keys", "first")
+	assert.Equal(t, session.IdentityID, created.CreatedBy)
+
+	// 3. List the identities.
+	asKey := api.Anonymous().WithHeader("X-API-Key", created.Key.Value)
+	identities := asKey.Get(identitiesPath).DecodeCollection[identity](http.StatusOK).Data
 	require.Len(t, identities, 1)
-	admin := identities[0]
-	assert.Equal(t, envelope.Visible("admin"), admin.Username)
-	assert.Equal(t, envelope.Visible(uuid.Nil()), admin.CreatedBy)
-
-	// 2. List admin's keys.
-	keysPath := identitiesPath + "/" + admin.ID.String() + "/api-keys"
-	keys := api.Get(keysPath).DecodeCollection[apiKey](http.StatusOK).Data
-	require.Len(t, keys, 1)
-	bootstrap := keys[0]
-	assert.Equal(t, envelope.Visible("bootstrap"), bootstrap.Name)
-	assert.Equal(t, envelope.Visible[*time.Time](nil), bootstrap.ExpiresAt)
-	assert.NotNil(t, bootstrap.LastUsedAt.Value)
-	assert.Equal(t, envelope.Visible(uuid.Nil()), bootstrap.CreatedBy)
-
-	// 3. Create a key.
-	own := createKey(api, keysPath, "own")
-	assert.Equal(t, envelope.Visible(admin.ID), own.CreatedBy)
-
-	// 4. Delete the bootstrap key.
-	asOwn := api.WithHeader("X-API-Key", own.Key.Value)
-	asOwn.Delete(keysPath + "/" + bootstrap.ID.String()).AssertNoContent()
-
-	// 5. Use both.
-	assertUnauthorized(t, api.Get(identitiesPath))
-	asOwn.Get(identitiesPath).AssertStatus(http.StatusOK)
+	assert.Equal(t, session.IdentityID, envelope.Visible(identities[0].ID))
+	assert.Equal(t, envelope.Visible("admin"), identities[0].Username)
+	assert.Equal(t, envelope.Visible(uuid.Nil()), identities[0].CreatedBy)
 }
 
 // TestAuthentication_RoutingProblems checks that authenticated requests that match no route still get

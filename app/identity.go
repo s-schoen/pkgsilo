@@ -30,6 +30,17 @@ func FindIdentity(ctx context.Context, db *sqlx.DB, username string) (uuid.UUID,
 	return identity.ID, nil
 }
 
+// HasIdentities reports whether db has any identity. Without one, nobody can log in.
+func HasIdentities(ctx context.Context, db *sqlx.DB) (bool, error) {
+	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authz.AllowAll())
+	page, err := identities.List(ctx, audit.SystemActor(), 0, 1)
+	if err != nil {
+		return false, err //nolint:wrapcheck // The service's error says what failed.
+	}
+
+	return len(page.Items) > 0, nil
+}
+
 // CheckUsernameFree returns an error wrapping identityservice.ErrUsernameTaken if an identity in db has the username.
 // The username may still be taken afterwards: it only spares an operator from typing a password in vain.
 func CheckUsernameFree(ctx context.Context, db *sqlx.DB, username string) error {

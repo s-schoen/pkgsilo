@@ -25,6 +25,47 @@ func exec(t *testing.T, db *sqlx.DB, query string, args ...any) {
 	require.NoError(t, err)
 }
 
+// countRows returns the number of rows of the table, whose name must be safe to format into a query.
+func countRows(t *testing.T, db *sqlx.DB, table string) int {
+	t.Helper()
+
+	var count int
+	require.NoError(t, db.GetContext(t.Context(), &count, "SELECT count(*) FROM "+table))
+
+	return count
+}
+
+// countAdministratorsPolicies returns the number of policies named administrators.
+func countAdministratorsPolicies(t *testing.T, db *sqlx.DB) int {
+	t.Helper()
+
+	var count int
+	require.NoError(t, db.GetContext(t.Context(), &count, "SELECT count(*) FROM policies WHERE name = 'administrators'"))
+
+	return count
+}
+
+// administratorsGroup returns the ID of the group named administrators.
+func administratorsGroup(t *testing.T, db *sqlx.DB) uuid.UUID {
+	t.Helper()
+
+	var id uuid.UUID
+	require.NoError(t, db.GetContext(t.Context(), &id, "SELECT id FROM groups WHERE name = 'administrators'"))
+
+	return id
+}
+
+// groupMembers returns the identities that are members of the group, in no particular order.
+func groupMembers(t *testing.T, db *sqlx.DB, group uuid.UUID) []uuid.UUID {
+	t.Helper()
+
+	var members []uuid.UUID
+	require.NoError(t, db.SelectContext(t.Context(), &members,
+		"SELECT identity_id FROM group_members WHERE group_id = $1", group))
+
+	return members
+}
+
 // administratorsPolicy returns the source of the policy administrators.
 func administratorsPolicy(t *testing.T, db *sqlx.DB) string {
 	t.Helper()
@@ -45,6 +86,17 @@ func mayDoEverything(t *testing.T, db *sqlx.DB, identity uuid.UUID) bool {
 	require.NoError(t, err)
 
 	return can
+}
+
+// assertAdministrator asserts that the identity is the only member of the group administrators, which the
+// policy administrators grants every action on every resource.
+func assertAdministrator(t *testing.T, db *sqlx.DB, identity uuid.UUID) {
+	t.Helper()
+
+	group := administratorsGroup(t, db)
+	assert.Equal(t, []uuid.UUID{identity}, groupMembers(t, db, group))
+	assert.Equal(t, `permit (principal in Group::"`+group.String()+`", action, resource);`, administratorsPolicy(t, db))
+	assert.True(t, mayDoEverything(t, db, identity), "the administrators policy must grant everything")
 }
 
 func TestCreateAdministrator_NewDatabase(t *testing.T) {
