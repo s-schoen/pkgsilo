@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,7 +121,7 @@ func TestRun_MigrateOnStartOff_Pending(t *testing.T) {
 	t.Setenv("MIGRATE_ON_START", "false")
 
 	var stdout, stderr bytes.Buffer
-	code := run(nil, &stdout, &stderr)
+	code := run(nil, strings.NewReader(""), &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "`pkgsilo migrate up`")
@@ -166,7 +167,7 @@ func TestRun_MigrateOnStart_Refusals(t *testing.T) {
 				require.NoError(t, err)
 
 				var stdout, stderr bytes.Buffer
-				code := run(nil, &stdout, &stderr)
+				code := run(nil, strings.NewReader(""), &stdout, &stderr)
 
 				assert.Equal(t, 1, code)
 				assert.Contains(t, stderr.String(), tt.want)

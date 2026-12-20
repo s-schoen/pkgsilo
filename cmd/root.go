@@ -18,7 +18,7 @@ func newRootCommand() *cobra.Command {
 			return runServer(cmd.Context())
 		},
 	}
-	cmd.AddCommand(newMigrateCommand())
+	cmd.AddCommand(newIdentityCommand(), newMigrateCommand())
 
 	return cmd
 }

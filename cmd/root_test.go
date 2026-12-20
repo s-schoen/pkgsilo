@@ -12,7 +12,7 @@ func TestRun_Version(t *testing.T) {
 	t.Parallel()
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--version"}, &stdout, &stderr)
+	code := run([]string{"--version"}, strings.NewReader(""), &stdout, &stderr)
 
 	assert.Equal(t, 0, code)
 	assert.Equal(t, "pkgsilo version "+version+"\n", stdout.String())
@@ -40,6 +40,12 @@ func TestRun_InvalidArguments(t *testing.T) {
 		"migrate status argument": {
 			args: []string{"migrate", "status", "1"}, want: "unknown command \"1\" for \"pkgsilo migrate status\"\n",
 		},
+		"unknown identity argument": {
+			args: []string{"identity", "unknown"}, want: "unknown command \"unknown\" for \"pkgsilo identity\"\n",
+		},
+		"identity create without username": {
+			args: []string{"identity", "create"}, want: "accepts 1 arg(s), received 0\n",
+		},
 		"completion command": {args: []string{"completion"}, want: "unknown command \"completion\" for \"pkgsilo\"\n"},
 	}
 	for name, tt := range tests {
@@ -47,7 +53,7 @@ func TestRun_InvalidArguments(t *testing.T) {
 			t.Parallel()
 
 			var stdout, stderr bytes.Buffer
-			code := run(tt.args, &stdout, &stderr)
+			code := run(tt.args, strings.NewReader(""), &stdout, &stderr)
 
 			assert.Equal(t, 1, code)
 			assert.Equal(t, tt.want, stderr.String())
@@ -61,7 +67,7 @@ func TestRun_RuntimeError(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 
 	var stdout, stderr bytes.Buffer
-	code := run(nil, &stdout, &stderr)
+	code := run(nil, strings.NewReader(""), &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, 1, strings.Count(stderr.String(), "load config: "))

@@ -1,0 +1,67 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"pkgsilo/core/audit"
+	"pkgsilo/core/authz"
+	identityrepo "pkgsilo/feature/identity/repository"
+	identityservice "pkgsilo/feature/identity/service"
+	passwordrepo "pkgsilo/feature/password/repository"
+	passwordservice "pkgsilo/feature/password/service"
+	"pkgsilo/test/databasetest"
+)
+
+var ada = identityservice.IdentityInput{Username: "ada", DisplayName: "Ada Lovelace"}
+
+func TestCreateIdentity(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	require.NoError(t, CheckUsernameFree(t.Context(), db, "ada"))
+
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+
+	require.ErrorIs(t, CheckUsernameFree(t.Context(), db, "ada"), identityservice.ErrUsernameTaken)
+	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authz.AllowAll())
+	identity, err := identities.GetByUsername(t.Context(), audit.SystemActor(), "ada")
+	require.NoError(t, err)
+	assert.Equal(t, authz.Visible("Ada Lovelace"), identity.DisplayName)
+	assert.Equal(t, authz.Visible(audit.SystemActor()), identity.CreatedBy)
+
+	verifier := passwordservice.NewVerifier(passwordrepo.NewPostgresPasswordRepository(db))
+	verified, err := verifier.Verify(t.Context(), "ada", "correct horse")
+	require.NoError(t, err)
+	assert.Equal(t, identity.ID, verified.IdentityID)
+}
+
+// TestCreateIdentity_UsernameTaken checks that a username that is taken after the check keeps its identity and
+// password.
+func TestCreateIdentity_UsernameTaken(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+
+	err := CreateIdentity(t.Context(), db, ada, "battery staple")
+
+	require.ErrorIs(t, err, identityservice.ErrUsernameTaken)
+	assert.Equal(t, 1, countRows(t, db, "identities"))
+	assert.Equal(t, 1, countRows(t, db, "passwords"))
+	verifier := passwordservice.NewVerifier(passwordrepo.NewPostgresPasswordRepository(db))
+	_, err = verifier.Verify(t.Context(), "ada", "correct horse")
+	require.NoError(t, err)
+}
+
+func TestCreateIdentity_FailureLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	// Setting the password fails, after the identity was created.
+	_, err := db.ExecContext(t.Context(), "DROP TABLE passwords")
+	require.NoError(t, err)
+
+	require.Error(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+
+	assert.Equal(t, 0, countRows(t, db, "identities"), "the identity must not survive without its password")
+}
