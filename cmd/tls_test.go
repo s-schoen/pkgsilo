@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -178,7 +179,7 @@ func TestRun_TLS_Refusals(t *testing.T) {
 			t.Setenv("TLS_KEY_FILE", tt.keyFile)
 
 			var stdout, stderr bytes.Buffer
-			code := run(nil, &stdout, &stderr)
+			code := run(nil, strings.NewReader(""), &stdout, &stderr)
 
 			assert.Equal(t, 1, code)
 			assert.Contains(t, stderr.String(), tt.want)

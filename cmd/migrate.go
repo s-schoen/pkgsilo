@@ -6,6 +6,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/spf13/cobra"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
@@ -115,6 +116,26 @@ func printStatuses(w io.Writer, statuses []migration.Status) error {
 // withMigrator calls fn with a migrator of pkgsilo's migrations, on the database that the environment configures,
 // which logs to cmd's stderr.
 func withMigrator(cmd *cobra.Command, fn func(m *migration.Migrator) error) error {
+	return withDatabase(cmd, func(_ *sqlx.DB, m *migration.Migrator) error {
+		return fn(m)
+	})
+}
+
+// withMigratedDatabase calls fn with the database that the environment configures. It fails without calling fn if
+// migrations are pending or the database is newer than pkgsilo, and never migrates.
+func withMigratedDatabase(cmd *cobra.Command, fn func(db *sqlx.DB) error) error {
+	return withDatabase(cmd, func(db *sqlx.DB, m *migration.Migrator) error {
+		if err := m.CheckNonePending(cmd.Context()); err != nil {
+			return fmt.Errorf("check migrations: %w", err)
+		}
+
+		return fn(db)
+	})
+}
+
+// withDatabase calls fn with the database that the environment configures and a migrator of pkgsilo's migrations on
+// it, which logs to cmd's stderr. Of the environment, it reads only config.Base.
+func withDatabase(cmd *cobra.Command, fn func(db *sqlx.DB, m *migration.Migrator) error) error {
 	cfg, err := config.LoadBase()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -133,5 +154,5 @@ func withMigrator(cmd *cobra.Command, fn func(m *migration.Migrator) error) erro
 		return fmt.Errorf("load migrations: %w", err)
 	}
 
-	return fn(m)
+	return fn(db, m)
 }

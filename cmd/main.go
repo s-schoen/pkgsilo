@@ -1,4 +1,4 @@
-// Command pkgsilo serves the HTTP API and the web UI, and migrates the database.
+// Command pkgsilo serves the HTTP API and the web UI, migrates the database, and manages identities.
 package main
 
 import (
@@ -39,11 +39,11 @@ const telemetryShutdownTimeout = 5 * time.Second
 var version = "dev"
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 // run executes the command line args and returns the exit code of the process. It is canceled by SIGINT and SIGTERM.
-func run(args []string, stdout, stderr io.Writer) int {
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	// Restore default signal handling once the first signal arrives, so a second one force-quits.
@@ -51,6 +51,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	cmd := newRootCommand()
 	cmd.SetArgs(args)
+	cmd.SetIn(stdin)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 	if err := cmd.ExecuteContext(ctx); err != nil {

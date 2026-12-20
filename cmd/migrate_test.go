@@ -34,7 +34,7 @@ func migrate(t *testing.T, args ...string) string {
 	t.Helper()
 
 	var stdout, stderr bytes.Buffer
-	code := run(append([]string{"migrate"}, args...), &stdout, &stderr)
+	code := run(append([]string{"migrate"}, args...), strings.NewReader(""), &stdout, &stderr)
 	require.Equal(t, 0, code, stderr.String())
 
 	return stdout.String()
@@ -44,7 +44,7 @@ func TestRun_Migrate_Usage(t *testing.T) {
 	t.Parallel()
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"migrate"}, &stdout, &stderr)
+	code := run([]string{"migrate"}, strings.NewReader(""), &stdout, &stderr)
 
 	assert.Equal(t, 0, code)
 	assert.Contains(t, stdout.String(), "pkgsilo migrate [command]")
@@ -67,7 +67,7 @@ func TestRun_MigrateUp(t *testing.T) {
 	t.Setenv("TLS_KEY_FILE", "")
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"migrate", "up"}, &stdout, &stderr)
+	code := run([]string{"migrate", "up"}, strings.NewReader(""), &stdout, &stderr)
 
 	require.Equal(t, 0, code, stderr.String())
 	assert.Empty(t, stdout.String())
@@ -83,7 +83,7 @@ func TestRun_MigrateUp_LogLevel(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "error")
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"migrate", "up"}, &stdout, &stderr)
+	code := run([]string{"migrate", "up"}, strings.NewReader(""), &stdout, &stderr)
 
 	assert.Equal(t, 0, code)
 	assert.Empty(t, stderr.String())
@@ -93,7 +93,7 @@ func TestRun_MigrateUp_WithoutDatabaseURL(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"migrate", "up"}, &stdout, &stderr)
+	code := run([]string{"migrate", "up"}, strings.NewReader(""), &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "DATABASE_URL")
@@ -129,7 +129,7 @@ func TestRun_MigrateDown_UnknownVersion(t *testing.T) {
 	t.Setenv("DATABASE_URL", databasetest.NewEmptyURL(t))
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"migrate", "down", "--to", "1"}, &stdout, &stderr)
+	code := run([]string{"migrate", "down", "--to", "1"}, strings.NewReader(""), &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "this version of pkgsilo has no migration 1")
@@ -163,7 +163,7 @@ func TestRun_MigrateStatus_NewerDatabase(t *testing.T) {
 	require.NoError(t, err)
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"migrate", "status"}, &stdout, &stderr)
+	code := run([]string{"migrate", "status"}, strings.NewReader(""), &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "the database is newer than this version of pkgsilo")
