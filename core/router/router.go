@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -110,6 +111,7 @@ func measure(
 	}
 	trusted := middleware.TrustedProxies(opts.TrustedProxies)
 
+	optInBodySizes()
 	otel := otelhttp.NewMiddleware("http.server",
 		otelhttp.WithMeterProvider(meterProvider),
 		otelhttp.WithTracerProvider(serverTracerProvider{tracerProvider}),
@@ -126,6 +128,22 @@ func measure(
 
 	return func(next http.Handler) http.Handler {
 		return otel(labelRoute(next))
+	}
+}
+
+// optInMetricsVariable lists the opt-in metrics of semconv that otelhttp records, separated by commas.
+const optInMetricsVariable = "OTEL_GO_X_HTTP_METRICS_OPTIN"
+
+// optInBodySizes makes the otelhttp middleware that is created after it record the sizes of the request and
+// response bodies, unless the environment already says which opt-in metrics to record. otelhttp has no
+// option for it: it reads only the variable, until the metrics API can mark a metric as opt-in.
+func optInBodySizes() {
+	if _, ok := os.LookupEnv(optInMetricsVariable); ok {
+		return
+	}
+	const metrics = "http.server.request.body.size,http.server.response.body.size"
+	if err := os.Setenv(optInMetricsVariable, metrics); err != nil {
+		panic("router: opt in to the body size metrics: " + err.Error())
 	}
 }
 
