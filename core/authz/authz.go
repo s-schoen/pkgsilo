@@ -264,7 +264,7 @@ type Decider interface {
 }
 
 // AllowAll returns an Authorizer that allows everything to everyone. It's only for code that runs without
-// a caller, such as the first start. It's chosen when the code is wired up, so that no actor value can
+// a caller, such as a command. It's chosen when the code is wired up, so that no actor value can
 // bypass the checks of the running application.
 func AllowAll() Authorizer {
 	return allowAll{}

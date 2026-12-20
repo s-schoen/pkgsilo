@@ -244,7 +244,7 @@ func TestPasswords_NoFirstPasswordForYourself(t *testing.T) {
 }
 
 // TestPasswords_ResetOwn checks that admin, whom the administrators policy allows everything, resets its own
-// password without knowing it, as the operator does on the first start with the bootstrap API key:
+// password without knowing it:
 //
 //  1. As admin, set admin's password twice, without a current password: 200 for both.
 func TestPasswords_ResetOwn(t *testing.T) {

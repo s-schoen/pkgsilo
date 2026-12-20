@@ -156,7 +156,7 @@ func assertFieldsDenied(t *testing.T, resp *apitest.Response, pointers ...string
 //     the server, and every action allowed, through the administrators group.
 //  2. Get it through the Location: the created policy.
 //  3. List the policies: read-own-identity, manage-own-api-keys and manage-own-password, which the migrations
-//     seed, administrators, which the first start created, then the new one.
+//     seed, administrators, which apptest.New created, then the new one.
 //  4. Replace its name and source: 200 with the new values, the ID and creation time kept and the
 //     update time advanced.
 //  5. Get it again: the replaced policy, so the change was stored.
@@ -392,7 +392,7 @@ func TestPolicies_StatementLimit(t *testing.T) {
 // TestPolicies_SeededPassChecks checks that the policies of a new database pass the checks of a saved policy:
 //
 //  1. List the policies: read-own-identity, manage-own-api-keys and manage-own-password, which the migrations
-//     seed, and administrators, which the first start created.
+//     seed, and administrators, which apptest.New created.
 //  2. Replace each with itself: 200.
 func TestPolicies_SeededPassChecks(t *testing.T) {
 	t.Parallel()

@@ -62,7 +62,7 @@ func withActions(i identity, actions ...identityapi.IdentityAction) identity {
 //  1. Create ada: 201 with the new identity, its Location under /api/v1/identities, its audit fields set by
 //     the server, and every action allowed, through the administrators group.
 //  2. Get her through the Location: the created identity.
-//  3. List the identities: admin, who the first start created and who made the request, then ada,
+//  3. List the identities: admin, whom apptest.New created and who made the request, then ada,
 //     attributed to admin.
 //  4. Replace her username and display name: 200 with the new values, the ID and creation time
 //     kept and the update time advanced.
@@ -153,7 +153,7 @@ func TestIdentities_UsernameTaken(t *testing.T) {
 // TestIdentities_ListPages pages through the identities, which are listed in creation order:
 //
 //  1. Create ada and grace, in that order: 201 for each.
-//  2. List the first page of 2: admin, who the first start created before them, then ada, and a
+//  2. List the first page of 2: admin, whom apptest.New created before them, then ada, and a
 //     nextOffset of 2.
 //  3. List from offset 2: grace alone, on the last page, without a nextOffset.
 func TestIdentities_ListPages(t *testing.T) {
@@ -214,7 +214,7 @@ func insertPolicy(t *testing.T, db *sqlx.DB, source string) {
 //  4. As ada, list the identities: ada alone, without a nextOffset, so that the admin and grace leave no
 //     trace.
 //  5. As ada, list from offset 1: empty, without a nextOffset.
-//  6. As admin, get grace and list the identities: 200 with grace, and all three, so that the first start
+//  6. As admin, get grace and list the identities: 200 with grace, and all three, so that admin
 //     has full access through the administrators group.
 func TestIdentities_OwnIdentityOnly(t *testing.T) {
 	t.Parallel()
@@ -852,7 +852,7 @@ type identityPage struct {
 //
 //  1. Create ada with identity_create: ada, with its audit fields set by the server and every action allowed.
 //  2. Page through identity_list one identity at a time, from the first page on, copying each nextOffset into
-//     the next call: admin, whom the first start created, then ada on the last page, without a nextOffset.
+//     the next call: admin, whom apptest.New created, then ada on the last page, without a nextOffset.
 //  3. Change ada's display name with identity_update: ada with the new display name and the same username.
 //  4. Get ada with identity_get, and through the API: ada as identity_update returned it.
 //  5. Create another identity named ada with identity_create: username_taken.

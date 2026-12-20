@@ -3,9 +3,9 @@ import { adminId, idOf, pkgsiloId } from "@/mocks/identities-data.ts";
 
 import type { PolicyResponse } from "@/api/gen/client/model/policyResponse.ts";
 
-// The policies that the mock API starts with, on every page load: those that pkgsilo seeds on its
-// first start, the migrations' (migrations/) before the bootstrap's administrators
-// (app/bootstrap.go), and others by the admin or by people among the fixed identities, some edited
+// The policies that the mock API starts with, on every page load: those that the
+// migrations seed (migrations/), then administrators, which `pkgsilo identity create --admin`
+// creates (app/administrators.go), and others by the admin or by people among the fixed identities, some edited
 // since, one with a forbid and one with several statements. They're in the order the API lists
 // them: by creation, then by id.
 export const fixedPolicies: ReadonlyArray<PolicyResponse> = [

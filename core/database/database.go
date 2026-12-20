@@ -48,7 +48,7 @@ type txBeginner interface {
 // fn runs its queries with the context it's passed. When InTx begins a transaction inside a span, that
 // context holds the span transactionSpanName, under which BEGIN, fn's queries and COMMIT nest. The span
 // comes from the tracer provider of the span in ctx, since InTx takes none, so that outside a traced
-// request, such as in app.Bootstrap, there's no span. On a *sqlx.Tx, fn gets ctx as it is.
+// request, such as in a command, there's no span. On a *sqlx.Tx, fn gets ctx as it is.
 func InTx(ctx context.Context, q Querier, fn func(ctx context.Context, tx Querier) error) error {
 	if tx, ok := q.(*sqlx.Tx); ok {
 		return fn(ctx, tx)
@@ -108,7 +108,7 @@ type Options struct {
 // otelpgx creates the spans of the connections' operations with tracerProvider, with its defaults: each is
 // named after its operation, such as SELECT, and holds the query text and the connection details, but never
 // the query's parameters, which would carry secrets such as API key hashes. otelpgx starts a span only
-// under a recording one, so that queries outside a traced request, such as those of app.Bootstrap or of
+// under a recording one, so that queries outside a traced request, such as those of a command or of
 // the connections that untraced health checks open, start no trace of their own.
 func Open(
 	ctx context.Context, opts Options, meterProvider metric.MeterProvider, tracerProvider trace.TracerProvider,

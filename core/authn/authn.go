@@ -124,7 +124,7 @@ func PrincipalFrom(ctx context.Context) Principal {
 // Actor returns the identity that a request that passed Require is authenticated as, which its handler
 // passes to the service as the actor, or audit.AnonymousActor() for one that RequireOrAnonymous passed on
 // without credentials. A service takes the actor as a parameter and never reads it from the context, so that
-// callers without a request, such as the first start, pass their own. It panics like PrincipalFrom if there is
+// callers without a request, such as a command, pass their own. It panics like PrincipalFrom if there is
 // no principal.
 func Actor(r *http.Request) uuid.UUID {
 	return PrincipalFrom(r.Context()).IdentityID
