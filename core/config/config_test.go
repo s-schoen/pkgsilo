@@ -42,6 +42,8 @@ func TestLoad_Defaults(t *testing.T) {
 	// Empty values fall back to the defaults, isolating the test from the shell environment.
 	t.Setenv("ENV", "")
 	t.Setenv("HTTP_ADDR", "")
+	t.Setenv("TLS_CERT_FILE", "")
+	t.Setenv("TLS_KEY_FILE", "")
 	unsetenv(t, "METRICS_ADDR")
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("TRUSTED_PROXIES", "")
@@ -67,6 +69,7 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.Equal(t, "prod", cfg.Env)
 	assert.False(t, cfg.IsDev())
 	assert.Equal(t, ":8080", cfg.HTTPAddr)
+	assert.False(t, cfg.TLSEnabled())
 	assert.Equal(t, ":9090", cfg.MetricsAddr)
 	assert.True(t, cfg.MetricsEnabled())
 	assert.Equal(t, slog.LevelInfo, cfg.LogLevel)
@@ -204,6 +207,56 @@ func TestLoad_MetricsOff(t *testing.T) {
 
 	assert.Empty(t, cfg.MetricsAddr)
 	assert.False(t, cfg.MetricsEnabled())
+}
+
+func TestLoad_TLS(t *testing.T) {
+	const certFile, keyFile = "/etc/pkgsilo/tls.crt", "/etc/pkgsilo/tls.key"
+	tests := map[string]struct {
+		// env holds the variables that are set; the others are unset.
+		env         map[string]string
+		wantEnabled bool
+		wantErr     string
+	}{
+		"unset": {},
+		"empty": {env: map[string]string{"TLS_CERT_FILE": "", "TLS_KEY_FILE": ""}},
+		"both":  {env: map[string]string{"TLS_CERT_FILE": certFile, "TLS_KEY_FILE": keyFile}, wantEnabled: true},
+		"certificate only": {
+			env: map[string]string{"TLS_CERT_FILE": certFile}, wantErr: "TLS_KEY_FILE is missing",
+		},
+		"key only": {
+			env: map[string]string{"TLS_KEY_FILE": keyFile}, wantErr: "TLS_CERT_FILE is missing",
+		},
+		"empty key": {
+			env: map[string]string{"TLS_CERT_FILE": certFile, "TLS_KEY_FILE": ""}, wantErr: "TLS_KEY_FILE is missing",
+		},
+		"empty certificate": {
+			env: map[string]string{"TLS_CERT_FILE": "", "TLS_KEY_FILE": keyFile}, wantErr: "TLS_CERT_FILE is missing",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
+			t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
+			t.Setenv("API_KEY_PEPPER", testPepper)
+			t.Setenv("SIGNING_KEY_SECRET", testSigningKeySecret)
+			unsetenv(t, "TLS_CERT_FILE")
+			unsetenv(t, "TLS_KEY_FILE")
+			for key, value := range tt.env {
+				t.Setenv(key, value)
+			}
+
+			cfg, err := Load()
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantEnabled, cfg.TLSEnabled())
+			assert.Equal(t, tt.env["TLS_CERT_FILE"], cfg.TLSCertFile)
+			assert.Equal(t, tt.env["TLS_KEY_FILE"], cfg.TLSKeyFile)
+		})
+	}
 }
 
 func TestLoad_Invalid(t *testing.T) {

@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -33,6 +34,10 @@ type Config struct {
 	Base
 
 	HTTPAddr string `env:"HTTP_ADDR" envDefault:":8080"`
+	// TLSCertFile is the path of the server's certificate chain in PEM, and TLSKeyFile the path of its private key.
+	// Both set turn HTTPS on at HTTPAddr, and both empty serve HTTP.
+	TLSCertFile string `env:"TLS_CERT_FILE"`
+	TLSKeyFile  string `env:"TLS_KEY_FILE"`
 	// MetricsAddr is the address of the listener that serves the metrics, defaultMetricsAddr if
 	// METRICS_ADDR is unset. Empty turns metrics off.
 	MetricsAddr string `env:"METRICS_ADDR"`
@@ -85,12 +90,21 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	if err := cfg.checkTLS(); err != nil {
+		return Config{}, err
+	}
+
 	// Not an envDefault, which env also applies to an empty value, the one that turns metrics off.
 	if _, set := os.LookupEnv("METRICS_ADDR"); !set {
 		cfg.MetricsAddr = defaultMetricsAddr
 	}
 
 	return cfg, nil
+}
+
+// TLSEnabled reports whether the application serves HTTPS instead of HTTP.
+func (c Config) TLSEnabled() bool {
+	return c.TLSCertFile != "" && c.TLSKeyFile != ""
 }
 
 // MetricsEnabled reports whether the application serves metrics.
@@ -108,6 +122,19 @@ func (c Config) TracingEnabled() bool {
 
 	return strings.TrimSpace(c.OTELExporterOTLPEndpoint) != "" ||
 		strings.TrimSpace(c.OTELExporterOTLPTracesEndpoint) != ""
+}
+
+// checkTLS returns an error if only one of TLS_CERT_FILE and TLS_KEY_FILE is set. Falling back to HTTP would send API
+// keys in clear text.
+func (c Config) checkTLS() error {
+	switch {
+	case c.TLSCertFile == "" && c.TLSKeyFile != "":
+		return errors.New("TLS_CERT_FILE is missing: TLS_KEY_FILE is set, and HTTPS needs both")
+	case c.TLSKeyFile == "" && c.TLSCertFile != "":
+		return errors.New("TLS_KEY_FILE is missing: TLS_CERT_FILE is set, and HTTPS needs both")
+	default:
+		return nil
+	}
 }
 
 // TracesExporter is the value of OTEL_TRACES_EXPORTER: TracesExporterOTLP, the default, or TracesExporterNone.

@@ -62,6 +62,9 @@ func TestRun_MigrateUp(t *testing.T) {
 		require.NoError(t, os.Unsetenv(key))
 	}
 	t.Setenv("DATABASE_URL", dbURL)
+	// A server would refuse to start with these.
+	t.Setenv("TLS_CERT_FILE", "/does/not/exist")
+	t.Setenv("TLS_KEY_FILE", "")
 
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"migrate", "up"}, &stdout, &stderr)
