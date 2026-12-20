@@ -2,8 +2,8 @@
 # Installs, runs, reinstalls, removes and purges the Debian package on this machine, and fails on the first thing that's
 # wrong. CI runs it on every push.
 #
-# Run it as root on a machine to throw away, with a running systemd, curl and jq, since it leaves the user, the
-# configuration and the stored files behind:
+# Run it as root on a machine to throw away, with a running systemd, curl, jq and openssl, since it leaves the
+# user, the configuration and the stored files behind:
 #
 #   DATABASE_URL=postgres://… packaging/deb/test.sh <file.deb>
 #
@@ -13,6 +13,8 @@ set -euo pipefail
 env_file=/etc/pkgsilo/pkgsilo.env
 default_storage=/var/lib/pkgsilo
 moved_storage=/srv/pkgsilo
+tls_cert=/etc/pkgsilo/tls.crt
+tls_key=/etc/pkgsilo/tls.key
 url=http://localhost:8080
 
 step() {
@@ -45,10 +47,10 @@ on_exit() {
 	exit "$code"
 }
 
-# set_env <name> <value> changes a variable of the env file.
+# set_env <name> <value> changes a variable of the env file, or sets one that's commented out there.
 set_env() {
-	grep -q "^$1=" "$env_file" || fail "$env_file doesn't set $1"
-	sed -i "s|^$1=.*|$1=${2//&/\\&}|" "$env_file"
+	grep -Eq "^(# )?$1=" "$env_file" || fail "$env_file doesn't have $1"
+	sed -Ei "s|^(# )?$1=.*|$1=${2//&/\\&}|" "$env_file"
 }
 
 install_deb() {
@@ -66,6 +68,25 @@ assert_enabled() {
 	local state
 	state=$(systemctl is-enabled pkgsilo || true)
 	[ "$state" = "$1" ] || fail "the service is $state, not $1"
+}
+
+service_pid() {
+	systemctl show --property MainPID --value pkgsilo
+}
+
+assert_runs_as_pkgsilo() {
+	local user
+	user=$(ps -o user= -p "$(service_pid)")
+	[ "$user" = pkgsilo ] || fail "the service runs as $user"
+}
+
+# Checks every capability set of the process, the bounding set included, which limits what it could get.
+assert_only_binds_ports() {
+	local sets
+	sets=$(grep '^Cap' "/proc/$(service_pid)/status")
+	# Bit 10 is CAP_NET_BIND_SERVICE.
+	[ "$(awk '{ print $2 }' <<<"$sets" | sort --unique)" = 0000000000000400 ] ||
+		fail "the service has other capabilities than CAP_NET_BIND_SERVICE: $sets"
 }
 
 assert_env_file_unchanged() {
@@ -122,8 +143,7 @@ env_checksum=$(sha256sum <"$env_file")
 systemctl enable --now pkgsilo
 wait_healthy
 assert_enabled enabled
-user=$(ps -o user= -p "$(systemctl show --property MainPID --value pkgsilo)")
-[ "$user" = pkgsilo ] || fail "the service runs as $user"
+assert_runs_as_pkgsilo
 page=$(curl --silent --show-error --fail --header 'Accept: text/html' "$url/")
 [[ $page == *'<div id="root">'* ]] || fail "/ doesn't serve the web UI"
 
@@ -141,11 +161,28 @@ echo "$status"
 [[ $status == VERSION* ]] || fail "migrate status printed no table"
 [[ $status != *pending* ]] || fail "migrations are pending"
 
+step "Serve HTTPS on port 443"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+	-keyout "$tls_key" -out "$tls_cert"
+chown root:pkgsilo "$tls_key"
+chmod 0640 "$tls_key"
+set_env HTTP_ADDR :443
+set_env TLS_CERT_FILE "$tls_cert"
+set_env TLS_KEY_FILE "$tls_key"
+env_checksum=$(sha256sum <"$env_file")
+systemctl restart pkgsilo
+# For this step and those after it. curl trusts the certificates in CURL_CA_BUNDLE.
+url=https://localhost
+export CURL_CA_BUNDLE=$tls_cert
+wait_healthy
+assert_runs_as_pkgsilo
+assert_only_binds_ports
+
 step "Reinstall with the service running"
-pid=$(systemctl show --property MainPID --value pkgsilo)
+pid=$(service_pid)
 install_deb --reinstall
 assert_active active
-[ "$(systemctl show --property MainPID --value pkgsilo)" != "$pid" ] || fail "the service wasn't restarted"
+[ "$(service_pid)" != "$pid" ] || fail "the service wasn't restarted"
 wait_healthy
 assert_enabled enabled
 assert_env_file_unchanged

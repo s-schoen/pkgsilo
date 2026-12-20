@@ -187,6 +187,8 @@ To serve HTTPS, set both variables, or let a proxy in front of pkgsilo terminate
 `HTTP_ADDR` then serves only HTTPS, for the API, the web UI, `/mcp` and `/repos/`; nothing redirects from HTTP.
 
 - The user that pkgsilo runs as must be able to read both files; for the Debian package, that's `pkgsilo`.
+- The service of the Debian package may listen on ports below 1024, such as `HTTP_ADDR=:443`.
+  It doesn't see `/home` and `/root`, so the files can't be there.
 - pkgsilo reads the files once, when it starts: restart it after each renewal of the certificate.
   It doesn't check or log when the certificate expires.
 - If only one variable is set, or the files are missing, unreadable or don't belong together, pkgsilo refuses to start, before it opens the database.
