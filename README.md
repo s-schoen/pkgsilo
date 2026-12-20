@@ -285,6 +285,7 @@ These are the settings most deployments touch:
 | `HTTP_ADDR`                    | `:8080` | Address of the API and web UI.                                   |
 | `TLS_CERT_FILE`                | -       | Path of the PEM certificate chain; with the key, serves HTTPS.   |
 | `TLS_KEY_FILE`                 | -       | Path of the certificate's PEM private key.                       |
+| `HSTS_MAX_AGE`                 | -       | How long browsers use only HTTPS for the host; needs TLS.        |
 | `DATABASE_URL`                 | -       | PostgreSQL connection string, required.                          |
 | `API_KEY_PEPPER`               | -       | Secret for API key hashes, at least 32 characters, required.     |
 | `SIGNING_KEY_SECRET`           | -       | Secret of the signing keys, at least 32 characters, required.    |

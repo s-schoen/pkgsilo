@@ -193,6 +193,17 @@ To serve HTTPS, set both variables, or let a proxy in front of pkgsilo terminate
 - `/metrics` on `METRICS_ADDR` stays plain HTTP.
 - Failed TLS handshakes are logged at warn level, since any client can cause them, such as a port scanner or one that doesn't trust the certificate.
 
+### HSTS
+
+`HSTS_MAX_AGE`, a Go duration of at least `1s`, such as `8760h` for a year, makes browsers use only HTTPS for the host: every response on `HTTP_ADDR` then has `Strict-Transport-Security: max-age=<seconds>`.
+It's off by default, because browsers remember it and apply it to every port of the host: `http://<host>:9090/metrics`, for example, stops working in them.
+
+- pkgsilo sends the header only if it terminates TLS itself, and refuses to start if `HSTS_MAX_AGE` is set without the two TLS variables.
+  Behind a proxy that terminates TLS, let the proxy send it.
+- To withdraw it, set `HSTS_MAX_AGE=1s` and keep serving HTTPS: the new value replaces the remembered one at a browser's next visit.
+  Unsetting the variable isn't enough, since browsers then keep the old value until it expires.
+  Go back to HTTP only once the browsers have visited: one that hasn't can't reach pkgsilo over HTTP until its old value expires.
+
 ## Storage and backups
 
 pkgsilo keeps its objects in PostgreSQL and the files of the packages in the directory `STORAGE_DIR`, which is required.
@@ -322,7 +333,7 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
 - The web UI must be served on the same origin as the API.
   State-changing requests that a browser sends from another site are rejected, and there is no CORS with credentials.
 - Logging in needs HTTPS: [turn on TLS](#tls) in pkgsilo, or run it behind a proxy that terminates TLS.
-  pkgsilo doesn't send `Strict-Transport-Security` itself, which such a proxy can add.
+  `Strict-Transport-Security` is opt-in, see [HSTS](#hsts).
   Browsers accept the `Secure` cookie on `http://localhost` without TLS.
 - Rejected logins are logged at info level as `login rejected`, with the reason `unknown` (no such identity, or no password) or `invalid` (wrong password) and the `identity_id` if the identity exists.
   The username and the password are never logged.

@@ -44,6 +44,7 @@ func TestLoad_Defaults(t *testing.T) {
 	t.Setenv("HTTP_ADDR", "")
 	t.Setenv("TLS_CERT_FILE", "")
 	t.Setenv("TLS_KEY_FILE", "")
+	t.Setenv("HSTS_MAX_AGE", "")
 	unsetenv(t, "METRICS_ADDR")
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("TRUSTED_PROXIES", "")
@@ -70,6 +71,7 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.False(t, cfg.IsDev())
 	assert.Equal(t, ":8080", cfg.HTTPAddr)
 	assert.False(t, cfg.TLSEnabled())
+	assert.Zero(t, cfg.HSTSMaxAge)
 	assert.Equal(t, ":9090", cfg.MetricsAddr)
 	assert.True(t, cfg.MetricsEnabled())
 	assert.Equal(t, slog.LevelInfo, cfg.LogLevel)
@@ -255,6 +257,55 @@ func TestLoad_TLS(t *testing.T) {
 			assert.Equal(t, tt.wantEnabled, cfg.TLSEnabled())
 			assert.Equal(t, tt.env["TLS_CERT_FILE"], cfg.TLSCertFile)
 			assert.Equal(t, tt.env["TLS_KEY_FILE"], cfg.TLSKeyFile)
+		})
+	}
+}
+
+func TestLoad_HSTS(t *testing.T) {
+	tests := map[string]struct {
+		// maxAge is the value of HSTS_MAX_AGE, or nil to leave it unset.
+		maxAge  *string
+		noTLS   bool
+		want    time.Duration
+		wantErr string
+	}{
+		"unset":              {},
+		"unset without TLS":  {noTLS: true},
+		"empty":              {maxAge: new("")},
+		"empty without TLS":  {maxAge: new(""), noTLS: true},
+		"a year":             {maxAge: new("8760h"), want: 8760 * time.Hour},
+		"a second":           {maxAge: new("1s"), want: time.Second},
+		"less than a second": {maxAge: new("999ms"), wantErr: "HSTS_MAX_AGE must be at least 1s, not 999ms"},
+		"zero":               {maxAge: new("0s"), wantErr: "must be positive"},
+		"negative":           {maxAge: new("-1h"), wantErr: "must be positive"},
+		"not a duration":     {maxAge: new("31536000"), wantErr: "parse duration"},
+		"without TLS":        {maxAge: new("8760h"), noTLS: true, wantErr: "HSTS_MAX_AGE needs HTTPS"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "postgres://localhost/pkgsilo")
+			t.Setenv("STORAGE_DIR", "/var/lib/pkgsilo")
+			t.Setenv("API_KEY_PEPPER", testPepper)
+			t.Setenv("SIGNING_KEY_SECRET", testSigningKeySecret)
+			t.Setenv("TLS_CERT_FILE", "/etc/pkgsilo/tls.crt")
+			t.Setenv("TLS_KEY_FILE", "/etc/pkgsilo/tls.key")
+			if tt.noTLS {
+				unsetenv(t, "TLS_CERT_FILE")
+				unsetenv(t, "TLS_KEY_FILE")
+			}
+			unsetenv(t, "HSTS_MAX_AGE")
+			if tt.maxAge != nil {
+				t.Setenv("HSTS_MAX_AGE", *tt.maxAge)
+			}
+
+			cfg, err := Load()
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, Lifetime(tt.want), cfg.HSTSMaxAge)
 		})
 	}
 }

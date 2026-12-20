@@ -41,6 +41,7 @@ func setServerEnv(t *testing.T, dbURL string) string {
 		"HTTP_ADDR":                          addr,
 		"TLS_CERT_FILE":                      "",
 		"TLS_KEY_FILE":                       "",
+		"HSTS_MAX_AGE":                       "",
 		"METRICS_ADDR":                       "",
 		"OTEL_EXPORTER_OTLP_ENDPOINT":        "",
 		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "",
