@@ -176,6 +176,23 @@ unset PASSWORD
 The `administrators` policy lets its members reset any password, their own included, without the current one.
 Afterwards, create an API key of your own and delete the bootstrap key.
 
+## TLS
+
+pkgsilo serves plain HTTP by default.
+To serve HTTPS, set both variables, or let a proxy in front of pkgsilo terminate TLS:
+
+- `TLS_CERT_FILE` is the path of the certificate chain in PEM, the server's certificate first, then the intermediates.
+- `TLS_KEY_FILE` is the path of its private key in PEM, without a passphrase.
+
+`HTTP_ADDR` then serves only HTTPS, for the API, the web UI, `/mcp` and `/repos/`; nothing redirects from HTTP.
+
+- The user that pkgsilo runs as must be able to read both files; for the Debian package, that's `pkgsilo`.
+- pkgsilo reads the files once, when it starts: restart it after each renewal of the certificate.
+  It doesn't check or log when the certificate expires.
+- If only one variable is set, or the files are missing, unreadable or don't belong together, pkgsilo refuses to start, before it opens the database.
+- `/metrics` on `METRICS_ADDR` stays plain HTTP.
+- Failed TLS handshakes are logged at warn level, since any client can cause them, such as a port scanner or one that doesn't trust the certificate.
+
 ## Storage and backups
 
 pkgsilo keeps its objects in PostgreSQL and the files of the packages in the directory `STORAGE_DIR`, which is required.
@@ -304,7 +321,8 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
 - Expired sessions are deleted at the next login; there is no background job.
 - The web UI must be served on the same origin as the API.
   State-changing requests that a browser sends from another site are rejected, and there is no CORS with credentials.
-- Run pkgsilo behind a proxy that terminates TLS and sends `Strict-Transport-Security`: pkgsilo doesn't send HSTS itself.
+- Logging in needs HTTPS: [turn on TLS](#tls) in pkgsilo, or run it behind a proxy that terminates TLS.
+  pkgsilo doesn't send `Strict-Transport-Security` itself, which such a proxy can add.
   Browsers accept the `Secure` cookie on `http://localhost` without TLS.
 - Rejected logins are logged at info level as `login rejected`, with the reason `unknown` (no such identity, or no password) or `invalid` (wrong password) and the `identity_id` if the identity exists.
   The username and the password are never logged.

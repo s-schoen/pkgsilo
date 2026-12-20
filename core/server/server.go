@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +23,9 @@ const timeout = 15 * time.Second
 type Options struct {
 	// Addr is the TCP address to listen on, e.g. ":8080".
 	Addr string
+	// Certificate is the certificate chain of the server with its private key. Set, the server serves HTTPS, over
+	// HTTP/1.1 and HTTP/2, with Go's default TLS versions and ciphers. Nil: it serves HTTP.
+	Certificate *tls.Certificate
 }
 
 // Run serves handler on opts.Addr until ctx is canceled, then shuts down gracefully.
@@ -33,13 +37,19 @@ func Run(ctx context.Context, opts Options, logger *slog.Logger, handler http.Ha
 		ReadTimeout:       timeout,
 		WriteTimeout:      timeout,
 		IdleTimeout:       60 * time.Second,
-		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		// Any client can cause these errors, such as a port scanner that fails the TLS handshake.
+		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+	}
+	listenAndServe := srv.ListenAndServe
+	if opts.Certificate != nil {
+		srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{*opts.Certificate}}
+		listenAndServe = func() error { return srv.ListenAndServeTLS("", "") }
 	}
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.InfoContext(ctx, "server started", "addr", opts.Addr)
-		errCh <- srv.ListenAndServe()
+		logger.InfoContext(ctx, "server started", "addr", opts.Addr, "tls", opts.Certificate != nil)
+		errCh <- listenAndServe()
 	}()
 
 	select {

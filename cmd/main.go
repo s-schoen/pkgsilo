@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"log/slog"
@@ -78,24 +79,18 @@ func runServer(ctx context.Context) error {
 			"built without the web ui: / serves a placeholder page, build with `task build:prod` to embed the ui")
 	}
 
-	// OpenTelemetry reports its own errors, such as failed exports, to a global handler, which would
-	// otherwise print them with the standard library's log.
-	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		log.ErrorContext(ctx, "opentelemetry", "error", err)
-	}))
-
-	tel, err := telemetry.New(ctx, telemetry.Options{
-		Metrics: cfg.MetricsEnabled(), Tracing: cfg.TracingEnabled(), ServiceVersion: version,
-	})
+	// Before the database is opened, so that a wrong path doesn't show up only after the migrations.
+	certificate, err := loadCertificate(cfg)
 	if err != nil {
-		return fmt.Errorf("set up telemetry: %w", err)
+		return fmt.Errorf("load the tls certificate: %w", err)
+	}
+
+	tel, err := setUpTelemetry(ctx, cfg, log)
+	if err != nil {
+		return err
 	}
 	// Deferred first, so that it runs last, once the servers and the database have stopped recording.
 	defer shutDownTelemetry(ctx, log, tel)
-	// Only for third-party code recording metrics or creating spans: our own code uses the injected
-	// providers. No global propagator: pkgsilo makes no outbound calls to propagate a trace to.
-	otel.SetMeterProvider(tel.MeterProvider())
-	otel.SetTracerProvider(tel.TracerProvider())
 
 	db, err := database.Open(ctx, database.Options{URL: cfg.DatabaseURL, MaxConns: cfg.DatabaseMaxConns},
 		tel.MeterProvider(), tel.TracerProvider())
@@ -128,7 +123,30 @@ func runServer(ctx context.Context) error {
 
 	h := newHandler(cfg, db, storage, signingKeys, log, tel)
 
-	return serve(ctx, cfg, log, h, tel)
+	return serve(ctx, cfg, certificate, log, h, tel)
+}
+
+// setUpTelemetry returns the telemetry that cfg turns on, and makes it the global one of OpenTelemetry, whose own
+// errors go to log.
+func setUpTelemetry(ctx context.Context, cfg config.Config, log *slog.Logger) (*telemetry.Telemetry, error) {
+	// OpenTelemetry reports its own errors, such as failed exports, to a global handler, which would
+	// otherwise print them with the standard library's log.
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
+		log.ErrorContext(ctx, "opentelemetry", "error", err)
+	}))
+
+	tel, err := telemetry.New(ctx, telemetry.Options{
+		Metrics: cfg.MetricsEnabled(), Tracing: cfg.TracingEnabled(), ServiceVersion: version,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("set up telemetry: %w", err)
+	}
+	// Only for third-party code recording metrics or creating spans: our own code uses the injected
+	// providers. No global propagator: pkgsilo makes no outbound calls to propagate a trace to.
+	otel.SetMeterProvider(tel.MeterProvider())
+	otel.SetTracerProvider(tel.TracerProvider())
+
+	return tel, nil
 }
 
 // newHandler returns the application of app.NewHandler, configured by cfg, on db and storage, sealing the private
@@ -221,12 +239,16 @@ func closeLogged(log *slog.Logger, what string, closeFn func() error) {
 	}
 }
 
-// serve serves the API handler h and, if enabled, the metrics of tel, each on its own listener, until
-// ctx is canceled or one of them fails, which stops the other.
-func serve(ctx context.Context, cfg config.Config, log *slog.Logger, h http.Handler, tel *telemetry.Telemetry) error {
+// serve serves the API handler h, over HTTPS if certificate isn't nil, and, if enabled, the metrics of tel, always
+// over HTTP, each on its own listener, until ctx is canceled or one of them fails, which stops the other.
+func serve(
+	ctx context.Context, cfg config.Config, certificate *tls.Certificate, log *slog.Logger, h http.Handler,
+	tel *telemetry.Telemetry,
+) error {
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		if err := server.Run(gctx, server.Options{Addr: cfg.HTTPAddr}, log.With("server", "api"), h); err != nil {
+		opts := server.Options{Addr: cfg.HTTPAddr, Certificate: certificate}
+		if err := server.Run(gctx, opts, log.With("server", "api"), h); err != nil {
 			return fmt.Errorf("run api server: %w", err)
 		}
 		return nil

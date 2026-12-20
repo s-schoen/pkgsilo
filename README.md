@@ -155,7 +155,7 @@ On its first start, pkgsilo migrates the empty database and creates the `admin` 
 
 ```text
 {"level":"WARN","msg":"created identity admin with an api key that never expires: create your own key and delete this one","api_key":"psk_…"}
-{"level":"INFO","msg":"server started","server":"api","addr":":8080"}
+{"level":"INFO","msg":"server started","server":"api","addr":":8080","tls":false}
 ```
 
 Copy the `psk_…` key; it is logged only once.
@@ -283,6 +283,8 @@ These are the settings most deployments touch:
 | ------------------------------ | ------- | ---------------------------------------------------------------- |
 | `ENV`                          | `prod`  | `dev` enables human-friendly, colored logs.                      |
 | `HTTP_ADDR`                    | `:8080` | Address of the API and web UI.                                   |
+| `TLS_CERT_FILE`                | -       | Path of the PEM certificate chain; with the key, serves HTTPS.   |
+| `TLS_KEY_FILE`                 | -       | Path of the certificate's PEM private key.                       |
 | `DATABASE_URL`                 | -       | PostgreSQL connection string, required.                          |
 | `API_KEY_PEPPER`               | -       | Secret for API key hashes, at least 32 characters, required.     |
 | `SIGNING_KEY_SECRET`           | -       | Secret of the signing keys, at least 32 characters, required.    |
@@ -295,7 +297,7 @@ These are the settings most deployments touch:
 | `SESSION_MAX_AGE`              | `24h`   | How long a session survives after its login.                     |
 
 `.env.example` documents every variable, including `DATABASE_MAX_CONNS` and `TRUSTED_PROXIES`.
-The [operator guide](docs/operators.md) covers first start, storage and backups, passwords and sessions, and serving repositories.
+The [operator guide](docs/operators.md) covers first start, TLS, storage and backups, passwords and sessions, and serving repositories.
 
 ## Development
 
@@ -313,7 +315,7 @@ Read [`docs/agents/`](docs/agents/) before changing layer code, authorization, M
 ## Documentation
 
 - [Client guide](docs/clients.md) - apt, dnf, yum and zypper, authentication, public and unsigned repositories.
-- [Operator guide](docs/operators.md) - the Debian package, first start, the bootstrap key, storage and backups, passwords and sessions, serving repositories behind a proxy.
+- [Operator guide](docs/operators.md) - the Debian package, first start, the bootstrap key, TLS, storage and backups, passwords and sessions, serving repositories behind a proxy.
 - [Security policy](SECURITY.md) - supported versions and how to report a vulnerability.
 - `GET /api/v1/openapi.json` - every endpoint of the API.
 
