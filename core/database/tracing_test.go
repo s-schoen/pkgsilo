@@ -233,7 +233,7 @@ func TestInTx_SpanTxTakesPart(t *testing.T) {
 	assert.Equal(t, []string{"BEGIN", "INSERT", "COMMIT"}, childNames(spans, parent.SpanContext()))
 }
 
-// TestInTx_SpanWithoutParent checks that a transaction outside a span, as in app.Bootstrap, starts no trace.
+// TestInTx_SpanWithoutParent checks that a transaction outside a span, as in a command, starts no trace.
 func TestInTx_SpanWithoutParent(t *testing.T) {
 	t.Parallel()
 	rec := telemetrytest.New(t)

@@ -24,8 +24,8 @@ CREATE TABLE policy_revision (
 
 INSERT INTO policy_revision (revision) VALUES (1);
 
--- The administrators group and the policy that grants it everything are created on the first start, together
--- with the first identity.
+-- The administrators group and the policy that grants it everything are created by
+-- `pkgsilo identity create --admin`, together with the first administrator.
 --
 -- now() is the same in the whole migration, so the seeded policies are a microsecond apart, which lists them in this
 -- order.

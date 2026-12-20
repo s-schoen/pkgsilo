@@ -96,7 +96,7 @@ func TestMetrics(t *testing.T) {
 //     The server span's enduser.id is the ID of the identity admin, which the listing holds.
 //  4. Find the database spans: every one, among them the listing's SELECT on identities, descends from
 //     the server span. The API key lookup descends from the authentication span, and the policy queries
-//     from the authorization span. The queries of the first start ran outside a request, so they have
+//     from the authorization span. The queries that created admin ran outside a request, so they have
 //     none.
 func TestTracing(t *testing.T) {
 	t.Parallel()

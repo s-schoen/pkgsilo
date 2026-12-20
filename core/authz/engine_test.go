@@ -149,7 +149,7 @@ func TestEngine_SeededPolicies(t *testing.T) {
 		{"an identity doesn't read others", ada, testAction, identityResource(grace), false},
 		{"an identity does nothing else to itself", ada, otherAction, identityResource(ada), false},
 		{"reading itself covers only identities", ada, testAction, Resource{Type: "Other", ID: ada}, false},
-		// Bootstrap gets its access from AllowAll, so that this actor is nobody special at runtime.
+		// The commands get their access from AllowAll, so that this actor is nobody special at runtime.
 		{"the system actor has no access", uuid.Nil(), testAction, identityResource(ada), false},
 		{"the system actor reads itself only", uuid.Nil(), testAction, identityResource(uuid.Nil()), true},
 		{"the system actor does nothing else", uuid.Nil(), otherAction, identityResource(uuid.Nil()), false},

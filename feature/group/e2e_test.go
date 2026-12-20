@@ -77,7 +77,7 @@ func createIdentity(api *apitest.Client, username string) uuid.UUID {
 }
 
 // adminID returns the ID of the identity that the client of apptest.New authenticates as: the one that
-// the first start created, before all others.
+// apptest.New created, before all others.
 func adminID(api *apitest.Client) uuid.UUID {
 	return api.Get(identitiesPath + "?limit=1").DecodeCollection[identity](http.StatusOK).Data[0].ID
 }
@@ -98,7 +98,7 @@ func memberIDs(api *apitest.Client, groupPath string) []uuid.UUID {
 //  1. Create maintainers: 201 with the new group, its Location under /api/v1/groups, its audit fields set by
 //     the server, and every action allowed, through the administrators group.
 //  2. Get it through the Location: the created group.
-//  3. List the groups: administrators, which the first start created, then maintainers.
+//  3. List the groups: administrators, which apptest.New created, then maintainers.
 //  4. Replace its name: 200 with the new name, the ID and creation time kept and the update time
 //     advanced.
 //  5. Get it again: the replaced group, so the change was stored.
@@ -183,7 +183,7 @@ func TestGroups_NameTaken(t *testing.T) {
 // TestGroups_ListPages pages through the groups, which are listed in creation order:
 //
 //  1. Create maintainers, reviewers and releasers, in that order: 201 for each.
-//  2. List the first page of 2: administrators, which the first start created before them, then maintainers,
+//  2. List the first page of 2: administrators, which apptest.New created before them, then maintainers,
 //     and a nextOffset of 2.
 //  3. List from offset 2: reviewers and releasers, on the last page, without a nextOffset.
 func TestGroups_ListPages(t *testing.T) {
