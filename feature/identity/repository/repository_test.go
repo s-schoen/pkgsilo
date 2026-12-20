@@ -72,6 +72,29 @@ func TestPostgresIdentityRepository_Get_NotFound(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 
+func TestPostgresIdentityRepository_GetByUsername(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	rec := newRecord("ada", baseTime)
+	for _, r := range []IdentityRecord{newRecord("ada.lovelace", baseTime), rec} {
+		_, err := repo.Insert(t.Context(), r)
+		require.NoError(t, err)
+	}
+
+	got, err := repo.GetByUsername(t.Context(), "ada")
+	require.NoError(t, err)
+	assert.Equal(t, rec, got)
+}
+
+func TestPostgresIdentityRepository_GetByUsername_NotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+
+	_, err := repo.GetByUsername(t.Context(), "ada")
+
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
 func TestPostgresIdentityRepository_ListAll(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)

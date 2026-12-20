@@ -15,6 +15,8 @@ type IdentityRepository interface {
 	Insert(ctx context.Context, rec IdentityRecord) (IdentityRecord, error)
 	// Get returns the record with the given ID.
 	Get(ctx context.Context, id uuid.UUID) (IdentityRecord, error)
+	// GetByUsername returns the record with the given username.
+	GetByUsername(ctx context.Context, username string) (IdentityRecord, error)
 	// ListAll returns all records, ordered by creation time.
 	ListAll(ctx context.Context) ([]IdentityRecord, error)
 	// ListMemberships returns the group memberships of the identities with the given IDs, in one query.
@@ -65,6 +67,18 @@ func (r *PostgresIdentityRepository) Get(ctx context.Context, id uuid.UUID) (Ide
 	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+identityColumns+` FROM identities WHERE id = $1`, id)
 	if err != nil {
 		return IdentityRecord{}, fmt.Errorf("get identity: %w", translateError(err))
+	}
+
+	return rec, nil
+}
+
+// GetByUsername returns the record with the given username.
+func (r *PostgresIdentityRepository) GetByUsername(ctx context.Context, username string) (IdentityRecord, error) {
+	var rec IdentityRecord
+	err := r.querier(ctx).GetContext(ctx, &rec,
+		`SELECT `+identityColumns+` FROM identities WHERE username = $1`, username)
+	if err != nil {
+		return IdentityRecord{}, fmt.Errorf("get identity by username: %w", translateError(err))
 	}
 
 	return rec, nil

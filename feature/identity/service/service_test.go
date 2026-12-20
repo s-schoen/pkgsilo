@@ -351,6 +351,56 @@ func TestIdentityService_Get_Hidden(t *testing.T) {
 	assert.Equal(t, Identity{}, got)
 }
 
+func TestIdentityService_GetByUsername(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	repo.EXPECT().GetByUsername(mock.Anything, "grace").Return(stored, nil)
+	repo.EXPECT().ListMemberships(mock.Anything, []uuid.UUID{stored.ID}).Return([]repository.MembershipRecord{
+		{IdentityID: stored.ID, GroupID: maintainers},
+	}, nil)
+	resource := authz.Resource{Type: "Identity", ID: stored.ID, Groups: []uuid.UUID{maintainers}}
+	decider.EXPECT().Can(actions.Read(), resource).Return(true, nil)
+	expectFullAccess(decider, resource)
+
+	got, err := svc.GetByUsername(t.Context(), actor, "grace")
+	require.NoError(t, err)
+
+	assert.Equal(t, storedIdentity, got)
+}
+
+func TestIdentityService_GetByUsername_Hidden(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	repo.EXPECT().GetByUsername(mock.Anything, "grace").Return(stored, nil)
+	repo.EXPECT().ListMemberships(mock.Anything, []uuid.UUID{stored.ID}).Return(nil, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(false, nil)
+
+	got, err := svc.GetByUsername(t.Context(), actor, "grace")
+
+	require.ErrorIs(t, err, ErrIdentityNotFound, "a hidden identity must look like a missing one")
+	assert.Equal(t, Identity{}, got)
+}
+
+// TestIdentityService_GetByUsername_HiddenUsername checks that an actor that may read the identity but not its
+// username can't find out the username by guessing it.
+func TestIdentityService_GetByUsername_HiddenUsername(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	repo.EXPECT().GetByUsername(mock.Anything, "grace").Return(stored, nil)
+	repo.EXPECT().ListMemberships(mock.Anything, []uuid.UUID{stored.ID}).Return(nil, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "displayName")
+	servicetest.ExpectAllowedActions(decider, actions, storedResource)
+
+	got, err := svc.GetByUsername(t.Context(), actor, "grace")
+
+	require.ErrorIs(t, err, ErrIdentityNotFound)
+	assert.Equal(t, Identity{}, got)
+}
+
 // TestIdentityService_List_Pages cuts the pages out of what the actor may read, with hidden rows between
 // them, so that only the last page can be short and HasMore counts readable rows only.
 func TestIdentityService_List_Pages(t *testing.T) {
@@ -711,6 +761,13 @@ func TestIdentityService_TranslatesRepositoryErrors(t *testing.T) {
 		_, err := svc.Get(ctx, actor, stored.ID)
 		return err
 	}
+	getByUsername := func(
+		ctx context.Context, svc *identityService, repo *mocks.MockIdentityRepository, repoErr error,
+	) error {
+		repo.EXPECT().GetByUsername(mock.Anything, "grace").Return(repository.IdentityRecord{}, repoErr)
+		_, err := svc.GetByUsername(ctx, actor, "grace")
+		return err
+	}
 	list := func(ctx context.Context, svc *identityService, repo *mocks.MockIdentityRepository, repoErr error) error {
 		repo.EXPECT().ListAll(mock.Anything).Return(nil, repoErr)
 		_, err := svc.List(ctx, actor, 0, 5)
@@ -776,6 +833,11 @@ func TestIdentityService_TranslatesRepositoryErrors(t *testing.T) {
 		{name: "get not found", call: get, repoErr: repository.ErrNotFound, wantErr: ErrIdentityNotFound},
 		{name: "get unexpected", call: get, repoErr: errDB, wantErr: errDB},
 		{name: "get groups unexpected", call: getGroups, repoErr: errDB, wantErr: errDB},
+		{
+			name: "get by username not found", call: getByUsername, repoErr: repository.ErrNotFound,
+			wantErr: ErrIdentityNotFound,
+		},
+		{name: "get by username unexpected", call: getByUsername, repoErr: errDB, wantErr: errDB},
 		{name: "list unexpected", call: list, repoErr: errDB, wantErr: errDB},
 		{name: "list groups unexpected", call: listGroups, repoErr: errDB, wantErr: errDB},
 		{name: "replace get not found", call: replaceGet, repoErr: repository.ErrNotFound, wantErr: ErrIdentityNotFound},
@@ -820,6 +882,10 @@ func TestIdentityService_AuthorizationFails(t *testing.T) {
 			_, err := svc.Get(t.Context(), actor, stored.ID)
 			return err
 		},
+		"get by username": func(svc *identityService) error {
+			_, err := svc.GetByUsername(t.Context(), actor, "grace")
+			return err
+		},
 		"list": func(svc *identityService) error {
 			_, err := svc.List(t.Context(), actor, 0, 5)
 			return err
@@ -857,6 +923,7 @@ func TestIdentityService_AuthorizationFails(t *testing.T) {
 			// The mock fails the test if the repository writes anything.
 			svc, repo := newTestServiceWith(t, authorizer)
 			repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil).Maybe()
+			repo.EXPECT().GetByUsername(mock.Anything, "grace").Return(stored, nil).Maybe()
 			repo.EXPECT().ListAll(mock.Anything).Return([]repository.IdentityRecord{stored}, nil).Maybe()
 			repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 
@@ -877,6 +944,7 @@ func TestIdentityService_AuthorizationFails(t *testing.T) {
 				// The mock fails the test if the repository writes anything.
 				svc, repo := newTestServiceWith(t, authorizer)
 				repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil).Maybe()
+				repo.EXPECT().GetByUsername(mock.Anything, "grace").Return(stored, nil).Maybe()
 				repo.EXPECT().ListAll(mock.Anything).Return([]repository.IdentityRecord{stored}, nil).Maybe()
 				repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 

@@ -171,6 +171,72 @@ func (_c *MockIdentityRepository_Get_Call) RunAndReturn(run func(ctx context.Con
 	return _c
 }
 
+// GetByUsername provides a mock function for the type MockIdentityRepository
+func (_mock *MockIdentityRepository) GetByUsername(ctx context.Context, username string) (repository.IdentityRecord, error) {
+	ret := _mock.Called(ctx, username)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetByUsername")
+	}
+
+	var r0 repository.IdentityRecord
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (repository.IdentityRecord, error)); ok {
+		return returnFunc(ctx, username)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) repository.IdentityRecord); ok {
+		r0 = returnFunc(ctx, username)
+	} else {
+		r0 = ret.Get(0).(repository.IdentityRecord)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, username)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockIdentityRepository_GetByUsername_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetByUsername'
+type MockIdentityRepository_GetByUsername_Call struct {
+	*mock.Call
+}
+
+// GetByUsername is a helper method to define mock.On call
+//   - ctx context.Context
+//   - username string
+func (_e *MockIdentityRepository_Expecter) GetByUsername(ctx any, username any) *MockIdentityRepository_GetByUsername_Call {
+	return &MockIdentityRepository_GetByUsername_Call{Call: _e.mock.On("GetByUsername", ctx, username)}
+}
+
+func (_c *MockIdentityRepository_GetByUsername_Call) Run(run func(ctx context.Context, username string)) *MockIdentityRepository_GetByUsername_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockIdentityRepository_GetByUsername_Call) Return(identityRecord repository.IdentityRecord, err error) *MockIdentityRepository_GetByUsername_Call {
+	_c.Call.Return(identityRecord, err)
+	return _c
+}
+
+func (_c *MockIdentityRepository_GetByUsername_Call) RunAndReturn(run func(ctx context.Context, username string) (repository.IdentityRecord, error)) *MockIdentityRepository_GetByUsername_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Insert provides a mock function for the type MockIdentityRepository
 func (_mock *MockIdentityRepository) Insert(ctx context.Context, rec repository.IdentityRecord) (repository.IdentityRecord, error) {
 	ret := _mock.Called(ctx, rec)
