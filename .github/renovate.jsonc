@@ -46,6 +46,11 @@
   // Pull requests, not branches: of the branches, only master gets test (PostgreSQL), and code
   // scanning checks only pull requests.
   "automergeType": "pr",
+  // Refreshes the transitive dependencies in the lockfiles of npm and pnpm, so that they get their
+  // fixes too. Weekly (lockFileMaintenance has its own schedule by default), and merged by hand.
+  "lockFileMaintenance": {
+    "enabled": true
+  },
   // The go-mod-tidy hook fails on an untidy go.mod.
   "postUpdateOptions": [
     "gomodTidy",
