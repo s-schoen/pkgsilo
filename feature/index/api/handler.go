@@ -159,5 +159,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, file service.Cli
 	}
 	// Sets Content-Length, and Last-Modified unless the time is zero. A package takes as long to send as it's
 	// large.
-	http.ServeContent(server.LongResponse(w), r, "", file.ModifiedAt, file.Content)
+	response := server.LongResponse(w)
+	defer response.Done()
+	http.ServeContent(response, r, "", file.ModifiedAt, file.Content)
 }

@@ -108,7 +108,11 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 	distributions := r.URL.Query()[distributionParam]
 	// It takes as long to arrive as the package is large.
 	body := server.LongBody(w, r.Body)
-	upload, err := h.service.Upload(r.Context(), authn.Actor(r), repositoryID, body, distributions)
+	upload, err := func() (service.Upload, error) {
+		// Deferred, so that a panic is answered in time too.
+		defer body.Done()
+		return h.service.Upload(r.Context(), authn.Actor(r), repositoryID, body, distributions)
+	}()
 	if err != nil {
 		// The service fails with the body's error, which is the client's.
 		if body.Err() != nil {
@@ -178,7 +182,9 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 	}))
 	// Sets Content-Length, and answers ranges and conditional requests. The file takes as long to send as it's
 	// large.
-	http.ServeContent(server.LongResponse(w), r, "", file.CreatedAt, file.Content)
+	response := server.LongResponse(w)
+	defer response.Done()
+	http.ServeContent(response, r, "", file.CreatedAt, file.Content)
 }
 
 func (h *Handler) publish(w http.ResponseWriter, r *http.Request) {
