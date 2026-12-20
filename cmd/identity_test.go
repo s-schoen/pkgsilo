@@ -11,6 +11,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"pkgsilo/app"
+	"pkgsilo/core/audit"
+	"pkgsilo/core/authz"
+	apikeyrepo "pkgsilo/feature/apikey/repository"
+	apikeyservice "pkgsilo/feature/apikey/service"
+	identityservice "pkgsilo/feature/identity/service"
 	"pkgsilo/test/databasetest"
 )
 
@@ -52,6 +58,15 @@ func runIdentity(t *testing.T, stdin io.Reader, args ...string) (code int, stdou
 func login(t *testing.T, addr, body string) int {
 	t.Helper()
 
+	status, _ := loginSession(t, addr, body)
+
+	return status
+}
+
+// loginSession is like login and also returns the cookies of the response, which hold the session.
+func loginSession(t *testing.T, addr, body string) (status int, cookies []*http.Cookie) {
+	t.Helper()
+
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+addr+"/api/v1/sessions",
 		strings.NewReader(body))
 	require.NoError(t, err)
@@ -60,7 +75,38 @@ func login(t *testing.T, addr, body string) int {
 	require.NoError(t, err)
 	require.NoError(t, res.Body.Close())
 
+	return res.StatusCode, res.Cookies()
+}
+
+// getMe requests the identity that the request is authenticated as from the server at addr, with the credentials that
+// authenticate adds, and returns the status of the response.
+func getMe(t *testing.T, addr string, authenticate func(req *http.Request)) int {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/api/v1/identities/me", nil)
+	require.NoError(t, err)
+	authenticate(req)
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, res.Body.Close())
+
 	return res.StatusCode
+}
+
+// createAPIKey creates an API key of the identity with the username in the database at dbURL, for the server that
+// setServerEnv configured, and returns the key.
+func createAPIKey(t *testing.T, dbURL, username string) string {
+	t.Helper()
+
+	db := openDatabase(t, dbURL)
+	identityID, err := app.FindIdentity(t.Context(), db, username)
+	require.NoError(t, err)
+	apiKeys := apikeyservice.NewAPIKeyService(apikeyrepo.NewPostgresAPIKeyRepository(db), authz.AllowAll(),
+		authz.NewOwners(db, identityservice.Actions().Read()), []byte(os.Getenv("API_KEY_PEPPER")))
+	created, err := apiKeys.Create(t.Context(), audit.SystemActor(), identityID, apikeyservice.APIKeyInput{Name: "test"})
+	require.NoError(t, err)
+
+	return created.Key
 }
 
 func TestRun_Identity_Usage(t *testing.T) {
@@ -71,6 +117,7 @@ func TestRun_Identity_Usage(t *testing.T) {
 	assert.Equal(t, 0, code)
 	assert.Contains(t, stdout, "pkgsilo identity [command]")
 	assert.Contains(t, stdout, "Create an identity with a password")
+	assert.Contains(t, stdout, "Set the password of an identity")
 	assert.Empty(t, stderr)
 }
 
@@ -210,6 +257,87 @@ func TestRun_IdentityCreate_NewerDatabase(t *testing.T) {
 	assert.Contains(t, stderr, "the database is newer than this version of pkgsilo")
 	assert.Empty(t, stdout)
 	assert.Zero(t, count(t, dbURL, `SELECT count(*) FROM identities`))
+}
+
+// TestRun_IdentitySetPassword_Replace checks that the command, run next to the server, replaces the password and ends
+// the sessions, but leaves the API keys valid.
+func TestRun_IdentitySetPassword_Replace(t *testing.T) {
+	const oldLogin = `{"username":"ada","password":"old"}`
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	addr := setServerEnv(t, dbURL)
+	migrate(t, "up")
+	code, _, stderr := runIdentity(t, strings.NewReader("old"), "create", "ada", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	apiKey := createAPIKey(t, dbURL, "ada")
+
+	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+		status, cookies := loginSession(t, addr, oldLogin)
+		require.Equal(t, http.StatusCreated, status)
+		withSession := func(req *http.Request) {
+			for _, cookie := range cookies {
+				req.AddCookie(cookie)
+			}
+		}
+		withAPIKey := func(req *http.Request) { req.Header.Set("X-Api-Key", apiKey) }
+		require.Equal(t, http.StatusOK, getMe(t, addr, withSession))
+		require.Equal(t, http.StatusOK, getMe(t, addr, withAPIKey))
+
+		code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword+"\n"),
+			"set-password", "ada", "--password-stdin")
+
+		require.Equal(t, 0, code, stderr)
+		assert.Equal(t, "Set the password of the identity ada.\n", stdout)
+		assert.Empty(t, stderr)
+		assert.Equal(t, http.StatusUnauthorized, getMe(t, addr, withSession), "the session must end")
+		assert.Equal(t, http.StatusOK, getMe(t, addr, withAPIKey), "the API key must stay valid")
+		assert.Equal(t, http.StatusUnauthorized, login(t, addr, oldLogin))
+		assert.Equal(t, http.StatusCreated, login(t, addr, `{"username":"ada","password":"`+testPassword+`"}`))
+	})
+}
+
+func TestRun_IdentitySetPassword_First(t *testing.T) {
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	addr := setServerEnv(t, dbURL)
+	migrate(t, "up")
+	code, _, stderr := runIdentity(t, strings.NewReader("old"), "create", "ada", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	_, err := openDatabase(t, dbURL).ExecContext(t.Context(), `DELETE FROM passwords`)
+	require.NoError(t, err)
+
+	code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword), "set-password", "ada", "--password-stdin")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "Set the password of the identity ada.\n", stdout)
+	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+		assert.Equal(t, http.StatusCreated, login(t, addr, `{"username":"ada","password":"`+testPassword+`"}`))
+	})
+}
+
+func TestRun_IdentitySetPassword_UnknownUsername(t *testing.T) {
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	migrate(t, "up")
+
+	code, stdout, stderr := runIdentity(t, failingReader{t}, "set-password", "ada", "--password-stdin")
+
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "set password of identity ada: get identity by username: identity not found\n", stderr)
+	assert.Empty(t, stdout)
+	assert.Zero(t, count(t, dbURL, `SELECT count(*) FROM identities`))
+}
+
+func TestRun_IdentitySetPassword_PendingMigrations(t *testing.T) {
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+
+	code, stdout, stderr := runIdentity(t, failingReader{t}, "set-password", "ada", "--password-stdin")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "`pkgsilo migrate up`")
+	assert.Empty(t, stdout)
+	assert.Zero(t, countTables(t, dbURL), "the check writes nothing")
 }
 
 func TestReadFirstLine(t *testing.T) {

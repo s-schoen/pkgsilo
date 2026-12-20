@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"uuid"
 
 	"github.com/jmoiron/sqlx"
 
@@ -17,18 +18,29 @@ import (
 	sessionservice "pkgsilo/feature/session/service"
 )
 
+// FindIdentity returns the ID of the identity in db that has the username, or an error wrapping
+// identityservice.ErrIdentityNotFound if none has it.
+func FindIdentity(ctx context.Context, db *sqlx.DB, username string) (uuid.UUID, error) {
+	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authz.AllowAll())
+	identity, err := identities.GetByUsername(ctx, audit.SystemActor(), username)
+	if err != nil {
+		return uuid.UUID{}, err //nolint:wrapcheck // The service's error says what failed.
+	}
+
+	return identity.ID, nil
+}
+
 // CheckUsernameFree returns an error wrapping identityservice.ErrUsernameTaken if an identity in db has the username.
 // The username may still be taken afterwards: it only spares an operator from typing a password in vain.
 func CheckUsernameFree(ctx context.Context, db *sqlx.DB, username string) error {
-	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authz.AllowAll())
-	_, err := identities.GetByUsername(ctx, audit.SystemActor(), username)
+	_, err := FindIdentity(ctx, db, username)
 	switch {
 	case err == nil:
 		return identityservice.ErrUsernameTaken
 	case errors.Is(err, identityservice.ErrIdentityNotFound):
 		return nil
 	default:
-		return fmt.Errorf("find identity: %w", err)
+		return err
 	}
 }
 
@@ -50,6 +62,31 @@ func CreateIdentity(ctx context.Context, db *sqlx.DB, in identityservice.Identit
 	}
 
 	_, err = newSystemPasswordService(tx).Set(ctx, audit.SystemActor(), identity.ID,
+		passwordservice.PasswordInput{NewPassword: password})
+	if err != nil {
+		return err //nolint:wrapcheck // The service's error says what failed.
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+
+	return nil
+}
+
+// SetPassword sets the password of the identity, also a first one, and ends its sessions, in one transaction, as
+// pkgsilo itself, so that nothing limits what it may do. The caller validates password with the rules of the password
+// service. It returns an error wrapping passwordservice.ErrIdentityNotFound if the identity doesn't exist. An error
+// changes nothing.
+func SetPassword(ctx context.Context, db *sqlx.DB, identityID uuid.UUID, password string) error {
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	// Does nothing once the transaction is committed.
+	defer func() { _ = tx.Rollback() }()
+
+	_, err = newSystemPasswordService(tx).Set(ctx, audit.SystemActor(), identityID,
 		passwordservice.PasswordInput{NewPassword: password})
 	if err != nil {
 		return err //nolint:wrapcheck // The service's error says what failed.
