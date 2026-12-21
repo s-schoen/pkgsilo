@@ -35,10 +35,10 @@ pkgsilo runs on Linux, on amd64 and arm64, and needs a PostgreSQL 18 database.
 The [releases page](https://github.com/s-schoen/pkgsilo/releases) has a Debian package and a plain binary for each architecture, and every release has container images too.
 All of them embed the web UI.
 
-The commands below install version 0.1.0 on amd64:
+The commands below install version 1.0.0 on amd64:
 
 ```sh
-VERSION=0.1.0
+VERSION=1.0.0
 ARCH=amd64 # or arm64
 ```
 
@@ -76,14 +76,15 @@ It's static and has no dependencies, and reads its [configuration](#configuratio
 
 | Tag                | With bash                 | What it is                                                             |
 | ------------------ | ------------------------- | ---------------------------------------------------------------------- |
-| `0.1.0`            | `0.1.0-trixie`            | Exactly that release.                                                  |
-| `0.1`              | `0.1-trixie`              | The newest `0.1.x` release; from 1.0.0 on, there's a tag `1` as well.  |
+| `1.0.0`            | `1.0.0-trixie`            | Exactly that release.                                                  |
+| `1.0`              | `1.0-trixie`              | The newest `1.0.x` release.                                            |
+| `1`                | `1-trixie`                | The newest `1.x.y` release.                                            |
 | `latest`           | `latest-trixie`           | The newest release.                                                    |
 | `edge`             | `edge-trixie`             | The newest commit on master, not released yet.                         |
 | `<short-commit>`   | `<short-commit>-trixie`   | Exactly that commit on master.                                         |
 
 Pin an exact version for a deployment that changes only when you update it.
-Until 1.0.0, a minor version may break things, so read the release notes before you move to one.
+Only a major version breaks things, so read the release notes before you move to one.
 
 The server creates and upgrades its database schema when it starts, so all it needs is an empty PostgreSQL database that the container reaches (on Linux, `--network host` reaches `localhost`):
 

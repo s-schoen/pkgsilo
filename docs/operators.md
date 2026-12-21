@@ -30,7 +30,7 @@ sudo -u postgres createdb --owner pkgsilo pkgsilo
 1. Install the downloaded file; the `./` tells apt that it's a file:
 
    ```sh
-   sudo apt install ./pkgsilo_0.1.0_linux_amd64.deb
+   sudo apt install ./pkgsilo_1.0.0_linux_amd64.deb
    ```
 
 2. Set `DATABASE_URL` in `/etc/pkgsilo/pkgsilo.env`, with the characters of the password that are special in a URL percent-encoded:
