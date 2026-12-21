@@ -119,6 +119,28 @@
       ],
       "groupName": "UI dependencies (non-major)"
     },
+    // Two UI dependencies held out of the group until a fix of another package lands. Each gets its
+    // own pull request, which stays red without holding up the group's. Renovate rebases it
+    // whenever master moves (rebaseWhen's default for an automerged update), so that it's tested
+    // against every release the group brings, and merges it once it's green. Delete a rule once
+    // its pull request has merged.
+    {
+      // TypeScript 7.1 types the rows of every collection without a schema as never: they match
+      // the first overload of TanStack DB's DbClient.collection, the one for a schema, so its
+      // fix comes with a release of @tanstack/db (react-db, in the group).
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "groupName": "TypeScript"
+    },
+    {
+      // jsdom 31.3 changed the internals that Vitest 5.1 reads a Blob's bytes from, which fails
+      // every test that uploads a file, so its fix comes with a release of Vitest (in the group).
+      "matchPackageNames": [
+        "jsdom"
+      ],
+      "groupName": "jsdom"
+    },
     {
       // The MCP SDK that TestMCP_Compatibility drives the endpoint with isn't part of the UI. A new
       // SDK may need the test to follow it, so it gets its own pull request, which doesn't hold
