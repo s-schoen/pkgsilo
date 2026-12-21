@@ -9,6 +9,7 @@ import {
   getListRepositoryDistributionsQueryKey,
   listRepositoryDistributions,
 } from "@/api/gen/client/repositories/repositories.ts";
+import { untagged } from "@/api/query-key.ts";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import { canReadRepositoryDistributions } from "@/features/repositories/hooks/use-repository-permissions.ts";
 import { isDistributionNotFound } from "@/features/repositories/utils/api-problem.ts";
@@ -34,7 +35,7 @@ function createRepositoryDistributionsCollection(repositoryId: string) {
     return queryCollectionOptions({
       id,
       queryClient,
-      queryKey: getListRepositoryDistributionsQueryKey(repositoryId),
+      queryKey: untagged(getListRepositoryDistributionsQueryKey(repositoryId)),
       // Every page, in the order the API created them, since the collection's queries see only
       // what it has loaded.
       queryFn: async ({ signal }) => {

@@ -12,6 +12,7 @@ import {
   listGroups,
   patchGroup,
 } from "@/api/gen/client/groups/groups.ts";
+import { untagged } from "@/api/query-key.ts";
 import { isGroupNotFound } from "@/features/groups/utils/api-problem.ts";
 import { permissionsQueryKeyPrefix } from "@/features/permissions/api/permissions-query.ts";
 
@@ -39,7 +40,7 @@ function isInsertGroupMetadata(metadata: unknown): metadata is InsertGroupMetada
 // memberships invalidates it, and a group's rename or deletion every identity's
 // (invalidateIdentityGroups).
 export function identityGroupsQueryKey(identityId: string) {
-  return getListGroupsQueryKey({ member: identityId });
+  return untagged(getListGroupsQueryKey({ member: identityId }));
 }
 
 // Invalidates the groups of every identity (identityGroupsQueryKey), which show a group's name and
@@ -75,7 +76,7 @@ export const groupsCollection = collectionOptions("groups", (client) => {
   return queryCollectionOptions({
     id: "groups",
     queryClient,
-    queryKey: getListGroupsQueryKey(),
+    queryKey: untagged(getListGroupsQueryKey()),
     // Every page, since the collection's queries see only what it has loaded.
     queryFn: async ({ signal }) => {
       const groups: Array<GroupResponse> = [];

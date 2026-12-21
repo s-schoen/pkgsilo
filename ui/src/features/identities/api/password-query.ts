@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 
 import { getGetPasswordQueryKey, getPassword } from "@/api/gen/client/passwords/passwords.ts";
+import { untagged } from "@/api/query-key.ts";
 import { passwordReadAction } from "@/features/identities/hooks/use-password-permissions.ts";
 import { apiProblem } from "@/features/identities/utils/api-problem.ts";
 import {
@@ -23,7 +24,7 @@ export type Password = PasswordResponse | null;
 // Setting one invalidates it, which refetches it.
 export function passwordQueryOptions(identityId: string) {
   return queryOptions({
-    queryKey: getGetPasswordQueryKey(identityId),
+    queryKey: untagged(getGetPasswordQueryKey(identityId)),
     queryFn: async ({ signal }): Promise<Password> => {
       try {
         const response = await getPassword(identityId, { signal });

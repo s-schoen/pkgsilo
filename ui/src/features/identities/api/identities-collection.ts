@@ -12,6 +12,7 @@ import {
   listIdentities,
   patchIdentity,
 } from "@/api/gen/client/identities/identities.ts";
+import { untagged } from "@/api/query-key.ts";
 import { isIdentityNotFound } from "@/features/identities/utils/api-problem.ts";
 
 import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.ts";
@@ -50,7 +51,7 @@ export const identitiesCollection = collectionOptions("identities", (client) => 
   return queryCollectionOptions({
     id: "identities",
     queryClient,
-    queryKey: getListIdentitiesQueryKey(),
+    queryKey: untagged(getListIdentitiesQueryKey()),
     // Every page, since the collection's queries see only what it has loaded.
     queryFn: async ({ signal }) => {
       const identities: Array<IdentityResponse> = [];

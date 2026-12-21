@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { getListPackagesQueryKey, listPackages } from "@/api/gen/client/packages/packages.ts";
+import { untagged } from "@/api/query-key.ts";
 import { packageReadAction } from "@/features/packages/hooks/use-package-permissions.ts";
 import {
   allowedActionsOf,
@@ -22,7 +23,7 @@ const pageSize = 100;
 // again. It doesn't retry, since the route's loader waits for it.
 export function distributionPackagesQueryOptions(repositoryId: string, distribution: string) {
   return queryOptions({
-    queryKey: getListPackagesQueryKey(repositoryId, { distribution }),
+    queryKey: untagged(getListPackagesQueryKey(repositoryId, { distribution })),
     queryFn: async ({ signal }) => {
       const packages: Array<PackageResponse> = [];
       let offset: number | null = 0;

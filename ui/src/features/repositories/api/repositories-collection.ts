@@ -11,6 +11,7 @@ import {
   listRepositories,
   patchRepository,
 } from "@/api/gen/client/repositories/repositories.ts";
+import { untagged } from "@/api/query-key.ts";
 import { isRepositoryNotFound } from "@/features/repositories/utils/api-problem.ts";
 
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
@@ -46,7 +47,7 @@ export const repositoriesCollection = collectionOptions("repositories", (client)
   return queryCollectionOptions({
     id: "repositories",
     queryClient,
-    queryKey: getListRepositoriesQueryKey(),
+    queryKey: untagged(getListRepositoriesQueryKey()),
     // Every page, since the collection's queries see only what it has loaded.
     queryFn: async ({ signal }) => {
       const repositories: Array<RepositoryResponse> = [];
