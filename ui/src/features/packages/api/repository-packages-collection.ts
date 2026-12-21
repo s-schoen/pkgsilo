@@ -9,6 +9,7 @@ import {
   getListPackagesQueryKey,
   listPackages,
 } from "@/api/gen/client/packages/packages.ts";
+import { untagged } from "@/api/query-key.ts";
 import { packageReadAction } from "@/features/packages/hooks/use-package-permissions.ts";
 import { isPackageNotFound } from "@/features/packages/utils/package-problem.ts";
 import {
@@ -44,7 +45,7 @@ function createRepositoryPackagesCollection(repositoryId: string) {
     return queryCollectionOptions<PackageRow>({
       id,
       queryClient,
-      queryKey: getListPackagesQueryKey(repositoryId),
+      queryKey: untagged(getListPackagesQueryKey(repositoryId)),
       // Every page, in the API's order (by name, then the newest version first, then by
       // architecture), since the collection's queries see only what it has loaded.
       queryFn: async ({ signal }) => {

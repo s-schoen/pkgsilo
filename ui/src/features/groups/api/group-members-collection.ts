@@ -9,6 +9,7 @@ import {
   listGroupMembers,
   removeGroupMember,
 } from "@/api/gen/client/groups/groups.ts";
+import { untagged } from "@/api/query-key.ts";
 import {
   groupsCollection,
   identityGroupsQueryKey,
@@ -37,7 +38,7 @@ function createGroupMembersCollection(groupId: string) {
     return queryCollectionOptions({
       id,
       queryClient,
-      queryKey: getListGroupMembersQueryKey(groupId),
+      queryKey: untagged(getListGroupMembersQueryKey(groupId)),
       // Every page, in the order the API added them, since the collection's queries see only what
       // it has loaded.
       queryFn: async ({ signal }) => {

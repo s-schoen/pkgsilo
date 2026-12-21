@@ -9,6 +9,7 @@ import {
   getListAPIKeysQueryKey,
   listAPIKeys,
 } from "@/api/gen/client/api-keys/api-keys.ts";
+import { untagged } from "@/api/query-key.ts";
 import { apiKeyReadAction } from "@/features/identities/hooks/use-api-key-permissions.ts";
 import { apiProblem } from "@/features/identities/utils/api-problem.ts";
 import {
@@ -30,7 +31,7 @@ function createAPIKeysCollection(identityId: string) {
     queryCollectionOptions({
       id,
       queryClient: client.requireDependency<QueryClient>("queryClient"),
-      queryKey: getListAPIKeysQueryKey(identityId),
+      queryKey: untagged(getListAPIKeysQueryKey(identityId)),
       // Every page, since the collection's queries see only what it has loaded.
       queryFn: async ({ signal }) => {
         const keys: Array<KeyResponse> = [];

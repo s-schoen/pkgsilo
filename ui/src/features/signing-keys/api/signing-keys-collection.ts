@@ -10,6 +10,7 @@ import {
   listSigningKeys,
   patchSigningKey,
 } from "@/api/gen/client/signing-keys/signing-keys.ts";
+import { untagged } from "@/api/query-key.ts";
 import { isSigningKeyNotFound } from "@/features/signing-keys/utils/signing-key-problem.ts";
 
 import type { SigningKeyResponse } from "@/api/gen/client/model/signingKeyResponse.ts";
@@ -42,7 +43,7 @@ export const signingKeysCollection = collectionOptions("signing-keys", (client) 
   queryCollectionOptions<SigningKeyRow>({
     id: "signing-keys",
     queryClient: client.requireDependency<QueryClient>("queryClient"),
-    queryKey: getListSigningKeysQueryKey(),
+    queryKey: untagged(getListSigningKeysQueryKey()),
     // Every page, in the API's order, since the collection's queries see only what it has loaded.
     queryFn: async ({ signal }) => {
       const keys: Array<SigningKeyResponse> = [];

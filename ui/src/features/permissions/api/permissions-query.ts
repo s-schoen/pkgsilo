@@ -4,6 +4,7 @@ import {
   getListPermissionsQueryKey,
   listPermissions,
 } from "@/api/gen/client/permissions/permissions.ts";
+import { untagged } from "@/api/query-key.ts";
 
 import type { listPermissionsResponseSuccess } from "@/api/gen/client/permissions/permissions.ts";
 
@@ -45,7 +46,7 @@ export const permissionsQueryKeyPrefix = getListPermissionsQueryKey("me");
 export function permissionsQueryOptions(owner?: PermissionsOwner) {
   const params = owner === undefined ? undefined : { owner };
   return queryOptions({
-    queryKey: getListPermissionsQueryKey("me", params),
+    queryKey: untagged(getListPermissionsQueryKey("me", params)),
     queryFn: async ({ signal }): Promise<PermissionsResponse> => {
       try {
         return await listPermissions("me", params, { signal });

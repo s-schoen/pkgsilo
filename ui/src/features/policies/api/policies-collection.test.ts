@@ -6,6 +6,7 @@ import {
   getDeletePolicyMockHandler,
   getListPoliciesMockHandler,
 } from "@/api/gen/client/policies/policies.msw.ts";
+import { untagged } from "@/api/query-key.ts";
 import { policiesCollection } from "@/features/policies/api/policies-collection.ts";
 import { policyProblemTypes } from "@/features/policies/utils/api-problem.ts";
 import { createTestClients } from "@/test/clients.ts";
@@ -65,7 +66,7 @@ async function loadedCollection() {
   const clients = createTestClients();
   const collection = clients.dbClient.collection(policiesCollection);
   await collection.preload();
-  clients.queryClient.setQueryData(getListGroupsQueryKey(), { data: [] });
+  clients.queryClient.setQueryData(untagged(getListGroupsQueryKey()), { data: [] });
   const isGroupsInvalidated = () =>
     clients.queryClient.getQueryState(getListGroupsQueryKey())?.isInvalidated;
   return { ...clients, collection, isGroupsInvalidated };

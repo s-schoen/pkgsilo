@@ -11,6 +11,7 @@ import {
   listPolicies,
   patchPolicy,
 } from "@/api/gen/client/policies/policies.ts";
+import { untagged } from "@/api/query-key.ts";
 import { isPolicyNotFound } from "@/features/policies/utils/api-problem.ts";
 
 import type { PolicyResponse } from "@/api/gen/client/model/policyResponse.ts";
@@ -56,7 +57,7 @@ export const policiesCollection = collectionOptions("policies", (client) => {
   return queryCollectionOptions({
     id: "policies",
     queryClient,
-    queryKey: getListPoliciesQueryKey(),
+    queryKey: untagged(getListPoliciesQueryKey()),
     // Every page, since the collection's queries see only what it has loaded.
     queryFn: async ({ signal }) => {
       const policies: Array<PolicyResponse> = [];
