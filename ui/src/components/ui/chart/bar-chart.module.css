@@ -1,0 +1,42 @@
+/* A chart of TanStack Charts, which draws an <svg> and a tooltip in here: the tokens reach the
+   tooltip through the library's own properties. */
+.chart {
+  --ts-chart-tooltip-background: var(--color-layer-2);
+  --ts-chart-tooltip-color: var(--color-text);
+  --ts-chart-tooltip-border: var(--border-width) solid var(--color-border-field);
+  --ts-chart-tooltip-border-radius: var(--radius-md);
+  --ts-chart-tooltip-shadow: var(--shadow-overlay);
+  --ts-chart-tooltip-padding: var(--space-1) var(--space-2);
+  --ts-chart-tooltip-max-width: min(var(--size-tooltip-max), 100%);
+  --ts-chart-tooltip-font: var(--font-weight-normal) var(--font-size-xs) / var(--line-height-normal)
+    var(--font-sans);
+
+  position: relative;
+  min-inline-size: 0;
+  font-family: var(--font-sans);
+  border-radius: var(--radius-sm);
+
+  /* The two properties that the library writes as a style attribute, which chart-renderer.ts drops.
+     The chart itself takes the focus, and its frame shows it. */
+  & svg {
+    display: block;
+    overflow: visible;
+    outline: none;
+  }
+
+  &[data-focus-visible] {
+    outline: var(--focus-ring-width) solid var(--color-focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  /* The pointer is on a bar that a click chooses. */
+  &[data-selectable] {
+    cursor: pointer;
+  }
+}
+
+.empty {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}
