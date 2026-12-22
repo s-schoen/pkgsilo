@@ -7,6 +7,7 @@ import { patchIdentity } from "@/api/gen/client/identities/identities.ts";
 import { getListPermissionsMockHandler } from "@/api/gen/client/permissions/permissions.msw.ts";
 import { createClients } from "@/app/clients.ts";
 import { m } from "@/paraglide/messages.js";
+import { dashboard } from "@/test/dashboard.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { signedIn, testIdentity } from "@/test/session.ts";
@@ -30,17 +31,19 @@ describe("permissions", () => {
   });
 
   it("loads the permissions with the session", async () => {
-    server.use(...signedIn());
+    server.use(...signedIn(), ...dashboard());
     const requests = countedPermissions();
     renderRoute("/");
 
-    expect(await screen.findByText(m.welcome())).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: m.dashboard() }),
+    ).toBeInTheDocument();
     expect(requests.count).toBe(1);
   });
 
   it("hides nothing while the permissions don't load, and loads them again", async () => {
     const answer = { failing: true };
-    server.use(...signedIn());
+    server.use(...signedIn(), ...dashboard());
     // After signedIn(), whose permissions it replaces.
     server.use(
       http.get("/api/v1/identities/me/permissions", () =>
@@ -54,7 +57,9 @@ describe("permissions", () => {
     );
     renderRoute("/", createClients({ defaultOptions: { queries: { retryDelay: 0 } } }));
 
-    expect(await screen.findByText(m.welcome())).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: m.dashboard() }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: m.identities() })).toBeInTheDocument();
 
     answer.failing = false;
@@ -64,12 +69,13 @@ describe("permissions", () => {
     await waitFor(() => {
       expect(screen.queryByRole("link", { name: m.identities() })).not.toBeInTheDocument();
     });
-    expect(screen.getByText(m.welcome())).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: m.dashboard() })).toBeInTheDocument();
   });
 
   it("refetches the permissions after a denied request", async () => {
     server.use(
       ...signedIn(),
+      ...dashboard(),
       http.patch("/api/v1/identities/:id", () =>
         HttpResponse.json(
           {
@@ -83,7 +89,9 @@ describe("permissions", () => {
     );
     const requests = countedPermissions();
     renderRoute("/");
-    expect(await screen.findByText(m.welcome())).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: m.dashboard() }),
+    ).toBeInTheDocument();
 
     await expect(patchIdentity(testIdentity.id, { displayName: "Ada" })).rejects.toMatchObject({
       status: 403,

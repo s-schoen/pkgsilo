@@ -5,19 +5,22 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { m } from "@/paraglide/messages.js";
+import { dashboard } from "@/test/dashboard.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn } from "@/test/session.ts";
 
 describe("router", () => {
   beforeEach(() => {
-    server.use(...signedIn());
+    server.use(...signedIn(), ...dashboard());
   });
 
-  it("shows the start page at /", async () => {
+  it("shows the dashboard at /", async () => {
     renderRoute("/");
 
-    expect(await screen.findByRole("heading", { level: 1, name: m.welcome() })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: m.dashboard() }),
+    ).toBeInTheDocument();
   });
 
   it("links to the start page from the product name in the header of every page", async () => {
@@ -28,10 +31,10 @@ describe("router", () => {
 
   it("marks the navigation's entry of the page that's shown", async () => {
     renderRoute("/");
-    await screen.findByText(m.welcome());
+    await screen.findByRole("heading", { level: 1, name: m.dashboard() });
 
     const navigation = screen.getByRole("navigation", { name: m.mainNavigation() });
-    expect(within(navigation).getByRole("link", { name: m.home() })).toHaveAttribute(
+    expect(within(navigation).getByRole("link", { name: m.dashboard() })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -39,7 +42,7 @@ describe("router", () => {
 
   it("shows the entries that the signed-in identity's permissions allow", async () => {
     renderRoute("/");
-    await screen.findByText(m.welcome());
+    await screen.findByRole("heading", { level: 1, name: m.dashboard() });
 
     const navigation = screen.getByRole("navigation", { name: m.mainNavigation() });
     expect(within(navigation).getByRole("link", { name: m.identities() })).toHaveAttribute(
@@ -51,10 +54,10 @@ describe("router", () => {
   it("hides the entries and the sections that the permissions don't allow", async () => {
     server.use(permissions([]));
     renderRoute("/");
-    await screen.findByText(m.welcome());
+    await screen.findByRole("heading", { level: 1, name: m.dashboard() });
 
     const navigation = screen.getByRole("navigation", { name: m.mainNavigation() });
-    expect(within(navigation).getByRole("link", { name: m.home() })).toBeInTheDocument();
+    expect(within(navigation).getByRole("link", { name: m.dashboard() })).toBeInTheDocument();
     expect(
       within(navigation).queryByRole("link", { name: m.identities() }),
     ).not.toBeInTheDocument();
@@ -68,7 +71,7 @@ describe("router", () => {
     await screen.findByText(m.notFound());
 
     const navigation = screen.getByRole("navigation", { name: m.mainNavigation() });
-    expect(within(navigation).getByRole("link", { name: m.home() })).not.toHaveAttribute(
+    expect(within(navigation).getByRole("link", { name: m.dashboard() })).not.toHaveAttribute(
       "aria-current",
     );
   });
@@ -87,13 +90,15 @@ describe("router", () => {
 
     await user.click(await screen.findByRole("link", { name: m.goHome() }));
 
-    expect(await screen.findByText(m.welcome())).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: m.dashboard() }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/");
   });
 
   it("gives the routes the clients of the API and of TanStack DB", async () => {
     const { router } = renderRoute("/");
-    await screen.findByText(m.welcome());
+    await screen.findByRole("heading", { level: 1, name: m.dashboard() });
 
     expect(router.options.context.queryClient).toBeInstanceOf(QueryClient);
     expect(router.options.context.dbClient).toBeInstanceOf(DbClient);

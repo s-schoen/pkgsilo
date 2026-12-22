@@ -9,6 +9,7 @@ import {
 } from "@/api/gen/client/sessions/sessions.msw.ts";
 import { createClients } from "@/app/clients.ts";
 import { m } from "@/paraglide/messages.js";
+import { dashboard } from "@/test/dashboard.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { signedIn, signedOut, testIdentity, unauthorized } from "@/test/session.ts";
@@ -68,6 +69,7 @@ describe("session", () => {
         return { data: { id: "00000000-0000-4000-8000-000000000001" } };
       }),
       ...signedIn(),
+      ...dashboard(),
     );
     const { router } = renderRoute("/signin?redirect=%2Fdoes-not-exist");
 
@@ -89,12 +91,15 @@ describe("session", () => {
         return { data: { id: "00000000-0000-4000-8000-000000000001" } };
       }),
       ...signedIn(),
+      ...dashboard(),
     );
     const { router } = renderRoute("/signin?redirect=%2F%2Fevil.example%2F");
 
     await signIn(user);
 
-    expect(await screen.findByText(m.welcome())).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: m.dashboard() }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/");
   });
 
@@ -132,7 +137,7 @@ describe("session", () => {
   });
 
   it("leads a user who is signed in from the sign-in page to the redirect", async () => {
-    server.use(...signedIn());
+    server.use(...signedIn(), ...dashboard());
     const { router } = renderRoute("/signin?redirect=%2Fdoes-not-exist");
 
     expect(
@@ -142,17 +147,19 @@ describe("session", () => {
   });
 
   it("leads a user who is signed in from the sign-in page to the start page for a redirect with a tab", async () => {
-    server.use(...signedIn());
+    server.use(...signedIn(), ...dashboard());
     // A URL's parser drops the tab, which would make it //evil.example.
     const { router } = renderRoute("/signin?redirect=%2F%09%2Fevil.example");
 
-    expect(await screen.findByText(m.welcome())).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: m.dashboard() }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/");
   });
 
   it("shows the identity that is signed in", async () => {
     const user = userEvent.setup();
-    server.use(...signedIn());
+    server.use(...signedIn(), ...dashboard());
     renderRoute("/");
 
     const account = await screen.findByRole("button", { name: testIdentity.displayName });
@@ -173,6 +180,7 @@ describe("session", () => {
         deleted = true;
       }),
       ...signedIn(),
+      ...dashboard(),
     );
     const { router } = renderRoute("/");
 
@@ -191,7 +199,7 @@ describe("session", () => {
   });
 
   it("leads to the sign-in page once the session ends on a page", async () => {
-    server.use(...signedIn());
+    server.use(...signedIn(), ...dashboard());
     const { router } = renderRoute("/does-not-exist");
     await screen.findByRole("heading", { level: 1, name: m.notFound() });
 

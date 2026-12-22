@@ -1,0 +1,42 @@
+@import "@/styles/media.css";
+
+/* The tiles below each other, and from --sm in one row that they share evenly, however many show. */
+.tiles {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+
+  @media (--sm) {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+}
+
+/* The page is a surface already, and surfaces don't nest: a tile is a layer with a frame. */
+.tile {
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background: var(--color-layer-1);
+  border: var(--border-width) solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.value {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}

@@ -175,7 +175,7 @@ function SectionedNavigation(args: { "aria-label": string }) {
     <div style={{ inlineSize: "var(--size-sidebar)" }}>
       <NavList {...args}>
         <NavItem href="/" icon={IconHome}>
-          {m.home()}
+          {m.dashboard()}
         </NavItem>
         <NavSection title={m.administration()}>
           <NavItem href="/" icon={IconUsers} isCurrent>
@@ -200,7 +200,9 @@ export const WithSections = meta.story({
       "aria-current",
       "page",
     );
-    await expect(canvas.getByRole("link", { name: m.home() })).not.toHaveAttribute("aria-current");
+    await expect(canvas.getByRole("link", { name: m.dashboard() })).not.toHaveAttribute(
+      "aria-current",
+    );
   },
 });
 
@@ -238,7 +240,7 @@ function PermittedNavigation(args: {
     <div style={{ inlineSize: "var(--size-sidebar)" }}>
       <NavList {...args}>
         <NavItem href="/" icon={IconHome}>
-          {m.home()}
+          {m.dashboard()}
         </NavItem>
         <NavSection title={m.administration()}>
           <NavItem href="/" icon={IconUsers} action="identity:read">
@@ -270,7 +272,7 @@ export const HiddenSection = meta.story({
   args: { allowedActions: [] },
   render: (args) => <PermittedNavigation {...args} />,
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("link", { name: m.home() })).toBeVisible();
+    await expect(canvas.getByRole("link", { name: m.dashboard() })).toBeVisible();
     await expect(
       canvas.queryByRole("heading", { name: m.administration() }),
     ).not.toBeInTheDocument();
