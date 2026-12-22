@@ -22,12 +22,14 @@ import styles from "@/features/dashboard/components/dashboard-page.module.css";
 // package overview, which load again when the page opens and when the window gets the focus. What the
 // identity may not read is left out; an identity that may read no repositories, and so no packages
 // either, sees a welcome instead. An overview that fails to load leaves out what it shows until a
-// refetch loads it.
+// refetch loads it, and what needs attention says that signing keys which failed to load are missing.
 export function DashboardPage() {
   const { data: repositories } = useLiveQuery((q) =>
     q.from({ repository: repositoriesCollection }),
   );
-  const { data: signingKeys } = useLiveQuery((q) => q.from({ key: signingKeysCollection }));
+  const { data: signingKeys, isReady: hasSigningKeys } = useLiveQuery((q) =>
+    q.from({ key: signingKeysCollection }),
+  );
   const { data: response, dataUpdatedAt, errorUpdatedAt } = useGetPackageOverview();
   const { canList, canCreate } = useRepositoryPermissions();
   const { canRead: canReadPackages } = usePackagePermissions();
@@ -43,7 +45,7 @@ export function DashboardPage() {
         <div className={styles.sections}>
           <NeedsAttention
             repositories={repositories}
-            signingKeys={signingKeys}
+            signingKeys={hasSigningKeys ? signingKeys : undefined}
             overview={canReadPackages ? overview?.repositories : undefined}
             now={now}
           />

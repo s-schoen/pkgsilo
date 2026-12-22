@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { m } from "@/paraglide/messages.js";
+import { dashboard } from "@/test/dashboard.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { signedIn, testIdentity } from "@/test/session.ts";
@@ -50,7 +51,7 @@ describe("a page that fails to load", () => {
     // React and the router log the errors that the error page catches.
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    server.use(...signedIn(), emptyLists);
+    server.use(...signedIn(), ...dashboard(), emptyLists);
   });
 
   it("says so in the app's frame, and loads the page again", async () => {
@@ -78,8 +79,8 @@ describe("a page that fails to load", () => {
 
     api.isDown = false;
     const navigation = screen.getByRole("navigation", { name: m.mainNavigation() });
-    await user.click(within(navigation).getByRole("link", { name: m.home() }));
-    await screen.findByText(m.welcome());
+    await user.click(within(navigation).getByRole("link", { name: m.dashboard() }));
+    await screen.findByRole("heading", { level: 1, name: m.dashboard() });
     await user.click(within(navigation).getByRole("link", { name: m.groups() }));
 
     expect(await screen.findByRole("row", { name: "platform" })).toBeInTheDocument();
@@ -100,7 +101,9 @@ describe("a page that fails to load", () => {
     api.isDown = false;
     await user.click(screen.getByRole("button", { name: m.tryAgain() }));
 
-    expect(await screen.findByText(m.welcome())).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: m.dashboard() }),
+    ).toBeInTheDocument();
   });
 });
 

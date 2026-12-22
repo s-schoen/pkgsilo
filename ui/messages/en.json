@@ -7,6 +7,7 @@
   "loadFailedHint": "The server didn't answer as expected, or the connection failed.",
   "tryAgain": "Try again",
   "loading": "Loading",
+  "tryAgain": "Try again",
   "noResults": "No results",
   "noMatchingOptions": "No matching options",
   "close": "Close",
@@ -20,6 +21,7 @@
   "descriptionSave": "Save",
   "cancel": "Cancel",
   "dashboard": "Dashboard",
+  "dashboardFailed": "The dashboard couldn't be loaded.",
   "dashboardStorage": "Storage",
   "dashboardLatestUploads": "Latest uploads",
   "dashboardByRepository": "By repository",
@@ -39,6 +41,7 @@
   "dashboardKeyExpired": "Signing key {name} expired on {date}",
   "dashboardKeyExpires": "Signing key {name} expires on {date}",
   "dashboardKeySigns": "Signs {repositories}",
+  "dashboardKeysMissing": "The signing keys couldn't be loaded, so an expired key may be missing here. Reload the page to try again.",
   "dashboardUnsignedRepositories": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],

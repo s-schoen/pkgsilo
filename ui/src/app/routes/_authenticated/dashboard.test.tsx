@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
+import { createClients } from "@/app/clients.ts";
 import { m } from "@/paraglide/messages.js";
 import { dashboard } from "@/test/dashboard.ts";
 import { renderRoute } from "@/test/render-route.tsx";
@@ -42,6 +43,16 @@ const overview: PackageOverviewResponse = {
     },
   ],
 };
+
+// The handler of a request that fails with a server error.
+function failing(path: string) {
+  return http.get(path, () =>
+    HttpResponse.json(
+      { type: "about:blank", title: "Internal Server Error", status: 500 },
+      { status: 500, headers: { "Content-Type": "application/problem+json" } },
+    ),
+  );
+}
 
 function findTitle() {
   return screen.findByRole("heading", { level: 1, name: m.dashboard() });
@@ -279,16 +290,7 @@ describe("dashboard", () => {
   });
 
   it("shows the repositories when the package overview fails to load", async () => {
-    server.use(
-      http.get("/api/v1/packages/overview", () =>
-        HttpResponse.json(
-          { type: "about:blank", title: "Internal Server Error", status: 500 },
-          { status: 500, headers: { "Content-Type": "application/problem+json" } },
-        ),
-      ),
-      ...signedIn(),
-      ...dashboard({ repositories }),
-    );
+    server.use(failing("/api/v1/packages/overview"), ...signedIn(), ...dashboard({ repositories }));
     renderRoute("/");
 
     await findTitle();
@@ -296,5 +298,109 @@ describe("dashboard", () => {
     expect(queryTile(m.packages())).not.toBeInTheDocument();
     expect(queryRepositoryChart()).not.toBeInTheDocument();
     expect(queryUploadsChart()).not.toBeInTheDocument();
+  });
+
+  it("says that the signing keys are missing when they fail to load", async () => {
+    server.use(
+      failing("/api/v1/signing-keys"),
+      ...signedIn(),
+      ...dashboard({ repositories: [{ ...internal, signingKeyId: "k1" }], overview }),
+    );
+    // The app's own clients, which retry an error three times, over 7 seconds: longer than
+    // findBy waits.
+    const clients = createClients();
+    renderRoute("/", clients);
+
+    await findTitle();
+    expect(queryAttention()).toHaveTextContent(m.dashboardKeysMissing());
+    expect(queryTile(m.repositories())).toHaveTextContent("1");
+    expect(queryLatestUploads()).toBeInTheDocument();
+    // The page's own retries end with the test.
+    await clients.queryClient.cancelQueries();
+  });
+
+  it("loads the signing keys that failed to load when it opens again", async () => {
+    const user = userEvent.setup();
+    server.use(
+      failing("/api/v1/signing-keys"),
+      ...signedIn(),
+      ...dashboard({ repositories: [{ ...internal, signingKeyId: "k1" }] }),
+    );
+    renderRoute("/");
+
+    await findTitle();
+    expect(queryAttention()).toHaveTextContent(m.dashboardKeysMissing());
+
+    server.use(
+      ...dashboard({
+        repositories: [{ ...internal, signingKeyId: "k1" }],
+        signingKeys: [{ id: "k1", name: "release", expiresAt: "2026-01-01T12:00:00Z" }],
+      }),
+    );
+    await user.click(screen.getByRole("link", { name: m.repositories() }));
+    await screen.findByRole("heading", { level: 1, name: m.repositories() });
+    await user.click(screen.getByRole("link", { name: m.dashboard() }));
+
+    await findTitle();
+    expect(queryAttention()).toHaveTextContent(
+      m.dashboardKeyExpired({ name: "release", date: "Jan 1, 2026" }),
+    );
+    expect(queryAttention()).not.toHaveTextContent(m.dashboardKeysMissing());
+  });
+
+  it("leaves out who uploaded a package when the identities fail to load", async () => {
+    server.use(
+      failing("/api/v1/identities"),
+      ...signedIn(),
+      ...dashboard({ repositories, overview }),
+    );
+    // As above, the app's own clients, whose retries take longer than findBy waits.
+    const clients = createClients();
+    renderRoute("/", clients);
+
+    await findTitle();
+    expect(queryLatestUploads()).toHaveTextContent("hello 2.10-3");
+    expect(queryLatestUploads()).not.toHaveTextContent(m.identityUnknown());
+    expect(queryTile(m.repositories())).toHaveTextContent("2");
+    await clients.queryClient.cancelQueries();
+  });
+
+  it("offers to load the page again when the repositories fail to load", async () => {
+    const user = userEvent.setup();
+    server.use(
+      failing("/api/v1/repositories"),
+      ...signedIn(),
+      ...dashboard({ repositories, overview }),
+    );
+    renderRoute("/");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(m.dashboardFailed());
+    expect(await findTitle()).toBeInTheDocument();
+    // The app's frame stays, whose navigation leads to the other pages.
+    expect(screen.getByRole("link", { name: m.repositories() })).toBeInTheDocument();
+    expect(screen.queryByText(m.repositoriesEmpty())).not.toBeInTheDocument();
+
+    // It fails again, and the page still offers it.
+    let requests = 0;
+    server.use(
+      http.get("/api/v1/repositories", () => {
+        requests += 1;
+        return new HttpResponse(null, { status: 500 });
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: m.tryAgain() }));
+    await waitFor(() => {
+      expect(requests).toBe(1);
+    });
+    expect(await screen.findByRole("button", { name: m.tryAgain() })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(m.dashboardFailed());
+
+    server.use(...dashboard({ repositories, overview }));
+    await user.click(screen.getByRole("button", { name: m.tryAgain() }));
+
+    await waitFor(() => {
+      expect(queryTile(m.repositories())).toHaveTextContent("2");
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

@@ -7,6 +7,7 @@
   "loadFailedHint": "Der Server hat nicht wie erwartet geantwortet, oder die Verbindung ist fehlgeschlagen.",
   "tryAgain": "Erneut versuchen",
   "loading": "Wird geladen",
+  "tryAgain": "Noch einmal versuchen",
   "noResults": "Keine Ergebnisse",
   "noMatchingOptions": "Keine passenden Optionen",
   "close": "Schließen",
@@ -20,6 +21,7 @@
   "descriptionSave": "Speichern",
   "cancel": "Abbrechen",
   "dashboard": "Dashboard",
+  "dashboardFailed": "Das Dashboard konnte nicht geladen werden.",
   "dashboardStorage": "Speicherplatz",
   "dashboardLatestUploads": "Neueste Uploads",
   "dashboardByRepository": "Nach Repository",
@@ -39,6 +41,7 @@
   "dashboardKeyExpired": "Signaturschlüssel {name} ist am {date} abgelaufen",
   "dashboardKeyExpires": "Signaturschlüssel {name} läuft am {date} ab",
   "dashboardKeySigns": "Signiert {repositories}",
+  "dashboardKeysMissing": "Die Signaturschlüssel konnten nicht geladen werden, daher fehlt hier vielleicht ein abgelaufener Schlüssel. Lade die Seite neu, um es noch einmal zu versuchen.",
   "dashboardUnsignedRepositories": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],

@@ -1,3 +1,4 @@
+import { http, HttpResponse } from "msw";
 // Only the package root exports RouterProvider.
 import { RouterProvider } from "react-aria-components";
 import { expect, fn } from "storybook/test";
@@ -123,6 +124,18 @@ export const DeletedUploader = meta.story({
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(m.identityUnknown())).toBeVisible();
     await expect(canvas.getAllByRole("link")).toHaveLength(1);
+  },
+});
+
+// The identities failed to load, so who uploaded the packages is left out instead of unknown.
+export const MissingIdentities = meta.story({
+  beforeEach: ({ msw }) => {
+    msw.use(http.get("/api/v1/identities", () => new HttpResponse(null, { status: 500 })));
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
+    await expect(canvas.getAllByRole("link")).toHaveLength(2);
+    await expect(canvas.queryByText(m.identityUnknown())).not.toBeInTheDocument();
   },
 });
 

@@ -33,5 +33,7 @@ Use it for the resources that a page lists, filters or changes; a single read or
 - A loader preloads the collection (`ui/docs/agents/routing.md`); a component reads it with `useLiveQuery((q) => q.from({ group: groupsCollection }))` and changes it with `useDbClient().collection(groupsCollection).insert(…)`, `.update(…)` or `.delete(…)`.
   When a handler rejects, the collection rolls the change back.
 - A tab's collection that the loader doesn't wait for can fail while the page shows: pass `loadFailure={loadFailureOf(live)}` (`src/lib/load-failure.ts`) to its `DataTable`, which then offers to load it again instead of saying that there are no rows.
+- A collection whose first load fails stays failed: neither a refetch of its query nor another `preload()` loads it, only `reload()`, and a live query on it needs a new mount after that.
+  A loader whose page handles the failure calls `loadCollection`, or `loadOptionalCollection` for a collection that the page can do without (`src/lib/load-collection.ts`), as the dashboard's does (`src/app/routes/_authenticated/index.tsx`).
 - Test with `renderWithClient`, `renderHookWithClient` or `renderRoute`, which give each test its own `DbClient`, and mock the requests with MSW as for the API's hooks.
 - TanStack DB holds most of the entry chunk's size (about 290 kB minified, 83 kB gzipped), since `main.tsx` creates the `DbClient`.

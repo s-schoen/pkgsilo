@@ -180,6 +180,18 @@ export const LongNames = meta.story({
   },
 });
 
+// The signing keys failed to load: a line says so in the place of theirs, before the other items.
+export const MissingKeys = meta.story({
+  args: { signingKeys: undefined },
+  play: async ({ canvas }) => {
+    const items = canvas.getAllByRole("listitem");
+    await expect(items).toHaveLength(3);
+    await expect(items[0]).toHaveTextContent(m.dashboardKeysMissing());
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("status")).not.toBeInTheDocument();
+  },
+});
+
 // Without items, the section hides.
 export const NoItems = meta.story({
   args: { repositories: [internal], signingKeys: [], overview: [] },
