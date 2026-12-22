@@ -33,6 +33,8 @@ export type PackagesStore = {
     filter?: PackageFilter,
     visible?: (pkg: PackageRecord) => boolean,
   ) => PackagePage;
+  // The packages of all repositories, in the order they were uploaded.
+  all: () => Array<PackageRecord>;
   get: (repositoryId: string, id: string) => StoreResult<PackageRecord>;
   // The new package of upload into the repository, as derivePackage derives it, without storing
   // it: what the handlers decide package:create on.
@@ -163,6 +165,8 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
           .map(copy),
         page,
       ),
+
+    all: () => packages.map(copy),
 
     get: (repositoryId, id) => {
       const result = lookup(repositoryId, id);
