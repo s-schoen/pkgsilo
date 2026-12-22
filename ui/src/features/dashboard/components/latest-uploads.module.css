@@ -1,0 +1,71 @@
+@import "@/styles/media.css";
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.heading {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+/* One frame around the rows, as the tiles have, with a line between them. */
+.list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border: var(--border-width) solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+/* The package above its details, and from --md beside them. */
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block: var(--space-3);
+  padding-inline: var(--space-4);
+
+  &:not(:first-child) {
+    border-block-start: var(--border-width) solid var(--color-border-subtle);
+  }
+
+  @media (--md) {
+    flex-direction: row;
+    gap: var(--space-4);
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.package {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  min-inline-size: 0;
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  min-inline-size: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+
+  @media (--md) {
+    justify-content: flex-end;
+  }
+}
+
+.repository {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

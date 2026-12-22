@@ -7,7 +7,7 @@ import { m } from "@/paraglide/messages.js";
 import { dashboard } from "@/test/dashboard.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
-import { permissions, signedIn } from "@/test/session.ts";
+import { permissions, signedIn, testIdentity } from "@/test/session.ts";
 
 import type { PackageOverviewResponse } from "@/api/gen/client/model/packageOverviewResponse.ts";
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
@@ -29,6 +29,17 @@ const overview: PackageOverviewResponse = {
     { repositoryId: internal.id, packages: 1200, size: 1_500_000, unpublished: 0 },
     { repositoryId: el9.id, packages: 34, size: 500_000, unpublished: 0 },
   ],
+  latest: [
+    {
+      id: "00000000-0000-4000-8000-000000000501",
+      repositoryId: internal.id,
+      name: "hello",
+      version: "2.10-3",
+      architecture: "amd64",
+      createdBy: testIdentity.id,
+      createdAt: "2026-12-20T10:00:00Z",
+    },
+  ],
 };
 
 function findTitle() {
@@ -43,6 +54,10 @@ function queryTile(label: string) {
 
 function newRepositoryButton() {
   return screen.queryByRole("button", { name: m.repositoryNew() });
+}
+
+function queryLatestUploads() {
+  return screen.queryByRole("region", { name: m.dashboardLatestUploads() });
 }
 
 describe("dashboard", () => {
@@ -67,6 +82,48 @@ describe("dashboard", () => {
     expect(queryTile(m.repositories())).toBeInTheDocument();
     expect(queryTile(m.packages())).not.toBeInTheDocument();
     expect(queryTile(m.dashboardStorage())).not.toBeInTheDocument();
+    expect(queryLatestUploads()).not.toBeInTheDocument();
+  });
+
+  it("opens a package from the latest uploads", async () => {
+    const user = userEvent.setup();
+    const [hello] = overview.latest ?? [];
+    const pagination = { offset: 0, limit: 100, nextOffset: null };
+    server.use(
+      ...signedIn(),
+      ...dashboard({ repositories, overview }),
+      http.get("/api/v1/repositories/:id/packages", () =>
+        HttpResponse.json({ data: [hello], pagination }),
+      ),
+      http.get("/api/v1/repositories/:id/distributions", () =>
+        HttpResponse.json({ data: [], pagination }),
+      ),
+    );
+    const { router } = renderRoute("/");
+
+    await findTitle();
+    expect(queryLatestUploads()).toHaveTextContent("internal");
+    expect(queryLatestUploads()).toHaveTextContent("Ada Lovelace");
+    await user.click(screen.getByRole("link", { name: "hello 2.10-3" }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "hello 2.10-3" }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(
+      `/repositories/${internal.id}/packages/${hello.id}`,
+    );
+  });
+
+  it("hides the latest uploads without packages", async () => {
+    server.use(
+      ...signedIn(),
+      ...dashboard({ repositories, overview: { ...overview, latest: [] } }),
+    );
+    renderRoute("/");
+
+    await findTitle();
+    expect(queryTile(m.packages())).toBeInTheDocument();
+    expect(queryLatestUploads()).not.toBeInTheDocument();
   });
 
   it("welcomes an identity without permissions", async () => {

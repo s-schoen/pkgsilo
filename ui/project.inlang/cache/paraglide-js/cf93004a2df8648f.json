@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "compilerVersion": "3.5.1",
+  "inputsDigest": "5278d3d408126fd4369fd4ad8ae0861f06f4f60bb9edc6aabf462a046297f117",
+  "readFiles": [
+    "/home/steffen/git/pkgsilo/ui/messages/de.json",
+    "/home/steffen/git/pkgsilo/ui/messages/en.json",
+    "/home/steffen/git/pkgsilo/ui/node_modules/@inlang/plugin-message-format/dist/index.js",
+    "/home/steffen/git/pkgsilo/ui/project.inlang/descriptions.json",
+    "/home/steffen/git/pkgsilo/ui/project.inlang/settings.json"
+  ],
+  "outputHashes": {
+    "runtime.js": "a7a51fa185770628b9b28fab4a60e47b5df43aeba4ff5e7ab6381eb348c0f635",
+    "server.js": "c8c669612fa5275af12ccc1e2f2518076d812a996815d597ab0a77605ee6ac8c",
+    "registry.js": "c2a3d659427b6e87e596ed1b7de6d2e15a86377d9e773dc6ce411b2df777b0c8",
+    "messages.js": "5f9a6da6cb2717931c710f6541cfdeaa64bc940664a881972d7e2712ba071b72",
+    "messages/_index.js": "551de98944f6870d546422db221f68339faf2145766e4fc92d53dea8b3f36724",
+    "messages/en.js": "5c3fc0516c0d431e2de4456c9ce897d52797c97d64aa1b188a2bbd42f29eb129",
+    "messages/de.js": "4287de5f9711c3342fbf49afec141370bdd271984ddf2f60a31293abf1ddef5b",
+    ".gitignore": "003fa08e26ee6bcc369ba39192f28ca30aaf7b929ac7e86556d8a92f3910bb7c",
+    ".prettierignore": "09bdf58dc1c9345a01b0acb13b6eadba87c7e24114dd856acfaf4405f914f297",
+    "README.md": "b57d1af540d14698d52c36e07b74d4a6187355f728e90cd0ef8fb42d3eb28aa9",
+    "runtime.d.ts": "2e24c551ec21df8fc85d118303e492392e9d62fc542912c5b9845f94ed4241c0",
+    "server.d.ts": "c00c1257cb2a8e8936674d552a3a9e3ba874974c2e0c5e4cccff14c1d8b67a5f",
+    "registry.d.ts": "12e1dc6689a88e269a813a566cd82e7923e7361c692dd9599ecee435311b9ef8",
+    "messages.d.ts": "fd0fcc0f58f9d7609c5045e2bc6a48b2ae8484c944e035900e7d0cc9949357fb",
+    "messages/_index.d.ts": "3fdac319a2f2344af019417427655ddae4b85492b636f2eb99c699e8aebcbced",
+    "messages/en.d.ts": "d5595d09be7ed7347d5a2feb9ad086723d87880a8c3f38dd4eeca0fca0905a81",
+    "messages/de.d.ts": "fdbb080aaa5935b4f81729b541307510360ced4fd026297d8de45b0a35e55935"
+  },
+  "missingTranslations": { "count": 0, "locales": [] }
+}

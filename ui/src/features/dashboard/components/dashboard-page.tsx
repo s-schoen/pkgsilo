@@ -5,6 +5,7 @@ import { useGetPackageOverview } from "@/api/gen/client/package-overview/package
 import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { DashboardEmptyState } from "@/features/dashboard/components/dashboard-empty-state.tsx";
 import { DashboardTiles } from "@/features/dashboard/components/dashboard-tiles.tsx";
+import { LatestUploads } from "@/features/dashboard/components/latest-uploads.tsx";
 import { usePackagePermissions } from "@/features/packages/hooks/use-package-permissions.ts";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import { useRepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
@@ -13,8 +14,8 @@ import { m } from "@/paraglide/messages.js";
 import styles from "@/features/dashboard/components/dashboard-page.module.css";
 
 // The start page, at /: how much there is of what the signed-in identity may read. The route's
-// loader has loaded the repositories and the package overview, which load again when the page opens
-// and when the window gets the focus. What the identity may not read is left out; an identity that
+// loader has loaded the repositories, the identities and the package overview, which load again when
+// the page opens and when the window gets the focus. What the identity may not read is left out; an identity that
 // may read no repositories, and so no packages either, sees a welcome instead. An overview that
 // fails to load leaves out what it shows until a refetch loads it.
 export function DashboardPage() {
@@ -25,7 +26,7 @@ export function DashboardPage() {
   const { canList, canCreate } = useRepositoryPermissions();
   const { canRead: canReadPackages } = usePackagePermissions();
   const navigate = useNavigate();
-  const overview = response?.data.data.repositories;
+  const overview = response?.data.data;
 
   return (
     <>
@@ -34,8 +35,11 @@ export function DashboardPage() {
         <div className={styles.sections}>
           <DashboardTiles
             repositories={repositories}
-            overview={canReadPackages ? overview : undefined}
+            overview={canReadPackages ? overview?.repositories : undefined}
           />
+          {canReadPackages && (
+            <LatestUploads packages={overview?.latest ?? []} repositories={repositories} />
+          )}
         </div>
       ) : (
         <DashboardEmptyState
