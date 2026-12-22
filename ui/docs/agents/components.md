@@ -57,6 +57,7 @@ How to build a component of the UI library, style it with a CSS module and the t
 | An object's properties, in a details page         | `property-list` (`PropertyList`, `PropertyItem`)              |
 | A value that the user edits in place, as a title  | `inline-edit` (`InlineEdit`, `InlineTextField`)               |
 | Numbers to compare, as a ranking or over time     | `chart` (`BarChart`)                                          |
+| A line that expands to more about it              | `disclosure` (`Disclosure`)                                   |
 | A line between content                            | `separator`                                                   |
 | Building blocks of the above                      | `field`, `popover`, `list-box`                                |
 
