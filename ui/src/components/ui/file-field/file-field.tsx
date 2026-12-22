@@ -1,5 +1,6 @@
 import IconUpload from "@tabler/icons-react/icons/IconUpload";
-import { useId } from "react";
+import IconX from "@tabler/icons-react/icons/IconX";
+import { useId, useRef } from "react";
 import { FieldErrorContext } from "react-aria-components/FieldError";
 import { FileTrigger } from "react-aria-components/FileTrigger";
 import { InputContext } from "react-aria-components/Input";
@@ -9,6 +10,7 @@ import { TextContext } from "react-aria-components/Text";
 
 import { Button } from "@/components/ui/button";
 import { Description, FieldError, Label, fieldClassName } from "@/components/ui/field";
+import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { m } from "@/paraglide/messages.js";
 
 import type { ValidationResult } from "react-aria-components/FieldError";
@@ -52,7 +54,8 @@ function validity(isInvalid: boolean): ValidityState {
 }
 
 // A field that picks one file, through React Aria's FileTrigger: a button that opens the browser's
-// file picker (the label opens it too), and the chosen file's name next to it:
+// file picker (the label opens it too), and the chosen file's name next to it, with a button that
+// removes it:
 // <FileField label={m.packageFile()} acceptedFileTypes={[".deb"]} value={…} onChange={…} />.
 // The button is named by the label and its text, and described by the file's name, the description
 // and the error. React Aria has no file field, so it provides the label, the description and the
@@ -69,6 +72,8 @@ export function FileField({
   onChange,
   onBlur,
 }: FileFieldProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const chooseRef = useRef<HTMLButtonElement>(null);
   const id = useId();
   const ids = {
     label: `${id}-label`,
@@ -91,13 +96,24 @@ export function FileField({
     describedBy.push(ids.error);
   }
 
+  const remove = () => {
+    // The input forgets the file too: the browser reports no change when the user chooses the one
+    // that it still holds.
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+    onChange(null);
+    // The remove button goes with the file, and the focus with it.
+    chooseRef.current?.focus();
+  };
+
   return (
     <Provider
       values={[
         [LabelContext, { id: ids.label, htmlFor: ids.input }],
         // The FileTrigger's hidden input, which the label points to, so that the label opens the
         // picker too: FileTrigger takes no id, but renders React Aria's Input.
-        [InputContext, { id: ids.input }],
+        [InputContext, { id: ids.input, ref: inputRef }],
         [
           TextContext,
           { slots: { description: { id: ids.description }, errorMessage: { id: ids.error } } },
@@ -118,6 +134,7 @@ export function FileField({
             }}
           >
             <Button
+              ref={chooseRef}
               variant="secondary"
               icon={IconUpload}
               id={ids.button}
@@ -132,6 +149,19 @@ export function FileField({
           <span id={ids.file} className={value ? styles.file : `${styles.file} ${styles.empty}`}>
             {value?.name ?? m.fileFieldEmpty()}
           </span>
+          {value && (
+            <TooltipTrigger>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={IconX}
+                aria-label={m.fileFieldRemove({ name: value.name })}
+                isDisabled={isDisabled}
+                onPress={remove}
+              />
+              <Tooltip>{m.fileFieldRemove({ name: value.name })}</Tooltip>
+            </TooltipTrigger>
+          )}
         </div>
         {description && <Description>{description}</Description>}
         <FieldError>{errorMessage}</FieldError>
