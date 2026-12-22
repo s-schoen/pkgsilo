@@ -59,6 +59,30 @@ export const Default = meta.story({
   },
 });
 
+// With a single selection, the buttons are radio buttons: pressing one releases the other, and the
+// pressed one stays pressed.
+export const Single = meta.story({
+  args: {
+    selectionMode: "single",
+    disallowEmptySelection: true,
+    defaultSelectedKeys: ["owner"],
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const owner = canvas.getByRole("radio", { name: "Owner" });
+    const version = canvas.getByRole("radio", { name: "Version" });
+
+    await userEvent.click(version);
+
+    await expect(version).toBeChecked();
+    await expect(owner).not.toBeChecked();
+    await expect(args.onSelectionChange).toHaveBeenLastCalledWith(new Set(["version"]));
+
+    await userEvent.click(version);
+
+    await expect(version).toBeChecked();
+  },
+});
+
 // The group is one stop of the tab order: the arrow keys move within it, and Space toggles.
 export const WithKeyboard = meta.story({
   play: async ({ canvas, userEvent }) => {
