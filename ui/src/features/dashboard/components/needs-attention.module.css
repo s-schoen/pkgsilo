@@ -1,0 +1,84 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.heading {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+/* One frame around the rows, as the latest uploads have, with a line between them. */
+.list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border: var(--border-width) solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+/* The icon at the start of the first line of the text. */
+.row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding-block: var(--space-3);
+  padding-inline: var(--space-4);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+
+  &:not(:first-child) {
+    border-block-start: var(--border-width) solid var(--color-border-subtle);
+  }
+}
+
+.icon {
+  flex-shrink: 0;
+  inline-size: 1.25em;
+  block-size: 1lh;
+}
+
+.danger {
+  color: var(--color-text-danger);
+}
+
+.warning {
+  color: var(--color-text-warning);
+}
+
+.neutral {
+  color: var(--color-text-tertiary);
+}
+
+.content {
+  flex-grow: 1;
+  min-inline-size: 0;
+}
+
+.key,
+.repository {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.repositories {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+.detail {
+  min-inline-size: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}

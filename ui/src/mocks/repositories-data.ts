@@ -3,13 +3,15 @@ import { fixedSigningKeys } from "@/mocks/signing-keys-data.ts";
 
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
 
-// The signing key that signs the repositories internal and public.
-const releasesKeyId = fixedSigningKeys[0].id;
+// The signing keys that sign the repositories: releases never expires, nightly-2025 expired, and
+// partners expires soon.
+const [{ id: releasesKeyId }, , { id: expiredKeyId }, { id: expiringKeyId }] = fixedSigningKeys;
 
 // The repositories that the mock API starts with, on every page load: deb and rpm repositories by
 // the admin or by people among the fixed identities, some described over several lines, one
 // without a description, and some edited since. internal and public are signed with the key
-// releases, the others unsigned. They're in the order the API lists them: by creation, then by id.
+// releases, nightly with one that expired, partners with one that expires soon, and the others are
+// unsigned. They're in the order the API lists them: by creation, then by id.
 export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
   {
     id: "00000000-0000-4000-8000-000000000401",
@@ -58,6 +60,28 @@ export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
     createdAt: "2026-09-14T08:15:00Z",
     updatedAt: "2026-09-14T08:15:00Z",
   },
+  {
+    id: "00000000-0000-4000-8000-000000000405",
+    name: "nightly",
+    format: "deb",
+    description: "Nightly builds, for testing only.",
+    signingKeyId: expiredKeyId,
+    createdBy: adminId,
+    updatedBy: adminId,
+    createdAt: "2026-09-20T06:00:00Z",
+    updatedAt: "2026-09-20T06:00:00Z",
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000406",
+    name: "partners",
+    format: "rpm",
+    description: "Packages that partners install.",
+    signingKeyId: expiringKeyId,
+    createdBy: adminId,
+    updatedBy: adminId,
+    createdAt: "2026-10-05T13:00:00Z",
+    updatedAt: "2026-10-05T13:00:00Z",
+  },
 ];
 
 // A distribution of a repository, as the mock API stores it: the API's DistributionResponse with
@@ -70,8 +94,8 @@ export type DistributionRecord = {
 };
 
 // The distributions that the mock API starts with, on every page load: APT suites in the deb
-// repositories, release directories in the rpm one, and none in third-party. They're in the order
-// the API lists them per repository: by creation, then by name.
+// repositories internal and public, release directories in internal-el9, and none in the others.
+// They're in the order the API lists them per repository: by creation, then by name.
 export const fixedDistributions: ReadonlyArray<DistributionRecord> = [
   {
     repositoryId: fixedRepositories[0].id,

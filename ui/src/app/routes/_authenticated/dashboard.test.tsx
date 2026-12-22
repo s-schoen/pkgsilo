@@ -65,6 +65,10 @@ function queryRepositoryChart() {
   return screen.queryByRole("region", { name: m.dashboardByRepository() });
 }
 
+function queryAttention() {
+  return screen.queryByRole("region", { name: m.dashboardAttention() });
+}
+
 function queryUploadsChart() {
   return screen.queryByRole("region", { name: m.dashboardUploads() });
 }
@@ -163,6 +167,70 @@ describe("dashboard", () => {
     await findTitle();
     expect(queryTile(m.packages())).toBeInTheDocument();
     expect(queryLatestUploads()).not.toBeInTheDocument();
+  });
+
+  it("opens the unpublished packages of a repository from what needs attention", async () => {
+    const user = userEvent.setup();
+    const pagination = { offset: 0, limit: 100, nextOffset: null };
+    server.use(
+      ...signedIn(),
+      ...dashboard({
+        repositories,
+        overview: {
+          ...overview,
+          repositories: [{ repositoryId: internal.id, packages: 2, unpublished: 1 }],
+        },
+      }),
+      http.get("/api/v1/repositories/:id/packages", () =>
+        HttpResponse.json({
+          data: [
+            { id: "p1", name: "hello", version: "2.10-3", distributions: ["trixie"] },
+            { id: "p2", name: "hello", version: "2.12-1", distributions: [] },
+          ],
+          pagination,
+        }),
+      ),
+      http.get("/api/v1/repositories/:id/distributions", () =>
+        HttpResponse.json({ data: [], pagination }),
+      ),
+    );
+    const { router } = renderRoute("/");
+
+    await findTitle();
+    await user.click(
+      screen.getByRole("button", { name: m.dashboardUnpublishedPackages({ count: 1 }) }),
+    );
+    await user.click(screen.getByRole("link", { name: "internal" }));
+
+    expect(await screen.findByText("2.12-1")).toBeInTheDocument();
+    expect(screen.queryByText("2.10-3")).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/repositories/${internal.id}`);
+    expect(router.state.location.search).toEqual({ tab: "packages", publication: "unpublished" });
+  });
+
+  it("names an expired signing key, even when the package overview fails to load", async () => {
+    server.use(
+      http.get("/api/v1/packages/overview", () => new HttpResponse(null, { status: 500 })),
+      ...signedIn(),
+      ...dashboard({
+        repositories: [{ ...internal, signingKeyId: "k1" }],
+        signingKeys: [{ id: "k1", name: "release", expiresAt: "2026-01-01T12:00:00Z" }],
+      }),
+    );
+    renderRoute("/");
+
+    await findTitle();
+    expect(queryAttention()).toHaveTextContent(
+      m.dashboardKeyExpired({ name: "release", date: "Jan 1, 2026" }),
+    );
+  });
+
+  it("hides what needs attention when nothing does", async () => {
+    server.use(...signedIn(), ...dashboard({ repositories, overview }));
+    renderRoute("/");
+
+    await findTitle();
+    expect(queryAttention()).not.toBeInTheDocument();
   });
 
   it("welcomes an identity without permissions", async () => {
