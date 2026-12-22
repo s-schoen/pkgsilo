@@ -7,6 +7,7 @@ ui/dist/
 ui/src/api/gen/
 ui/src/app/routeTree.gen.ts
 ui/.tanstack/
+ui/project.inlang/cache/
 .task
 .storage/
 .rumdl_cache
