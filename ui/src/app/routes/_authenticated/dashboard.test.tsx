@@ -1,0 +1,134 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it, vi } from "vitest";
+
+import { m } from "@/paraglide/messages.js";
+import { dashboard } from "@/test/dashboard.ts";
+import { renderRoute } from "@/test/render-route.tsx";
+import { server } from "@/test/server.ts";
+import { permissions, signedIn } from "@/test/session.ts";
+
+import type { PackageOverviewResponse } from "@/api/gen/client/model/packageOverviewResponse.ts";
+import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
+
+const internal: RepositoryResponse = {
+  id: "00000000-0000-4000-8000-000000000401",
+  name: "internal",
+  format: "deb",
+};
+const el9: RepositoryResponse = {
+  id: "00000000-0000-4000-8000-000000000402",
+  name: "el9",
+  format: "rpm",
+};
+const repositories = [internal, el9];
+
+const overview: PackageOverviewResponse = {
+  repositories: [
+    { repositoryId: internal.id, packages: 1200, size: 1_500_000, unpublished: 0 },
+    { repositoryId: el9.id, packages: 34, size: 500_000, unpublished: 0 },
+  ],
+};
+
+function findTitle() {
+  return screen.findByRole("heading", { level: 1, name: m.dashboard() });
+}
+
+// The tile with this label, if it shows: the group of its name and its values.
+function queryTile(label: string) {
+  const term = screen.queryAllByRole("term").find(({ textContent }) => textContent === label);
+  return term?.parentElement ?? null;
+}
+
+function newRepositoryButton() {
+  return screen.queryByRole("button", { name: m.repositoryNew() });
+}
+
+describe("dashboard", () => {
+  it("shows an administrator the repositories, the packages and their size", async () => {
+    server.use(...signedIn(), ...dashboard({ repositories, overview }));
+    renderRoute("/");
+
+    expect(await findTitle()).toBeInTheDocument();
+    expect(queryTile(m.repositories())).toHaveTextContent("2");
+    expect(queryTile(m.repositories())).toHaveTextContent("1 deb · 1 rpm");
+    expect(queryTile(m.packages())).toHaveTextContent("1,234");
+    expect(queryTile(m.dashboardStorage())).toHaveTextContent("2 MB");
+    expect(newRepositoryButton()).not.toBeInTheDocument();
+  });
+
+  it("leaves out the packages without package:read", async () => {
+    server.use(...signedIn(), ...dashboard({ repositories, overview }));
+    server.use(permissions(["repository:read"]));
+    renderRoute("/");
+
+    await findTitle();
+    expect(queryTile(m.repositories())).toBeInTheDocument();
+    expect(queryTile(m.packages())).not.toBeInTheDocument();
+    expect(queryTile(m.dashboardStorage())).not.toBeInTheDocument();
+  });
+
+  it("welcomes an identity without permissions", async () => {
+    server.use(...signedIn(), ...dashboard());
+    server.use(permissions([]));
+    renderRoute("/");
+
+    await findTitle();
+    expect(screen.getByText(m.welcome())).toBeInTheDocument();
+    expect(screen.queryByText(m.repositoriesEmpty())).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("term")).toEqual([]);
+  });
+
+  it("welcomes in German when the browser prefers it", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["de-DE", "en"]);
+    server.use(...signedIn(), ...dashboard());
+    server.use(permissions([]));
+    renderRoute("/");
+
+    expect(await screen.findByText(m.welcome({}, { locale: "de" }))).toBeInTheDocument();
+  });
+
+  it("leads from an empty installation to a new repository", async () => {
+    const user = userEvent.setup();
+    server.use(...signedIn(), ...dashboard());
+    const { router } = renderRoute("/");
+
+    await findTitle();
+    expect(screen.getByText(m.repositoriesEmpty())).toBeInTheDocument();
+    expect(screen.queryAllByRole("term")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: m.repositoryNew() }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/repositories/new");
+    });
+  });
+
+  it("offers no new repository without the permission to create one", async () => {
+    server.use(...signedIn(), ...dashboard());
+    server.use(permissions(["repository:read", "package:read"]));
+    renderRoute("/");
+
+    await findTitle();
+    expect(screen.getByText(m.repositoriesEmpty())).toBeInTheDocument();
+    expect(newRepositoryButton()).not.toBeInTheDocument();
+  });
+
+  it("shows the repositories when the package overview fails to load", async () => {
+    server.use(
+      http.get("/api/v1/packages/overview", () =>
+        HttpResponse.json(
+          { type: "about:blank", title: "Internal Server Error", status: 500 },
+          { status: 500, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+      ...signedIn(),
+      ...dashboard({ repositories }),
+    );
+    renderRoute("/");
+
+    await findTitle();
+    expect(queryTile(m.repositories())).toHaveTextContent("2");
+    expect(queryTile(m.packages())).not.toBeInTheDocument();
+  });
+});

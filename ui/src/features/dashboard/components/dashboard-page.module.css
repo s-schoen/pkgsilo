@@ -1,0 +1,6 @@
+/* The dashboard's sections, one below the other. */
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}

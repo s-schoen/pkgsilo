@@ -36,7 +36,7 @@ function isAllowed(action: string | undefined, allowedActions: ReadonlyArray<str
 // The links between the pages of the app, as a navigation landmark, whose NavItems may be grouped
 // in NavSections:
 // <NavList aria-label={m.mainNavigation()}>
-//   <NavItem href="/" icon={IconHome} isCurrent>{m.home()}</NavItem>
+//   <NavItem href="/" icon={IconHome} isCurrent>{m.dashboard()}</NavItem>
 //   <NavSection title={m.administration()}>…</NavSection>
 // </NavList>.
 // With allowedActions, an item that names an action hides unless the list holds it.

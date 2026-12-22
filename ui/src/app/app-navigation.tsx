@@ -26,7 +26,7 @@ export function AppNavigation({ onNavigate }: { onNavigate?: () => void }) {
       allowedActions={allowedActions}
     >
       <NavItem href="/" icon={IconHome} isCurrent={matchRoute({ to: "/" }) !== false}>
-        {m.home()}
+        {m.dashboard()}
       </NavItem>
       <NavItem
         href="/repositories"

@@ -10,6 +10,7 @@ import { toastQueue } from "@/components/ui/toast";
 import { PKGSILO_ID } from "@/features/identities/utils/identity-name.ts";
 import { allActions } from "@/mocks/actions.ts";
 import { m } from "@/paraglide/messages.js";
+import { dashboard } from "@/test/dashboard.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
@@ -304,7 +305,7 @@ describe("/groups as a reader", () => {
   });
 
   it("hides the Groups entry without group:read", async () => {
-    server.use(...signedIn(), ...lists());
+    server.use(...signedIn(), ...dashboard());
     server.use(permissions(["identity:read"]));
     renderRoute("/");
 

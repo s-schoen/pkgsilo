@@ -8,6 +8,7 @@ import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/rep
 import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/repositories.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { m } from "@/paraglide/messages.js";
+import { dashboard } from "@/test/dashboard.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
@@ -290,12 +291,12 @@ describe("/repositories as a reader", () => {
   });
 
   it("hides the Repositories entry without repository:read", async () => {
-    server.use(...signedIn(), ...lists());
+    server.use(...signedIn(), ...dashboard());
     server.use(permissions(["identity:read"]));
     renderRoute("/");
 
     const navigation = await screen.findByRole("navigation", { name: m.mainNavigation() });
-    await within(navigation).findByRole("link", { name: m.home() });
+    await within(navigation).findByRole("link", { name: m.dashboard() });
     expect(
       within(navigation).queryByRole("link", { name: m.repositories() }),
     ).not.toBeInTheDocument();

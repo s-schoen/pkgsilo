@@ -1,6 +1,6 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "welcome": "Welcome to pkgsilo.",
+  "welcome": "Welcome to pkgsilo. You may not see any repositories yet: an administrator can give you access.",
   "notFound": "This page doesn't exist.",
   "goHome": "Go to the start page",
   "loadFailed": "This page couldn't be loaded.",
@@ -19,7 +19,8 @@
   "descriptionEdit": "Edit",
   "descriptionSave": "Save",
   "cancel": "Cancel",
-  "home": "Home",
+  "dashboard": "Dashboard",
+  "dashboardStorage": "Storage",
   "mainNavigation": "Main",
   "openNavigation": "Open the menu",
   "navigation": "Menu",

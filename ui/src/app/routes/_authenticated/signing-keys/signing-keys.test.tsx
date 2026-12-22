@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SigningKeyResponseAllowedActionsItem } from "@/api/gen/client/model/signingKeyResponseAllowedActionsItem.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { m } from "@/paraglide/messages.js";
+import { dashboard } from "@/test/dashboard.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
@@ -220,7 +221,7 @@ describe("/signing-keys", () => {
   });
 
   it("hides the menu's Signing keys without signingkey:read", async () => {
-    server.use(...signedIn(), listSigningKeys());
+    server.use(...signedIn(), ...dashboard());
     server.use(permissions(["repository:read"]));
     renderRoute("/");
 
