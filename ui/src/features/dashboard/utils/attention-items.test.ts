@@ -82,6 +82,35 @@ describe("attentionItems", () => {
     expect(kindsOfExpiry(expiresAt)).toEqual(kinds);
   });
 
+  it("puts the keys that failed to load before the other items", () => {
+    const items = itemsOf({
+      repositories: [
+        { id: "r1", name: "internal", signingKeyId: "k1" },
+        { id: "r2", name: "public", signingKeyId: null },
+      ],
+      signingKeys: undefined,
+      overview: [{ repositoryId: "r2", packages: 3, unpublished: 1 }],
+    });
+
+    expect(items.map(({ kind }) => kind)).toEqual([
+      "missingKeys",
+      "unsignedRepositories",
+      "unpublishedPackages",
+    ]);
+  });
+
+  it("leaves out the keys that failed to load when no repository links one", () => {
+    expect(
+      itemsOf({
+        repositories: [
+          { id: "r1", name: "public", signingKeyId: null },
+          { id: "r2", name: "hidden" },
+        ],
+        signingKeys: undefined,
+      }),
+    ).toEqual([]);
+  });
+
   it("lists the unsigned repositories with packages, not those whose key is hidden", () => {
     expect(
       itemsOf({

@@ -19,9 +19,10 @@ import type { AttentionItem } from "@/features/dashboard/utils/attention-items.t
 import styles from "@/features/dashboard/components/needs-attention.module.css";
 
 type NeedsAttentionProps = {
-  // The repositories and the signing keys that the actor may read.
+  // The repositories and the signing keys that the actor may read, the keys undefined if they failed
+  // to load.
   repositories: ReadonlyArray<RepositoryResponse>;
-  signingKeys: ReadonlyArray<SigningKeyResponse>;
+  signingKeys: ReadonlyArray<SigningKeyResponse> | undefined;
   // The package numbers per repository, undefined if the actor may read no packages, or if they
   // failed to load.
   overview: ReadonlyArray<PackageOverviewResponseRepositoriesItem> | undefined;
@@ -32,6 +33,7 @@ type NeedsAttentionProps = {
 // How each kind of item looks. The icons differ in shape and the text names the problem, so that
 // the color isn't all that tells them apart.
 const looks = {
+  missingKeys: { icon: IconAlertTriangle, className: styles.warning },
   expiredKey: { icon: IconAlertCircle, className: styles.danger },
   expiringKey: { icon: IconAlertTriangle, className: styles.warning },
   unsignedRepositories: { icon: IconAlertTriangle, className: styles.warning },
@@ -40,8 +42,9 @@ const looks = {
 
 // The dashboard's items that need attention, the most urgent first: a line per signing key that
 // expired or expires soon, and one line each, which expands to links, for the unsigned repositories
-// and the unpublished packages. It's a plain list, not an alert, so that a screen reader isn't
-// interrupted whenever the data refreshes. Without items, the section hides.
+// and the unpublished packages. Signing keys that failed to load have a line that says so. It's a
+// plain list, not an alert, so that a screen reader isn't interrupted whenever the data refreshes.
+// Without items, the section hides.
 export function NeedsAttention({ now, ...data }: NeedsAttentionProps) {
   const headingId = useId();
   const items = attentionItems({ ...data, now });
@@ -74,6 +77,8 @@ export function NeedsAttention({ now, ...data }: NeedsAttentionProps) {
 // The text of an item, with its links.
 function Item({ item }: { item: AttentionItem }) {
   switch (item.kind) {
+    case "missingKeys":
+      return m.dashboardKeysMissing();
     case "expiredKey":
     case "expiringKey":
       return <KeyItem item={item} />;
