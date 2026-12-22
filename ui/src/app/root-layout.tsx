@@ -1,4 +1,4 @@
-import { Outlet, useRouter } from "@tanstack/react-router";
+import { Outlet, defaultParseSearch, useRouter } from "@tanstack/react-router";
 // Only the package root exports RouterProvider.
 import { RouterProvider } from "react-aria-components";
 
@@ -19,6 +19,20 @@ declare module "react-aria-components" {
 // A URL with a scheme, such as https://example.org/, rather than a path of the app.
 const absoluteUrl = /^[a-z][a-z\d+.-]*:/i;
 
+// The path and the search params of a link's href, which routeHref() joins: the router takes them
+// apart, and would read a "?" in `to` as part of the path.
+function linkTarget(href: ToOptions["to"]): Pick<ToOptions, "to" | "search"> {
+  const start = href?.indexOf("?") ?? -1;
+  if (href === undefined || start === -1) {
+    return { to: href };
+  }
+  return {
+    to: href.slice(0, start) as ToOptions["to"],
+    // The href is any route's, so its search can't be typed here.
+    search: defaultParseSearch(href.slice(start)) as never,
+  };
+}
+
 // The component of the root route, around every page, the sign-in page too: React Aria's links
 // navigate through the router, without reloading the page, and the toasts of showToast() show. A
 // link that useRoutePreload() wires preloads its route through the router as well. The app's frame
@@ -29,17 +43,17 @@ export function RootLayout() {
   return (
     <RouterProvider
       navigate={(to, options) => {
-        void router.navigate({ ...options, to });
+        void router.navigate({ ...options, ...linkTarget(to) });
       }}
       // An absolute URL, as a package's homepage, leaves the app: the router would read it as a
       // path below the current page.
       useHref={(to) =>
-        to !== undefined && absoluteUrl.test(to) ? to : router.buildLocation({ to }).href
+        to !== undefined && absoluteUrl.test(to) ? to : router.buildLocation(linkTarget(to)).href
       }
     >
       <RoutePreloadContext
         value={(href) => {
-          void router.preloadRoute({ to: href });
+          void router.preloadRoute(linkTarget(href));
         }}
       >
         <Outlet />

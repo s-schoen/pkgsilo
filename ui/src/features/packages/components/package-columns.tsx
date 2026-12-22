@@ -1,6 +1,7 @@
 import IconCalendarPlus from "@tabler/icons-react/icons/IconCalendarPlus";
 import IconCpu from "@tabler/icons-react/icons/IconCpu";
 import IconPackage from "@tabler/icons-react/icons/IconPackage";
+import IconPackageOff from "@tabler/icons-react/icons/IconPackageOff";
 import IconTag from "@tabler/icons-react/icons/IconTag";
 
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +13,13 @@ import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts"
 import type { DataTableColumnDef } from "@/components/ui/data-table";
 
 import styles from "@/features/packages/components/package-columns.module.css";
+
+// The select filters that the Packages tab keeps in the URL, by their columns' ids.
+export const PACKAGE_FILTERS = ["publication"] as const;
+
+// The values of the publication filter: ?publication=unpublished keeps the packages that are in no
+// distribution.
+export const publicationFilters = ["unpublished"] as const;
 
 // The columns of the Packages tab: a package icon, the name as the title with the summary after
 // it, and chips for the version, the architecture and when it was uploaded. The search matches the
@@ -84,5 +92,30 @@ export const packageColumns: Array<DataTableColumnDef<PackageResponse>> = [
           <time dateTime={createdAt}>{formatDateTime(new Date(createdAt), getLocale())}</time>
         ),
     },
+  },
+];
+
+// The columns with the filter for unpublished packages, for a repository of whose packages the
+// actor may read the distributions of at least one. A package whose distributions are hidden has no
+// value, so the filter leaves it out.
+export const packageColumnsWithPublication: Array<DataTableColumnDef<PackageResponse>> = [
+  ...packageColumns,
+  {
+    id: "publication",
+    accessorFn: ({ distributions }) =>
+      distributions === undefined
+        ? undefined
+        : distributions.length === 0
+          ? publicationFilters[0]
+          : "published",
+    meta: {
+      label: m.packageDistributions,
+      filterVariant: "select",
+      options: [
+        { value: publicationFilters[0], label: m.packageUnpublishedFilter, icon: IconPackageOff },
+      ],
+    },
+    enableGlobalFilter: false,
+    enableSorting: false,
   },
 ];
