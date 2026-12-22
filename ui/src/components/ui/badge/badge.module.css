@@ -28,6 +28,12 @@
   block-size: 1.1em;
 }
 
+.text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .neutral {
   --badge-bg: var(--color-layer-3);
   --badge-text: var(--color-text-secondary);
@@ -59,4 +65,8 @@
   --badge-text: var(--color-text-secondary);
   --badge-border: var(--color-border-strong);
   --badge-font-weight: var(--font-weight-normal);
+
+  flex-shrink: 1;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }

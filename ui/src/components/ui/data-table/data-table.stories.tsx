@@ -579,6 +579,33 @@ export const Loading = meta.story({
   },
 });
 
+const retried = fn();
+
+// The rows failed to load: the table says so, instead of claiming that there are none, and the
+// button loads them again.
+export const LoadFailed = meta.story({
+  args: { rows: [], loadFailure: { isRetrying: false, onRetry: retried } },
+  beforeEach: () => {
+    retried.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByRole("alert")).toHaveTextContent(m.dataTableLoadFailed());
+    await expect(canvas.queryByText(m.dataTableEmpty())).not.toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole("button", { name: m.tryAgain() }));
+
+    await expect(retried).toHaveBeenCalledOnce();
+  },
+});
+
+// While they load again, the button is pending.
+export const LoadRetrying = meta.story({
+  args: { rows: [], loadFailure: { isRetrying: true, onRetry: retried } },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("progressbar", { name: m.loading() })).toBeVisible();
+  },
+});
+
 const created = fn();
 
 // No rows at all.
@@ -660,6 +687,78 @@ export const Narrow = meta.story({
     const title = within(row).getByRole("link", { name: "ci-publish" }).getBoundingClientRect();
     const owner = within(row).getByText("ci-bot").getBoundingClientRect();
     await expect(owner.top).toBeGreaterThanOrEqual(title.bottom);
+  },
+});
+
+// Whether two boxes share any room.
+function overlap(left: DOMRect, right: DOMRect) {
+  return (
+    left.left < right.right &&
+    right.left < left.right &&
+    left.top < right.bottom &&
+    right.top < left.bottom
+  );
+}
+
+// A phone's width with active filters and a selected row: the chips keep their values and take a line
+// of their own, nothing of the toolbar overlaps, and it stays as wide as the list.
+export const NarrowWithSelection = meta.story({
+  args: {
+    onDelete: fn(),
+    defaultFilterState: {
+      globalFilter: "",
+      selectFilters: { status: ["active"], owner: ["ci-bot"] },
+    },
+  },
+  render: (args) => (
+    <div data-testid="frame" style={{ inlineSize: "22rem" }}>
+      <ApiKeyTable {...args} />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    // The chips are rows of a grid of their own.
+    const rows = within(canvas.getByRole("grid", { name: text.label }));
+    await userEvent.click(selectionBox(rows.getByRole("row", { name: "ci-publish" })));
+
+    const frame = canvas.getByTestId("frame");
+    await expect(frame.scrollWidth).toBeLessThanOrEqual(frame.clientWidth);
+    const chips = within(
+      canvas.getByRole("grid", { name: m.dataTableActiveFilters() }),
+    ).getAllByRole("row");
+    await expect(chips).toHaveLength(2);
+    const others = [
+      canvas.getByRole("searchbox", { name: m.dataTableSearch() }),
+      canvas.getByText(m.dataTableSelected({ count: 1 })),
+      canvas.getByRole("button", { name: m.dataTableFiltersCount({ count: 2 }) }),
+      canvas.getByRole("button", { name: m.dataTableDisplay() }),
+    ];
+    for (const chip of chips) {
+      for (const other of others) {
+        await expect(overlap(chip.getBoundingClientRect(), other.getBoundingClientRect())).toBe(
+          false,
+        );
+      }
+    }
+    const value = within(chips[0]).getByText(text.active);
+    await expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth);
+  },
+});
+
+// A long value stays within its row, whose chip cuts it short.
+export const LongProperty = meta.story({
+  args: {
+    rows: [{ ...keys[0], owner: "an-owner-without-spaces-".repeat(4) }],
+  },
+  render: (args) => (
+    <div style={{ inlineSize: "22rem" }}>
+      <ApiKeyTable {...args} />
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    const row = canvas.getByRole("row").getBoundingClientRect();
+    const owner = canvas.getByText(/an-owner/).getBoundingClientRect();
+    await expect(owner.left).toBeGreaterThanOrEqual(row.left);
+    await expect(owner.right).toBeLessThanOrEqual(row.right);
   },
 });
 
