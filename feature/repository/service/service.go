@@ -49,6 +49,9 @@ type RepositoryService interface {
 	List(
 		ctx context.Context, actor uuid.UUID, filter ListFilter, offset, limit int,
 	) (pagination.Page[Repository], error)
+	// ReadableIDs returns the IDs of the repositories that the actor may read, ordered by creation time. It's for
+	// the features that sum up what lives in the repositories, such as the overview of the packages.
+	ReadableIDs(ctx context.Context, actor uuid.UUID) ([]uuid.UUID, error)
 	// Replace overwrites all fields of the repository with the given ID that callers may change. It returns
 	// an *authz.FieldsDeniedError, without writing anything, if the actor may not set any of the fields, even
 	// to their current values.
@@ -282,6 +285,25 @@ func (s *repositoryService) List(
 	}
 
 	return pagination.Page[Repository]{Items: repositories, HasMore: page.HasMore}, nil
+}
+
+func (s *repositoryService) ReadableIDs(ctx context.Context, actor uuid.UUID) ([]uuid.UUID, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return nil, fmt.Errorf("list readable repository IDs: %w", err)
+	}
+
+	readable, err := s.listReadable(ctx, decider, ListFilter{})
+	if err != nil {
+		return nil, fmt.Errorf("list readable repository IDs: %w", err)
+	}
+
+	ids := make([]uuid.UUID, len(readable))
+	for i, rec := range readable {
+		ids[i] = rec.ID
+	}
+
+	return ids, nil
 }
 
 func (s *repositoryService) Replace(

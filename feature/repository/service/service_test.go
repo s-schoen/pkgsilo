@@ -2006,3 +2006,48 @@ func TestRepositoryService_AuthorizationFails(t *testing.T) {
 		})
 	}
 }
+
+// TestRepositoryService_ReadableIDs checks that only the IDs of the repositories that the actor may read are
+// returned, in the order of the repositories, without deciding on any field.
+func TestRepositoryService_ReadableIDs(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	repo.EXPECT().ListAll(mock.Anything).Return(newRecords(4, 1, 2), nil)
+	// The mock decider fails the test on any other decision.
+	decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+		func(_ authz.Action, resource authz.Resource) (bool, error) { return resource.ID[15]%2 == 0, nil },
+	).Times(3)
+
+	got, err := svc.ReadableIDs(t.Context(), actor)
+	require.NoError(t, err)
+
+	assert.Equal(t, []uuid.UUID{{15: 4}, {15: 2}}, got)
+}
+
+func TestRepositoryService_ReadableIDs_Fails(t *testing.T) {
+	t.Parallel()
+	errDecision := errors.New("policy failed")
+
+	t.Run("no decider", func(t *testing.T) {
+		t.Parallel()
+		authorizer := authzmocks.NewMockAuthorizer(t)
+		authorizer.EXPECT().For(mock.Anything, actor).Return(nil, errDecision)
+		svc, _ := newTestServiceWith(t, authorizer)
+
+		_, err := svc.ReadableIDs(t.Context(), actor)
+
+		assert.ErrorIs(t, err, errDecision)
+	})
+	t.Run("no decision", func(t *testing.T) {
+		t.Parallel()
+		authorizer, decider := newDeciding(t)
+		svc, repo := newTestServiceWith(t, authorizer)
+		repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1), nil)
+		decider.EXPECT().Can(actions.Read(), mock.Anything).Return(false, errDecision)
+
+		_, err := svc.ReadableIDs(t.Context(), actor)
+
+		assert.ErrorIs(t, err, errDecision)
+	})
+}
