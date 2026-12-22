@@ -7,7 +7,7 @@ const day = 24 * 60 * 60 * 1000;
 
 // Three days ago and in two days, from when the story renders.
 const threeDaysAgo = new Date(Date.now() - 3 * day);
-const inTwoDays = new Date(Date.now() + 2 * day + 60 * 60 * 1000);
+const inTwoDays = new Date(Date.now() + 2 * day);
 
 const meta = preview.meta({
   component: RelativeTime,

@@ -188,7 +188,7 @@ describe("/identities/$id's API keys", () => {
 
     const ciRow = within(rowOf("ci"));
     expect(ciRow.getByText(m.apiKeySuffixValue({ suffix: "ab12" }))).toBeInTheDocument();
-    expect(ciRow.getByText("in 4 weeks")).toBeInTheDocument();
+    expect(ciRow.getByText("in 1 month")).toBeInTheDocument();
     expect(ciRow.getByText("yesterday")).toBeInTheDocument();
     expect(ciRow.getByText(testIdentity.displayName)).toBeInTheDocument();
     expect(ciRow.getByText("2 days ago")).toBeInTheDocument();
