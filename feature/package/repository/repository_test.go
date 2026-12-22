@@ -560,3 +560,46 @@ func TestPostgresPackageRepository_InTransactorRun(t *testing.T) {
 	_, err = repo.Get(t.Context(), repositoryID, rec.ID)
 	require.ErrorIs(t, err, ErrNotFound)
 }
+
+// TestPostgresPackageRepository_ListOverview checks that the overview holds the packages of every repository once
+// each, and whether any distribution holds them.
+func TestPostgresPackageRepository_ListOverview(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresPackageRepository(db)
+	internalID := insertRepository(t, db, "internal")
+	externalID := insertRepository(t, db, "external")
+	insertDistributions(t, db, internalID, "stable", "testing")
+	published := newRecord(internalID)
+	published.Distributions = []string{"stable", "testing"}
+	unpublished := newRecord(externalID)
+	unpublished.Size = 99
+	for _, rec := range []Record{published, unpublished} {
+		_, err := repo.Insert(t.Context(), rec)
+		require.NoError(t, err)
+	}
+
+	got, err := repo.ListOverview(t.Context())
+	require.NoError(t, err)
+
+	assert.ElementsMatch(t, []OverviewRecord{
+		{
+			ID: published.ID, RepositoryID: internalID, Name: "hello", Version: "1.0-1", Architecture: "amd64",
+			Size: 1234, CreatedBy: published.CreatedBy, CreatedAt: baseTime, Published: true,
+		},
+		{
+			ID: unpublished.ID, RepositoryID: externalID, Name: "hello", Version: "1.0-1", Architecture: "amd64",
+			Size: 99, CreatedBy: unpublished.CreatedBy, CreatedAt: baseTime,
+		},
+	}, got)
+}
+
+func TestPostgresPackageRepository_ListOverview_Empty(t *testing.T) {
+	t.Parallel()
+	repo, _ := newTestRepo(t)
+
+	got, err := repo.ListOverview(t.Context())
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}

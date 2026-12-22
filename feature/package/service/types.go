@@ -51,6 +51,55 @@ type Upload struct {
 	Created bool
 }
 
+// Overview sums up the packages of all repositories, as an actor sees them. Every stored file counts as one package,
+// so that a name in 3 versions for 2 architectures counts 6 times.
+type Overview struct {
+	// Repositories holds every repository that the actor may read, those without packages included.
+	Repositories []RepositoryOverview
+	// Uploads holds the UTC days with uploads of packages that still exist, oldest first, from the first day of the
+	// month 11 months ago until today. It counts only the packages whose CreatedAt the actor may read.
+	Uploads []UploadDay
+	// Latest holds the newest packages, at most MaxLatestPackages, newest first, out of those whose CreatedAt the
+	// actor may read.
+	Latest []LatestPackage
+}
+
+// MaxLatestPackages is the largest number of packages in Overview.Latest.
+const MaxLatestPackages = 10
+
+// RepositoryOverview sums up the packages of a repository that the actor may read.
+type RepositoryOverview struct {
+	RepositoryID uuid.UUID
+	// Packages is the number of packages.
+	Packages int
+	// Size is the size of the packages' files in bytes, of those whose size the actor may read. It's hidden if the
+	// repository has readable packages, but the actor may read the size of none of them.
+	Size authz.Field[int64]
+	// Unpublished is the number of packages in no distribution, of those whose distributions the actor may read.
+	// It's hidden like Size.
+	Unpublished authz.Field[int]
+}
+
+// UploadDay is a day with uploads.
+type UploadDay struct {
+	// Date is the start of the day in UTC.
+	Date time.Time
+	// Packages is the number of packages uploaded on the day that still exist.
+	Packages int
+}
+
+// LatestPackage is a package in Overview.Latest. Fields that the actor may not read are hidden.
+type LatestPackage struct {
+	ID           uuid.UUID
+	RepositoryID uuid.UUID
+	Name         authz.Field[string]
+	Version      authz.Field[string]
+	Architecture authz.Field[string]
+	CreatedBy    authz.Field[uuid.UUID]
+	// CreatedAt is never hidden: a package whose CreatedAt the actor may not read isn't listed.
+	CreatedAt time.Time
+}
+
 // Download is the file of a package, open for reading. The caller closes Content.
 type Download struct {
 	// Filename is the name of the file.

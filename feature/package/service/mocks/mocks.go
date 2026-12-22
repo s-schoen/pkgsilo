@@ -365,6 +365,72 @@ func (_c *MockPackageService_List_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// Overview provides a mock function for the type MockPackageService
+func (_mock *MockPackageService) Overview(ctx context.Context, actor uuid.UUID) (service.Overview, error) {
+	ret := _mock.Called(ctx, actor)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Overview")
+	}
+
+	var r0 service.Overview
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) (service.Overview, error)); ok {
+		return returnFunc(ctx, actor)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) service.Overview); ok {
+		r0 = returnFunc(ctx, actor)
+	} else {
+		r0 = ret.Get(0).(service.Overview)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, actor)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPackageService_Overview_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Overview'
+type MockPackageService_Overview_Call struct {
+	*mock.Call
+}
+
+// Overview is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+func (_e *MockPackageService_Expecter) Overview(ctx any, actor any) *MockPackageService_Overview_Call {
+	return &MockPackageService_Overview_Call{Call: _e.mock.On("Overview", ctx, actor)}
+}
+
+func (_c *MockPackageService_Overview_Call) Run(run func(ctx context.Context, actor uuid.UUID)) *MockPackageService_Overview_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageService_Overview_Call) Return(overview service.Overview, err error) *MockPackageService_Overview_Call {
+	_c.Call.Return(overview, err)
+	return _c
+}
+
+func (_c *MockPackageService_Overview_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID) (service.Overview, error)) *MockPackageService_Overview_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Publish provides a mock function for the type MockPackageService
 func (_mock *MockPackageService) Publish(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, id uuid.UUID, distribution string) error {
 	ret := _mock.Called(ctx, actor, repositoryID, id, distribution)

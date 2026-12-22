@@ -810,3 +810,95 @@ func TestPackages_PublishByPolicy(t *testing.T) {
 		DecodeResource[pkg](http.StatusCreated)
 	assert.Equal(t, envelope.Visible([]string{"testing"}), created.Distributions)
 }
+
+// TestPackages_Overview reads the package overview as admin and as ada, an identity outside the administrators group:
+//
+//  1. Create ada, internal with the distribution stable, other and empty (deb). Upload hello 1.0, published into
+//     stable, and hello 2.0 into internal, and bye into other.
+//  2. As admin: every repository in the order of creation, with its numbers, 0 for empty; the three uploads; the
+//     latest packages, newest first, with every field.
+//  3. As ada, who may read nothing: empty lists.
+//  4. Let ada read internal and its packages with their names and upload times: only internal, without its size and
+//     unpublished packages, its two uploads, and its packages with only their names.
+func TestPackages_Overview(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	const overviewPath = "/api/v1/packages/overview"
+	overviewOf := func(client *apitest.Client) packageapi.PackageOverviewResponse {
+		return client.Get(overviewPath).DecodeResource[packageapi.PackageOverviewResponse](http.StatusOK)
+	}
+	repositoryIDOf := func(path string) uuid.UUID {
+		return uuid.MustParse(strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/repositories/"), "/packages"))
+	}
+
+	// 1. Create.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	internal := createRepository(api, "internal", "deb")
+	other := createRepository(api, "other", "deb")
+	empty := createRepository(api, "empty", "deb")
+	createDistributions(api, internal, "stable")
+	uploadDeb := func(path, name, version string) pkg {
+		return upload(t, api, path, "application/octet-stream", packagetest.NewDeb(name, version, "all").Build(t)).
+			DecodeResource[pkg](http.StatusCreated)
+	}
+	hello1 := uploadDeb(internal+"?distribution=stable", "hello", "1.0")
+	hello2 := uploadDeb(internal, "hello", "2.0")
+	bye := uploadDeb(other, "bye", "1.0")
+
+	// 2. As admin.
+	latestOf := func(path string, p pkg) packageapi.LatestPackageResponse {
+		return packageapi.LatestPackageResponse{
+			ID: p.ID, RepositoryID: repositoryIDOf(path), Name: p.Name, Version: p.Version,
+			Architecture: p.Architecture, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt.Value,
+		}
+	}
+	got := overviewOf(api)
+	assert.Equal(t, []packageapi.RepositoryOverviewResponse{
+		{
+			RepositoryID: repositoryIDOf(internal), Packages: 2,
+			Size: envelope.Visible(hello1.Size.Value + hello2.Size.Value), Unpublished: envelope.Visible(1),
+		},
+		{RepositoryID: repositoryIDOf(other), Packages: 1, Size: bye.Size, Unpublished: envelope.Visible(1)},
+		{RepositoryID: repositoryIDOf(empty), Size: envelope.Visible(int64(0)), Unpublished: envelope.Visible(0)},
+	}, got.Repositories.Value)
+	assert.Equal(t, 3, uploadsIn(got))
+	assert.Equal(t, []packageapi.LatestPackageResponse{
+		latestOf(other, bye), latestOf(internal, hello2), latestOf(internal, hello1),
+	}, got.Latest.Value)
+
+	// 3. As ada, without a policy.
+	assert.Equal(t, packageapi.PackageOverviewResponse{
+		Repositories: envelope.Visible([]packageapi.RepositoryOverviewResponse{}),
+		Uploads:      envelope.Visible([]packageapi.UploadDayResponse{}),
+		Latest:       envelope.Visible([]packageapi.LatestPackageResponse{}),
+	}, overviewOf(asAda))
+
+	// 4. As ada, who may read internal.
+	adaPrincipal := `Identity::"` + ada.ID.String() + `"`
+	internalResource := `Repository::"` + repositoryIDOf(internal).String() + `"`
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"repository:read", `+
+		`resource == `+internalResource+`);`)
+	// Of every package, so that only the hidden repository hides bye.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action in [Action::"package:read", `+
+		`Action::"package:read:name", Action::"package:read:createdAt"], resource);`)
+	got = overviewOf(asAda)
+	assert.Equal(t, []packageapi.RepositoryOverviewResponse{{RepositoryID: repositoryIDOf(internal), Packages: 2}},
+		got.Repositories.Value)
+	assert.Equal(t, 2, uploadsIn(got))
+	nameOnly := func(p pkg) packageapi.LatestPackageResponse {
+		return packageapi.LatestPackageResponse{
+			ID: p.ID, RepositoryID: repositoryIDOf(internal), Name: p.Name, CreatedAt: p.CreatedAt.Value,
+		}
+	}
+	assert.Equal(t, []packageapi.LatestPackageResponse{nameOnly(hello2), nameOnly(hello1)}, got.Latest.Value)
+}
+
+// uploadsIn returns the number of uploads of all days of the overview.
+func uploadsIn(overview packageapi.PackageOverviewResponse) int {
+	n := 0
+	for _, day := range overview.Uploads.Value {
+		n += day.Packages
+	}
+
+	return n
+}

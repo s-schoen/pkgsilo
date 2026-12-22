@@ -796,6 +796,68 @@ func (_c *MockPackageRepository_ListAll_Call) RunAndReturn(run func(ctx context.
 	return _c
 }
 
+// ListOverview provides a mock function for the type MockPackageRepository
+func (_mock *MockPackageRepository) ListOverview(ctx context.Context) ([]repository.OverviewRecord, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListOverview")
+	}
+
+	var r0 []repository.OverviewRecord
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) ([]repository.OverviewRecord, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) []repository.OverviewRecord); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]repository.OverviewRecord)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPackageRepository_ListOverview_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListOverview'
+type MockPackageRepository_ListOverview_Call struct {
+	*mock.Call
+}
+
+// ListOverview is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockPackageRepository_Expecter) ListOverview(ctx any) *MockPackageRepository_ListOverview_Call {
+	return &MockPackageRepository_ListOverview_Call{Call: _e.mock.On("ListOverview", ctx)}
+}
+
+func (_c *MockPackageRepository_ListOverview_Call) Run(run func(ctx context.Context)) *MockPackageRepository_ListOverview_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageRepository_ListOverview_Call) Return(overviewRecords []repository.OverviewRecord, err error) *MockPackageRepository_ListOverview_Call {
+	_c.Call.Return(overviewRecords, err)
+	return _c
+}
+
+func (_c *MockPackageRepository_ListOverview_Call) RunAndReturn(run func(ctx context.Context) ([]repository.OverviewRecord, error)) *MockPackageRepository_ListOverview_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Publish provides a mock function for the type MockPackageRepository
 func (_mock *MockPackageRepository) Publish(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string) ([]string, error) {
 	ret := _mock.Called(ctx, repositoryID, id, distributions)

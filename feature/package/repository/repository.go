@@ -26,6 +26,9 @@ type PackageRepository interface {
 	// ListAll returns every record of the repository, in no particular order, for the service to filter and
 	// sort per row.
 	ListAll(ctx context.Context, repositoryID uuid.UUID) ([]Record, error)
+	// ListOverview returns the overview record of every package of all repositories, in no particular order, for
+	// the service to filter per row.
+	ListOverview(ctx context.Context) ([]OverviewRecord, error)
 	// Delete deletes the record with the given ID from the repository.
 	Delete(ctx context.Context, repositoryID, id uuid.UUID) error
 	// Publish publishes the package with the given ID of the repository into the distributions of the
@@ -134,6 +137,20 @@ func (r *PostgresPackageRepository) ListAll(ctx context.Context, repositoryID uu
 		`SELECT `+recordColumns+` FROM packages WHERE repository_id = $1`, repositoryID)
 	if err != nil {
 		return nil, fmt.Errorf("list packages: %w", translateError(err))
+	}
+
+	return recs, nil
+}
+
+// ListOverview returns the overview record of every package of all repositories, in no particular order.
+func (r *PostgresPackageRepository) ListOverview(ctx context.Context) ([]OverviewRecord, error) {
+	recs := []OverviewRecord{}
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
+		SELECT id, repository_id, name, version, architecture, size, created_by, created_at,
+			EXISTS (SELECT 1 FROM publications WHERE package_id = packages.id) AS published
+		FROM packages`)
+	if err != nil {
+		return nil, fmt.Errorf("list package overview: %w", translateError(err))
 	}
 
 	return recs, nil

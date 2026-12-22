@@ -62,6 +62,24 @@ func (h *Handler) Routes() chi.Router {
 	return r
 }
 
+// OverviewRoutes returns the routes on the packages of all repositories, to be mounted by the caller.
+func (h *Handler) OverviewRoutes() chi.Router {
+	r := chi.NewRouter()
+	r.Get("/overview", h.overview)
+
+	return r
+}
+
+func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
+	overview, err := h.service.Overview(r.Context(), authn.Actor(r))
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	envelope.WriteResource(w, toPackageOverviewResponse(overview))
+}
+
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	repositoryID, ok := repositoryID(w, r)
 	if !ok {
