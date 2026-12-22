@@ -31,23 +31,45 @@ type PasswordDialogProps = {
 // its confirmation, each with a toggle that shows it. It checks only that the new password isn't
 // empty and that both match, as the API has no other rules. A current password that the API rejects
 // shows on its field; any other failure shows a toast (useSetPassword). Either way, the dialog
-// keeps the input. The form starts empty each time it opens.
+// keeps the input. Nothing closes it while the API sets the password, Cancel neither, since the
+// password would change all the same. The form starts empty each time it opens.
 export function PasswordDialog({ isOpen, onOpenChange, ...props }: PasswordDialogProps) {
+  const { setPassword, isPending: isSetting } = useSetPassword(props.identityId);
   const title = props.mode === "reset" ? m.passwordResetTitle() : m.passwordChangeTitle();
   return (
-    <Modal title={title} size="sm" isOpen={isOpen} onOpenChange={onOpenChange}>
-      {({ close }) => <PasswordForm {...props} close={close} />}
+    <Modal
+      title={title}
+      size="sm"
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      isDismissable={!isSetting}
+      isKeyboardDismissDisabled={isSetting}
+      hasCloseButton={!isSetting}
+    >
+      {({ close }) => (
+        <PasswordForm {...props} setPassword={setPassword} isSetting={isSetting} close={close} />
+      )}
     </Modal>
   );
 }
 
-type PasswordFormProps = Omit<PasswordDialogProps, "isOpen" | "onOpenChange"> & {
+type PasswordFormProps = Omit<PasswordDialogProps, "identityId" | "isOpen" | "onOpenChange"> & {
+  // Sets the password (useSetPassword), and whether it does so at the moment, which disables Cancel.
+  setPassword: ReturnType<typeof useSetPassword>["setPassword"];
+  isSetting: boolean;
   close: () => void;
 };
 
 // The dialog's form, inside the Modal, so that it starts anew each time the dialog opens.
-function PasswordForm({ identityId, name, mode, isSelf, onSet, close }: PasswordFormProps) {
-  const setPassword = useSetPassword(identityId);
+function PasswordForm({
+  name,
+  mode,
+  isSelf,
+  setPassword,
+  isSetting,
+  onSet,
+  close,
+}: PasswordFormProps) {
   const defaultValues: PasswordFormValues = {
     currentPassword: "",
     newPassword: "",
@@ -107,7 +129,7 @@ function PasswordForm({ identityId, name, mode, isSelf, onSet, close }: Password
           </div>
         </ModalBody>
         <ModalFooter>
-          <Button variant="secondary" onPress={close}>
+          <Button variant="secondary" isDisabled={isSetting} onPress={close}>
             {m.cancel()}
           </Button>
           <form.SubmitButton label={mode === "reset" ? m.passwordReset() : m.passwordChange()} />

@@ -281,17 +281,22 @@ export const Failed = meta.story({
   },
 });
 
-// While the API sets the password, the button shows that it's pending.
+// While the API sets the password, the button shows that it's pending, and nothing closes the dialog,
+// Cancel and Escape neither: the password would change all the same.
 export const Pending = meta.story({
   beforeEach: ({ msw }) => {
     msw.use(http.put("/api/v1/identities/:id/password", () => delay("infinite")));
   },
-  play: async ({ userEvent }) => {
+  play: async ({ args, userEvent }) => {
     await shownDialog(m.passwordChangeTitle());
     await fill(userEvent, { current: "old secret", next: "new secret" });
     await userEvent.click(screen.getByRole("button", { name: m.passwordChange() }));
 
     await expect(await screen.findByRole("progressbar", { name: m.loading() })).toBeVisible();
+    await expect(screen.getByRole("button", { name: m.cancel() })).toBeDisabled();
+    await expect(screen.queryByRole("button", { name: m.close() })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect(args.onOpenChange).not.toHaveBeenCalled();
     await expect(screen.getByRole("dialog", { name: m.passwordChangeTitle() })).toBeVisible();
   },
 });

@@ -172,6 +172,26 @@ export const Unchanged = meta.story({
   },
 });
 
+// While the key is saved, nothing closes the dialog, Cancel and Escape neither: the key would change
+// all the same.
+export const Pending = meta.story({
+  args: { onSave: fn(() => new Promise<void>(() => {})) },
+  play: async ({ args, userEvent }) => {
+    const dialog = await findDialog();
+    await pick(userEvent, dialog, "nightly");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: m.repositoryChangeSigningKeySubmit() }),
+    );
+
+    await waitFor(async () => {
+      await expect(within(dialog).getByRole("button", { name: m.cancel() })).toBeDisabled();
+    });
+    await expect(within(dialog).queryByRole("button", { name: m.close() })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect(args.onOpenChange).not.toHaveBeenCalled();
+  },
+});
+
 // The API rejects the key, as an expired one: its message shows on the select, and the dialog
 // stays.
 export const Rejected = meta.story({

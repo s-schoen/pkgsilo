@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { z } from "zod/v4";
 
 import { useAppForm } from "@/components/form/use-app-form.ts";
@@ -38,26 +39,45 @@ type ChangeSigningKeyDialogProps = {
 // link, with Unsigned first, which unlinks the key. It starts with the current key, and warns that
 // clients need the new key's public key before the switch, and, once Unsigned is picked for a
 // signed repository, that apt refuses a repository that becomes unsigned. An unchanged pick closes it without a
-// request. Once saved, a toast says so and the dialog closes; a failure keeps it open, with the
+// request. Nothing closes it while the API saves the key, Cancel neither, since the key would change
+// all the same. Once saved, a toast says so and the dialog closes; a failure keeps it open, with the
 // API's rejection on the select or in a toast.
 export function ChangeSigningKeyDialog({
   isOpen,
   onOpenChange,
+  onSave,
   ...props
 }: ChangeSigningKeyDialogProps) {
+  const [isSaving, setSaving] = useState(false);
+  const save = async (signingKeyId: string | null) => {
+    setSaving(true);
+    try {
+      await onSave(signingKeyId);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <Modal
       title={m.repositoryChangeSigningKey()}
       size="sm"
       isOpen={isOpen}
       onOpenChange={onOpenChange}
+      isDismissable={!isSaving}
+      isKeyboardDismissDisabled={isSaving}
+      hasCloseButton={!isSaving}
     >
-      {({ close }) => <ChangeSigningKeyForm {...props} close={close} />}
+      {({ close }) => (
+        <ChangeSigningKeyForm {...props} onSave={save} isSaving={isSaving} close={close} />
+      )}
     </Modal>
   );
 }
 
 type ChangeSigningKeyFormProps = Omit<ChangeSigningKeyDialogProps, "isOpen" | "onOpenChange"> & {
+  // Whether onSave runs, which disables Cancel.
+  isSaving: boolean;
   close: () => void;
 };
 
@@ -75,6 +95,7 @@ function ChangeSigningKeyForm({
   signingKeyId,
   options,
   onSave,
+  isSaving,
   close,
 }: ChangeSigningKeyFormProps) {
   const current = optionOfSigningKeyId(signingKeyId);
@@ -137,7 +158,7 @@ function ChangeSigningKeyForm({
           </div>
         </ModalBody>
         <ModalFooter>
-          <Button variant="secondary" onPress={close}>
+          <Button variant="secondary" isDisabled={isSaving} onPress={close}>
             {m.cancel()}
           </Button>
           <form.SubmitButton label={m.repositoryChangeSigningKeySubmit()} />
