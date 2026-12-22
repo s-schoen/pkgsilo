@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 
+import { packageOverviewOf } from "@/mocks/package-overview.ts";
 import { createPackagesStore, packageNotFound } from "@/mocks/packages-store.ts";
 import { isAllowed, packageActions } from "@/mocks/personas.ts";
 import { forbiddenWith, problemResponse } from "@/mocks/problems.ts";
@@ -15,6 +16,7 @@ import type { Actor } from "@/mocks/personas.ts";
 import type { StoreResult } from "@/mocks/problems.ts";
 import type { RepositoriesStore } from "@/mocks/repositories-store.ts";
 
+const overviewPath = "*/api/v1/packages/overview";
 const collectionPath = "*/api/v1/repositories/:id/packages";
 const resourcePath = `${collectionPath}/:packageId`;
 const filePath = `${resourcePath}/file`;
@@ -83,10 +85,13 @@ async function sha256Of(bytes: ArrayBuffer): Promise<string> {
 // package, so it derives one from the body's size (derivePackage): the same file again answers 200
 // with the package it created, another one of the same size package-exists. A download answers as
 // many zero bytes as the package's size.
+//
+// The package overview counts the packages that actor may read, as they are at the time now.
 export function createPackagesHandlers(
   repositories: RepositoriesStore,
   actor: () => Actor,
   packages: PackagesStore = createPackagesStore({ actorId: () => actor().id }),
+  now: () => Date = () => new Date(),
 ) {
   const allows = (action: string, id?: string) => isAllowed(actor(), action, id);
   // The names of the repository's distributions that actor may read.
@@ -146,6 +151,20 @@ export function createPackagesHandlers(
   };
 
   return [
+    http.get(overviewPath, () => {
+      const { data } = repositories.list({ offset: 0, limit: Infinity }, ({ id }) =>
+        allows("repository:read", id),
+      );
+      const readable = packages.all().filter(({ id }) => allows("package:read", id));
+      return HttpResponse.json({
+        data: packageOverviewOf(
+          data.map(({ id }) => id),
+          readable,
+          now(),
+        ),
+      });
+    }),
+
     http.get<{ id: string }>(collectionPath, ({ params, request }) => {
       const url = new URL(request.url);
       const page = parsePage(url);

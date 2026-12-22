@@ -7,6 +7,12 @@ import {
   listIdentities,
   patchIdentity,
 } from "@/api/gen/client/identities/identities.ts";
+import { getPackageOverview } from "@/api/gen/client/package-overview/package-overview.ts";
+import {
+  deletePackage,
+  publishPackage,
+  uploadPackage,
+} from "@/api/gen/client/packages/packages.ts";
 import { getPassword, setPassword } from "@/api/gen/client/passwords/passwords.ts";
 import { listPermissions } from "@/api/gen/client/permissions/permissions.ts";
 import { listPolicies } from "@/api/gen/client/policies/policies.ts";
@@ -22,6 +28,7 @@ import { fixedPassword } from "@/mocks/credentials-data.ts";
 import { fixedGroups } from "@/mocks/groups-data.ts";
 import { createHandlers } from "@/mocks/handlers.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
+import { fixedPackages } from "@/mocks/packages-data.ts";
 import { fixedPolicies } from "@/mocks/policies-data.ts";
 import { fixedRepositories } from "@/mocks/repositories-data.ts";
 import { fixedSigningKeys } from "@/mocks/signing-keys-data.ts";
@@ -189,6 +196,45 @@ describe("createHandlers", () => {
     expect((await listRepositories()).data.data[0].allowedActions).toEqual([
       "repository:readDistributions",
     ]);
+  });
+
+  it("answers the package overview from the repositories and packages, to each persona", async () => {
+    const overview = async () => (await getPackageOverview()).data.data;
+    const numbersOf = async (id: string) =>
+      (await overview()).repositories?.find(({ repositoryId }) => repositoryId === id);
+    const [internal] = fixedRepositories;
+    const own = fixedPackages.filter(({ repositoryId }) => repositoryId === internal.id);
+    const size = own.reduce((sum, pkg) => sum + pkg.size, 0);
+
+    const asAdmin = await overview();
+    expect(asAdmin.repositories?.map(({ repositoryId }) => repositoryId)).toEqual(
+      fixedRepositories.map(({ id }) => id),
+    );
+    expect(await numbersOf(internal.id)).toEqual({
+      repositoryId: internal.id,
+      packages: own.length,
+      size,
+      unpublished: 1,
+    });
+
+    const { id } = (await uploadPackage(internal.id, new Blob(["12345"]))).data.data;
+    expect(await numbersOf(internal.id)).toMatchObject({
+      packages: own.length + 1,
+      size: size + 5,
+      unpublished: 2,
+    });
+    expect((await overview()).latest?.[0].id).toBe(id);
+    await publishPackage(internal.id, id, "trixie");
+    expect(await numbersOf(internal.id)).toMatchObject({ unpublished: 1 });
+    await deletePackage(internal.id, id);
+    expect(await overview()).toEqual(asAdmin);
+
+    for (const persona of ["reader", "self"]) {
+      await signInAs(persona);
+      expect(await overview()).toEqual(asAdmin);
+    }
+    await deleteCurrentSession();
+    expect((await errorOf(getPackageOverview())).status).toBe(401);
   });
 
   it("serves the fixed signing keys, with the actions of the persona", async () => {

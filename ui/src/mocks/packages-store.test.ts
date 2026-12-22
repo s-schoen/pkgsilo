@@ -90,6 +90,14 @@ describe("createPackagesStore", () => {
     expect(pagination).toEqual({ offset: 0, limit: 10, nextOffset: null });
   });
 
+  it("returns the packages of all repositories, as copies", () => {
+    const store = storeOf();
+    const all = store.all();
+    store.publish(repositoryId, helloOld.id, "trixie");
+
+    expect(all).toEqual([helloOld, hello, helloArm, agent, elsewhere]);
+  });
+
   it("cuts a page after filtering out the packages that visible drops", () => {
     const { data, pagination } = storeOf().list(
       repositoryId,
