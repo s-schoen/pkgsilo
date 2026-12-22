@@ -30,8 +30,6 @@ import { m } from "@/paraglide/messages.js";
 
 import type { SigningKeyResponse } from "@/api/gen/client/model/signingKeyResponse.ts";
 
-import styles from "@/features/signing-keys/components/signing-key-page.module.css";
-
 const route = getRouteApi("/_authenticated/signing-keys/$id");
 
 // A signing key's page, at /signing-keys/<id>: its name as the title, its description and key
@@ -172,17 +170,15 @@ function SigningKeyDetails({ signingKey, onDeletingChange }: SigningKeyDetailsPr
         }
         sidebar={<SigningKeyProperties signingKey={signingKey} />}
       >
-        <div className={styles.body}>
-          {signingKey.description !== undefined && (
-            <DescriptionSection
-              description={signingKey.description}
-              schema={signingKeyDescriptionSchema}
-              canEdit={canEdit.description}
-              onSave={async (value) => save("description", value)}
-            />
-          )}
-          <SigningKeyMaterial signingKey={signingKey} />
-        </div>
+        {signingKey.description !== undefined && (
+          <DescriptionSection
+            description={signingKey.description}
+            schema={signingKeyDescriptionSchema}
+            canEdit={canEdit.description}
+            onSave={async (value) => save("description", value)}
+          />
+        )}
+        <SigningKeyMaterial signingKey={signingKey} />
       </DetailLayout>
       {canExport && (
         <ConfirmDialog

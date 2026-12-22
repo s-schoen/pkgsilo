@@ -71,6 +71,40 @@ export const Narrow = meta.story({
   },
 });
 
+// Without a sidebar, as the create page of an object without properties: no empty frame, and the main
+// column takes the whole width.
+export const WithoutSidebar = meta.story({
+  args: { sidebar: undefined },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const layout = canvasElement.querySelector("h1")?.parentElement?.parentElement;
+    const body = canvasElement.querySelector("p");
+    await expect(layout?.children).toHaveLength(2);
+    await expect(body?.getBoundingClientRect().width).toBe(layout?.getBoundingClientRect().width);
+  },
+});
+
+// The body's sections keep their distance from each other, and the title from the first of them.
+export const WithSections = meta.story({
+  args: {
+    children: (
+      <>
+        <section>{text.body}</section>
+        <section>{text.body}</section>
+      </>
+    ),
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const [first, second] = [...canvasElement.querySelectorAll("section")].map((section) =>
+      section.getBoundingClientRect(),
+    );
+    await expect(second.top - first.bottom).toBeGreaterThanOrEqual(24);
+    await expect(getComputedStyle(canvas.getByRole("heading", { level: 1 })).marginBottom).toBe(
+      "0px",
+    );
+  },
+});
+
 // Without a body, as the create page: the title and the sidebar only.
 export const WithoutBody = meta.story({
   args: { children: undefined },

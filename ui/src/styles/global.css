@@ -34,6 +34,13 @@ h1 {
   line-height: var(--line-height-tight);
 }
 
+/* A section's heading, which its component styles: the gap of the section sets it apart, not the
+   browser's own margin. */
+h2,
+h3 {
+  margin: 0;
+}
+
 /* Controls take the font of the page instead of the browser's own. */
 button,
 input,
