@@ -35,17 +35,27 @@ describe("fixedSigningKeys", () => {
     ).toBe(true);
   });
 
-  it("is linked by a repository, which only links fixed keys that haven't expired", () => {
+  it("is linked by repositories: one key without expiry, one expired and one that expires soon", () => {
     const linked = fixedRepositories.flatMap(({ signingKeyId }) =>
       signingKeyId == null ? [] : [signingKeyId],
     );
 
-    expect(linked.length).toBeGreaterThan(0);
-    for (const id of linked) {
-      const key = fixedSigningKeys.find((candidate) => candidate.id === id);
-      expect(key).toBeDefined();
-      expect(key?.expiresAt == null || new Date(key.expiresAt) > today).toBe(true);
-    }
+    const keys = fixedSigningKeys.filter(({ id }) => linked.includes(id));
+    const inThirtyDays = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+    expect(keys).toHaveLength(new Set(linked).size);
+    expect(keys.some(({ expiresAt }) => expiresAt === null)).toBe(true);
+    expect(keys.some(({ expiresAt }) => expiresAt !== null && new Date(expiresAt) < today)).toBe(
+      true,
+    );
+    expect(
+      keys.some(
+        ({ expiresAt }) =>
+          expiresAt !== null &&
+          new Date(expiresAt) > new Date() &&
+          new Date(expiresAt) < inThirtyDays,
+      ),
+    ).toBe(true);
   });
 
   it("is in the order of the API's list: by creation, then by id", () => {

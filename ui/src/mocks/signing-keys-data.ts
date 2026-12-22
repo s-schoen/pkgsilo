@@ -28,11 +28,17 @@ function fixedKey(
   };
 }
 
+// Two weeks from when the page loads, to the second, as the API answers a time.
+const inTwoWeeks = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
+  .toISOString()
+  .replace(/\.\d{3}Z$/, "Z");
+
 // The signing keys that the mock API starts with, on every page load: a key that pkgsilo generated
 // and that never expires, which the repositories internal and public link (repositories-data.ts),
 // an imported RSA-2048 key with several user IDs that expires before apt's cut-off for RSA-2048,
-// and a generated key that expired. They're in the order the API lists them: by creation, then by
-// id.
+// a generated key that expired, which the repository nightly still links, and one that expires in
+// two weeks, whenever the page loads, which the repository partners links. They're in the order the
+// API lists them: by creation, then by id.
 export const fixedSigningKeys: ReadonlyArray<SigningKeyRecord> = [
   fixedKey({
     id: "00000000-0000-4000-8000-000000000601",
@@ -75,5 +81,19 @@ export const fixedSigningKeys: ReadonlyArray<SigningKeyRecord> = [
     updatedBy: adminId,
     createdAt: "2026-03-01T12:00:00Z",
     updatedAt: "2026-03-01T12:00:00Z",
+  }),
+  fixedKey({
+    id: "00000000-0000-4000-8000-000000000604",
+    name: "partners",
+    description: "Signs the repository for partners. Renewed every year.",
+    fingerprint: "9A4D17E0C5B2836F1E7DA90B64C8F2513D0E7BA6",
+    algorithm: "rsa4096",
+    userIds: ["Example Partners <partners@example.org>"],
+    expiresAt: inTwoWeeks,
+    origin: "generated",
+    createdBy: adminId,
+    updatedBy: adminId,
+    createdAt: "2026-04-02T07:00:00Z",
+    updatedAt: "2026-04-02T07:00:00Z",
   }),
 ];

@@ -35,6 +35,40 @@
   "dashboardLast12Months": "12 months",
   "dashboardDay": "Day",
   "dashboardMonth": "Month",
+  "dashboardAttention": "Needs attention",
+  "dashboardKeyExpired": "Signing key {name} expired on {date}",
+  "dashboardKeyExpires": "Signing key {name} expires on {date}",
+  "dashboardKeySigns": "Signs {repositories}",
+  "dashboardUnsignedRepositories": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} repository with packages is unsigned",
+        "countPlural=other": "{count} repositories with packages are unsigned"
+      }
+    }
+  ],
+  "dashboardUnpublishedPackages": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} package is in no distribution",
+        "countPlural=other": "{count} packages are in no distribution"
+      }
+    }
+  ],
+  "dashboardPackageCount": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} package",
+        "countPlural=other": "{count} packages"
+      }
+    }
+  ],
   "mainNavigation": "Main",
   "openNavigation": "Open the menu",
   "navigation": "Menu",
