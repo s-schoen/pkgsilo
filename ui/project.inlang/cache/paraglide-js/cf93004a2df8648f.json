@@ -1,7 +1,7 @@
 {
   "version": 1,
   "compilerVersion": "3.5.1",
-  "inputsDigest": "5278d3d408126fd4369fd4ad8ae0861f06f4f60bb9edc6aabf462a046297f117",
+  "inputsDigest": "1954e7aa70212bbffb5301b1e53f1a6b9e3fea936c99a1ef64fd5fbf62afc5e5",
   "readFiles": [
     "/home/steffen/git/pkgsilo/ui/messages/de.json",
     "/home/steffen/git/pkgsilo/ui/messages/en.json",
@@ -14,9 +14,9 @@
     "server.js": "c8c669612fa5275af12ccc1e2f2518076d812a996815d597ab0a77605ee6ac8c",
     "registry.js": "c2a3d659427b6e87e596ed1b7de6d2e15a86377d9e773dc6ce411b2df777b0c8",
     "messages.js": "5f9a6da6cb2717931c710f6541cfdeaa64bc940664a881972d7e2712ba071b72",
-    "messages/_index.js": "551de98944f6870d546422db221f68339faf2145766e4fc92d53dea8b3f36724",
-    "messages/en.js": "5c3fc0516c0d431e2de4456c9ce897d52797c97d64aa1b188a2bbd42f29eb129",
-    "messages/de.js": "4287de5f9711c3342fbf49afec141370bdd271984ddf2f60a31293abf1ddef5b",
+    "messages/_index.js": "88a6a28c89c3c3f65f93908b4919b419491218cb7b9cb693a152422fc2a17b3e",
+    "messages/en.js": "65c6bfd9a8ede9e32b50f0fcc03658affb1a803bc1306f0ec80bd803f2dd8632",
+    "messages/de.js": "a40b13127d962a3402002b9973e2dca02a9b620fa3e91f2ad9513a8827828210",
     ".gitignore": "003fa08e26ee6bcc369ba39192f28ca30aaf7b929ac7e86556d8a92f3910bb7c",
     ".prettierignore": "09bdf58dc1c9345a01b0acb13b6eadba87c7e24114dd856acfaf4405f914f297",
     "README.md": "b57d1af540d14698d52c36e07b74d4a6187355f728e90cd0ef8fb42d3eb28aa9",
@@ -24,9 +24,9 @@
     "server.d.ts": "c00c1257cb2a8e8936674d552a3a9e3ba874974c2e0c5e4cccff14c1d8b67a5f",
     "registry.d.ts": "12e1dc6689a88e269a813a566cd82e7923e7361c692dd9599ecee435311b9ef8",
     "messages.d.ts": "fd0fcc0f58f9d7609c5045e2bc6a48b2ae8484c944e035900e7d0cc9949357fb",
-    "messages/_index.d.ts": "3fdac319a2f2344af019417427655ddae4b85492b636f2eb99c699e8aebcbced",
-    "messages/en.d.ts": "d5595d09be7ed7347d5a2feb9ad086723d87880a8c3f38dd4eeca0fca0905a81",
-    "messages/de.d.ts": "fdbb080aaa5935b4f81729b541307510360ced4fd026297d8de45b0a35e55935"
+    "messages/_index.d.ts": "1a4300703d052f077d79cbed0f49b2269a0a0a41e1cbcc4501cf9027eaf89936",
+    "messages/en.d.ts": "65bef6568da68d079efd5da34295bc05877b81cf95629b7cf7fdb92104bf516b",
+    "messages/de.d.ts": "14056f1a35db10a812b26df6c876a4268707f8c9416f5124831572bb28142a4a"
   },
   "missingTranslations": { "count": 0, "locales": [] }
 }
