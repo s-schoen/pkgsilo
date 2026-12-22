@@ -56,7 +56,13 @@ export function Select<T extends object>({
     >
       <Label>{label}</Label>
       <AriaButton ref={ref} className={styles.trigger}>
-        <SelectValue className={styles.value} />
+        {/* Only the option's text: by default, the value holds the option's whole content, whose
+            description and check don't fit the trigger's one line. */}
+        <SelectValue className={styles.value}>
+          {({ isPlaceholder, defaultChildren, selectedText }) =>
+            isPlaceholder ? defaultChildren : selectedText
+          }
+        </SelectValue>
         <IconChevronDown aria-hidden className={styles.chevron} />
       </AriaButton>
       {description && <Description>{description}</Description>}
