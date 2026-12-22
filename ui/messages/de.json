@@ -656,6 +656,7 @@
   "packageCreatedBy": "Hochgeladen von",
   "packageDescription": "Beschreibung",
   "packageDistributions": "Distributionen",
+  "packageUnpublishedFilter": "Unveröffentlicht",
   "packageDistributionName": "Name",
   "packageDistributionsEmpty": "In keiner Distribution veröffentlicht. Das Paket liegt nur im Pool des Repositorys.",
   "packageDeleteTitle": "{name} löschen?",

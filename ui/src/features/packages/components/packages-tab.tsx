@@ -7,7 +7,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DataTable, DataTableEmptyState } from "@/components/ui/data-table";
 import { repositoryPackagesCollection } from "@/features/packages/api/repository-packages-collection.ts";
-import { packageColumns } from "@/features/packages/components/package-columns.tsx";
+import {
+  packageColumns,
+  packageColumnsWithPublication,
+} from "@/features/packages/components/package-columns.tsx";
 import { UploadPackageDialog } from "@/features/packages/components/upload-package-dialog.tsx";
 import { useDeletePackages } from "@/features/packages/hooks/use-delete-packages.ts";
 import { loadFailureOf } from "@/lib/load-failure.ts";
@@ -16,7 +19,7 @@ import { routeHref } from "@/utils/route-href.ts";
 
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
 import type { RepositoryResponseFormat } from "@/api/gen/client/model/repositoryResponseFormat.ts";
-import type { DataTableDeleteText } from "@/components/ui/data-table";
+import type { DataTableDeleteText, DataTableSearchProps } from "@/components/ui/data-table";
 
 import styles from "@/features/packages/components/packages-tab.module.css";
 
@@ -42,13 +45,16 @@ type PackagesTabProps = {
   canReadDistributions: boolean;
   // Whether the user may delete the package (usePackagePermissions().of(pkg).canDelete).
   canDelete: (pkg: PackageResponse) => boolean;
-};
+} & Partial<Pick<DataTableSearchProps, "filterState" | "onFilterStateChange">>;
 
 // The Packages tab of a repository's page: the repository's packages that the actor may read, in
 // the API's order (by name, then the newest version first, then by architecture), which the route's
-// loader has loaded into repositoryPackagesCollection, with a search by name but without filters,
-// grouping or display options. Each row links to its package's page. The user deletes packages, one or the selected ones, after a
-// confirmation, where canDelete allows it; without a package that may be deleted, the rows aren't
+// loader has loaded into repositoryPackagesCollection, with a search by name and a filter for the
+// packages in no distribution, but without grouping or display options. The filter hides where the
+// actor may read the distributions of none of the packages. filterState and onFilterStateChange
+// control the search and the filter, as the URL does; without them, the table keeps both itself.
+// Each row links to its package's page. The user deletes packages, one or the selected ones, after
+// a confirmation, where canDelete allows it; without a package that may be deleted, the rows aren't
 // selectable. Upload, in the toolbar and the empty state where canUpload allows it, opens the
 // dialog that uploads one (UploadPackageDialog).
 export function PackagesTab({
@@ -57,6 +63,8 @@ export function PackagesTab({
   canUpload,
   canReadDistributions,
   canDelete,
+  filterState,
+  onFilterStateChange,
 }: PackagesTabProps) {
   const live = useLiveQuery((q) =>
     q.from({ pkg: repositoryPackagesCollection(repositoryId) }).orderBy(({ pkg }) => pkg.position),
@@ -65,6 +73,7 @@ export function PackagesTab({
   const loadFailure = loadFailureOf(live);
   const deletePackages = useDeletePackages(repositoryId);
   const canDeleteSome = packages.some(canDelete);
+  const canFilterPublication = packages.some((pkg) => pkg.distributions !== undefined);
   const [isUploading, setUploading] = useState(false);
   const openUpload = () => {
     setUploading(true);
@@ -74,7 +83,7 @@ export function PackagesTab({
     <div className={styles.list}>
       <DataTable
         label={m.packages()}
-        columns={packageColumns}
+        columns={canFilterPublication ? packageColumnsWithPublication : packageColumns}
         rows={packages}
         isLoading={isLoading}
         loadFailure={loadFailure}
@@ -85,6 +94,8 @@ export function PackagesTab({
             packageId: pkg.id,
           })
         }
+        filterState={filterState}
+        onFilterStateChange={onFilterStateChange}
         hasDisplayOptions={false}
         onDelete={
           canDeleteSome

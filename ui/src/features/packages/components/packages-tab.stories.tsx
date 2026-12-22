@@ -173,6 +173,62 @@ export const Upload = meta.story({
   },
 });
 
+// The packages with their distributions: the first is published, the second in no distribution, and
+// the third's are hidden, so that it doesn't count as unpublished.
+const withDistributions: Array<PackageResponse> = [
+  { ...packages[0], distributions: ["bookworm"] },
+  { ...packages[1], distributions: [] },
+  packages[2],
+];
+
+// The Filters popover keeps the packages in no distribution.
+export const Unpublished = meta.story({
+  beforeEach: () => {
+    stored = withDistributions;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await shownRows(canvas);
+
+    await userEvent.click(canvas.getByRole("button", { name: m.dataTableFilters() }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: m.packageUnpublishedFilter() }),
+    );
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(async () => {
+      await expect(rowIds(await shownRows(canvas))).toEqual([packages[1].id]);
+    });
+  },
+});
+
+// The filter, controlled as by the URL, matches none of the packages: the list says so, and Clear
+// filters reports the change.
+export const NoneUnpublished = meta.story({
+  args: {
+    filterState: { globalFilter: "", selectFilters: { publication: ["unpublished"] } },
+    onFilterStateChange: fn(),
+  },
+  beforeEach: () => {
+    stored = [withDistributions[0]];
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    await expect(await canvas.findByText(m.dataTableNoMatches())).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: m.dataTableClearFilters() }));
+    await expect(args.onFilterStateChange).toHaveBeenCalledWith(
+      expect.objectContaining({ selectFilters: {} }),
+    );
+  },
+});
+
+// Without distributions that the actor may read, there's no filter.
+export const DistributionsHidden = meta.story({
+  play: async ({ canvas }) => {
+    await shownRows(canvas);
+    await expect(canvas.queryByRole("button", { name: m.dataTableFilters() })).toBeNull();
+  },
+});
+
 // An actor that may neither delete nor upload a package sees the rows without selection, Delete
 // or Upload, and the empty state without Upload.
 export const ReadOnly = meta.story({

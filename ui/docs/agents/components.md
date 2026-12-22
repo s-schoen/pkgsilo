@@ -151,7 +151,7 @@ React Aria formats dates and numbers, and has strings of its own (a ComboBox's b
 React Aria's links (`Link`, a `MenuItem`'s or a `Tab`'s `href`) navigate through TanStack Router: `src/app/root-layout.tsx` wraps the routes in React Aria's `RouterProvider`, and types `href` as a route, which the type check checks as it checks `<Link to>`.
 Outside a router, as in a story, a link is a plain `<a>`.
 
-A route with path params takes `routeHref` (`src/utils/route-href.ts`): `routeHref("/identities/$id", { id })` checks the route and its params as `<Link to params>` does, and fills them in.
+A route with path params takes `routeHref` (`src/utils/route-href.ts`): `routeHref("/identities/$id", { id })` checks the route and its params as `<Link to params>` does, and fills them in; its third argument is the route's search params, typed too.
 
 Unlike TanStack's `<Link>`, a React Aria link doesn't preload its route on the user's intent by itself: spread `useRoutePreload(href)` (`src/hooks/use-route-preload.ts`) onto it, as `NavItem` and the layout's brand link do, and the router preloads it once the pointer rests on it, it's focused, or a touch starts on it.
 

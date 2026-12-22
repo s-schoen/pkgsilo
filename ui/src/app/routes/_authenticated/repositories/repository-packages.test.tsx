@@ -14,6 +14,7 @@ import { m } from "@/paraglide/messages.js";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
+import { routeHref } from "@/utils/route-href.ts";
 
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
 import type { RepositoryResponse } from "@/api/gen/client/model/repositoryResponse.ts";
@@ -267,6 +268,94 @@ describe("/repositories/$id's packages", () => {
       "aria-selected",
       "true",
     );
+  });
+
+  describe("the filter for unpublished packages", () => {
+    const filtered = routeHref(
+      "/repositories/$id",
+      { id: internal.id },
+      { tab: "packages", publication: "unpublished" },
+    );
+
+    beforeEach(() => {
+      // helloOld's distributions are hidden, so it doesn't count as unpublished.
+      stored = [
+        { ...curl, distributions: ["bookworm"] },
+        { ...helloNew, distributions: [] },
+        helloOld,
+      ];
+      server.use(...signedIn(), ...lists());
+    });
+
+    it("is on when a link or a reload opens its URL", async () => {
+      renderRoute(filtered);
+
+      expect(rowIds(await findPackages())).toEqual([helloNew.id]);
+      expect(
+        screen.getByRole("button", { name: m.dataTableFiltersCount({ count: 1 }) }),
+      ).toBeInTheDocument();
+    });
+
+    it("goes into the URL next to the tab, and out of it", async () => {
+      const user = userEvent.setup();
+      const { router } = renderRoute(`/repositories/${internal.id}?tab=packages`);
+
+      expect(await findPackages()).toHaveLength(3);
+      await user.click(screen.getByRole("button", { name: m.dataTableFilters() }));
+      await user.click(await screen.findByRole("option", { name: m.packageUnpublishedFilter() }));
+      await waitFor(() => {
+        expect(router.state.location.search).toEqual({
+          tab: "packages",
+          publication: "unpublished",
+        });
+      });
+      await user.keyboard("{Escape}");
+      expect(rowIds(await findPackages())).toEqual([helloNew.id]);
+
+      const chips = screen.getByRole("grid", { name: m.dataTableActiveFilters() });
+      await user.click(within(chips).getByRole("button"));
+      await waitFor(() => {
+        expect(router.state.location.search).toEqual({ tab: "packages" });
+      });
+      expect(await findPackages()).toHaveLength(3);
+    });
+
+    it("leaves the distributions alone, and stays on when the user switches tabs", async () => {
+      distributionNames = ["bookworm", "trixie"];
+      const user = userEvent.setup();
+      renderRoute(filtered);
+
+      await findPackages();
+      await user.click(screen.getByRole("tab", { name: m.repositoryDistributions() }));
+      const grid = await screen.findByRole("grid", { name: m.repositoryDistributions() });
+      expect(within(grid).getAllByRole("row")).toHaveLength(2);
+
+      await user.click(screen.getByRole("tab", { name: m.packages() }));
+      expect(rowIds(await findPackages())).toEqual([helloNew.id]);
+    });
+
+    it("drops a malformed value", async () => {
+      const { router } = renderRoute(`/repositories/${internal.id}?tab=packages&publication=other`);
+
+      expect(await findPackages()).toHaveLength(3);
+      expect(router.state.matches.at(-1)?.search).toEqual({ tab: "packages" });
+    });
+
+    it("hides, and filters nothing, without distributions to read", async () => {
+      stored = [curl, helloNew, helloOld];
+      renderRoute(filtered);
+
+      expect(await findPackages()).toHaveLength(3);
+      expect(screen.queryByRole("button", { name: m.dataTableFilters() })).not.toBeInTheDocument();
+    });
+
+    it("says that no package matches, instead of that there are none", async () => {
+      stored = [{ ...curl, distributions: ["bookworm"] }];
+      renderRoute(filtered);
+
+      expect(await screen.findByText(m.dataTableNoMatches())).toBeInTheDocument();
+      expect(screen.queryByText(m.packagesEmpty())).not.toBeInTheDocument();
+    });
   });
 
   it("deletes a package after a confirmation, says so, and loads the list again", async () => {
