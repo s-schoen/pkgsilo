@@ -45,6 +45,29 @@ describe("generated API client", () => {
     expect(result.current.error?.info).toEqual(problem);
   });
 
+  it("keeps the status of an error response that isn't the API's", async () => {
+    // A proxy in front of the API answers with a page of its own.
+    server.use(
+      http.get("/api/v1/health", () =>
+        HttpResponse.html("<html><body>413 Request Entity Too Large</body></html>", {
+          status: 413,
+        }),
+      ),
+    );
+    const listener = vi.fn<(response: ErrorResponse) => void>();
+    const stop = onErrorResponse(listener);
+
+    await expect(checkHealth()).rejects.toMatchObject({ status: 413, info: undefined });
+    stop();
+
+    expect(listener).toHaveBeenCalledWith({
+      method: "GET",
+      path: "/api/v1/health",
+      status: 413,
+      info: undefined,
+    });
+  });
+
   it("shows every error response to the listeners of onErrorResponse", async () => {
     const problem = { type: "about:blank", title: "Forbidden", status: 403 };
     server.use(
