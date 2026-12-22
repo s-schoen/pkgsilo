@@ -3,7 +3,9 @@
 // sent the request.
 //
 // It resolves with { data, status, headers }, where data is the response's body, and rejects an
-// error response with an Error whose status is the HTTP status and whose info is the problem.
+// error response with an Error whose status is the HTTP status and whose info is the problem. An
+// error response that isn't the API's, such as the HTML page of a proxy in front of it, has no
+// problem, so its info is undefined.
 
 // The error that a request of the generated client rejects with: the response's HTTP status, and
 // the problem that its body holds, typed by the operation's error responses. Orval reads this type
@@ -37,24 +39,38 @@ export function onErrorResponse(listener: ErrorResponseListener): () => void {
 export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   const body = [204, 205, 304].includes(response.status) ? null : await response.text();
-  const data: unknown = body ? JSON.parse(body) : {};
   if (!response.ok) {
+    const info = parseProblem(body);
     const error: ErrorType<unknown> = new Error(
       `${init?.method ?? "GET"} ${url}: ${String(response.status)}`,
     );
-    error.info = data;
+    error.info = info;
     error.status = response.status;
     const errorResponse = {
       method: init?.method ?? "GET",
       path: url.split("?")[0],
       status: response.status,
-      info: data,
+      info,
     };
     for (const listener of errorResponseListeners) {
       listener(errorResponse);
     }
     throw error;
   }
+  const data: unknown = body ? JSON.parse(body) : {};
   // The generated function names the type of its success response.
   return { data, status: response.status, headers: response.headers } as T;
+}
+
+// The problem that an error response's body holds: {} for an empty body, and undefined for one that
+// isn't JSON.
+function parseProblem(body: string | null): unknown {
+  if (!body) {
+    return {};
+  }
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
 }
