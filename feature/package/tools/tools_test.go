@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -172,6 +173,77 @@ func TestTools_List_Filters(t *testing.T) {
 		AssertOutput(`{"items":[` + helloJSON + `]}`)
 }
 
+// TestTools_Overview checks the output with every member, and that hidden ones are absent while a visible 0 stays.
+func TestTools_Overview(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	otherID := uuid.MustParse("5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f")
+	createdAt := time.Date(2026, time.December, 6, 10, 0, 0, 0, time.UTC)
+	svc.EXPECT().Overview(mock.Anything, apitest.Actor).Return(service.Overview{
+		Repositories: []service.RepositoryOverview{
+			{RepositoryID: repositoryID, Packages: 2, Size: authz.Visible(int64(1234)), Unpublished: authz.Visible(0)},
+			{RepositoryID: otherID, Packages: 1},
+		},
+		Uploads: []service.UploadDay{{Date: time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC), Packages: 3}},
+		Latest: []service.LatestPackage{
+			{
+				ID: hello.ID, RepositoryID: repositoryID, Name: hello.Name, Version: hello.Version,
+				Architecture: hello.Architecture, CreatedBy: hello.CreatedBy, CreatedAt: createdAt,
+			},
+			{ID: other, RepositoryID: otherID, CreatedAt: createdAt},
+		},
+	}, nil)
+
+	mcp.Call("package_overview", `{}`).AssertOutput(`{
+		"repositories": [
+			{"repositoryId": "3f4a5b6c-7d8e-4f9a-8b0c-1d2e3f4a5b6c", "packages": 2, "size": 1234, "unpublished": 0},
+			{"repositoryId": "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f", "packages": 1}
+		],
+		"uploads": [{"date": "2026-01-02", "packages": 3}],
+		"latest": [
+			{
+				"id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+				"repositoryId": "3f4a5b6c-7d8e-4f9a-8b0c-1d2e3f4a5b6c",
+				"name": "hello",
+				"version": "1:2.10-3",
+				"architecture": "amd64",
+				"createdBy": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+				"createdAt": "2026-12-06T10:00:00Z"
+			},
+			{
+				"id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+				"repositoryId": "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f",
+				"createdAt": "2026-12-06T10:00:00Z"
+			}
+		]
+	}`)
+}
+
+// TestTools_Overview_Empty checks that an overview of nothing holds empty lists.
+func TestTools_Overview_Empty(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().Overview(mock.Anything, apitest.Actor).Return(service.Overview{}, nil)
+
+	mcp.Call("package_overview", `{}`).AssertOutput(`{"repositories":[],"uploads":[],"latest":[]}`)
+}
+
+func TestTools_Overview_UnexpectedError(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().Overview(mock.Anything, apitest.Actor).Return(service.Overview{}, errors.New("connection refused"))
+
+	mcp.Call("package_overview", `{}`).AssertInternalError()
+}
+
+// TestTools_Overview_Limit checks that the description of latest names the service's limit.
+func TestTools_Overview_Limit(t *testing.T) {
+	t.Parallel()
+
+	mcptest.AssertDescriptionContains(t, reflect.TypeFor[PackageOverviewOutput](), "latest",
+		strconv.Itoa(service.MaxLatestPackages))
+}
+
 func TestTools_Delete(t *testing.T) {
 	t.Parallel()
 	mcp, svc := newTestClient(t)
@@ -267,6 +339,7 @@ func TestTools_Hints(t *testing.T) {
 	assert.Equal(t, map[string]string{
 		"package_list":      "read-only",
 		"package_get":       "read-only",
+		"package_overview":  "read-only",
 		"package_delete":    "destructive, idempotent",
 		"package_publish":   "additive, idempotent",
 		"package_unpublish": "destructive, idempotent",
