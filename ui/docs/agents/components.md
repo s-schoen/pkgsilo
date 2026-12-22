@@ -38,6 +38,7 @@ How to build a component of the UI library, style it with a CSS module and the t
 | A file to choose, as an upload                    | `file-field`                                                  |
 | A setting that applies at once                    | `switch`                                                      |
 | Options that show or hide something, any of them  | `toggle-button` (`ToggleButton`, `ToggleButtonGroup`)         |
+| A switch between a few views of the same content  | `toggle-button` (a group with `selectionMode="single"`)       |
 | Filters to check, out of many, by searching       | `filter-list` (`FilterList`, `FilterListSection`)             |
 | A page's list of items, to search, filter, order  | `data-table` (`DataTable`, `DataTableColumnDef`)              |
 | Chips that the user removes, as active filters    | `tag-group` (`TagGroup`, `Tag`)                               |

@@ -32,19 +32,25 @@ export function ToggleButton({ children, icon: Icon, ...props }: ToggleButtonPro
 
 type ToggleButtonGroupProps = Omit<
   AriaToggleButtonGroupProps,
-  "className" | "style" | "selectionMode" | "orientation"
+  "className" | "style" | "orientation"
 > & {
   // A name for the group, as a screen reader announces it: a message.
   "aria-label": string;
 };
 
-// A row of ToggleButtons, any of which can be pressed, of React Aria Components, which takes its
+// A row of ToggleButtons, any of which can be pressed, or only one of them with
+// selectionMode="single", of React Aria Components, which takes its
 // props, such as selectedKeys and onSelectionChange with the ids of the pressed buttons:
 // <ToggleButtonGroup aria-label={m.properties()} selectedKeys={…} onSelectionChange={…}>
 //   <ToggleButton id="owner">{m.owner()}</ToggleButton>
 // </ToggleButtonGroup>.
 // It's one stop of the tab order, within which the arrow keys move; the buttons wrap onto a new
-// line when the row is full.
-export function ToggleButtonGroup(props: ToggleButtonGroupProps) {
-  return <AriaToggleButtonGroup {...props} selectionMode="multiple" className={styles.group} />;
+// line when the row is full. A choice that always has a value sets disallowEmptySelection too.
+export function ToggleButtonGroup({
+  selectionMode = "multiple",
+  ...props
+}: ToggleButtonGroupProps) {
+  return (
+    <AriaToggleButtonGroup {...props} selectionMode={selectionMode} className={styles.group} />
+  );
 }
