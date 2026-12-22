@@ -1,0 +1,66 @@
+.disclosure {
+  min-inline-size: 0;
+}
+
+.title {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The title in the text's own size and color, with the chevron after it. */
+.trigger {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  max-inline-size: 100%;
+  padding: 0;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  /* Only the keyboard's focus shows the ring, below. */
+  outline: none;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+
+  &[data-hovered] .title {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  &[data-focus-visible] {
+    outline: var(--focus-ring-width) solid var(--color-focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  &[data-disabled] {
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+  }
+}
+
+/* The chevron points at the title's end, and down while the content shows. */
+.icon {
+  flex-shrink: 0;
+  inline-size: 1.2em;
+  block-size: 1.2em;
+  color: var(--color-text-tertiary);
+  transition: rotate var(--duration-normal) var(--ease-out);
+
+  .disclosure[data-expanded] & {
+    rotate: 90deg;
+  }
+}
+
+/* React Aria measures the content's height, which the panel grows to. */
+.panel {
+  block-size: var(--disclosure-panel-height);
+  overflow: clip;
+  /* The content's focus rings lie outside its box. */
+  overflow-clip-margin: var(--space-1);
+  transition: block-size var(--duration-normal) var(--ease-out);
+}
+
+.content {
+  padding-block-start: var(--space-2);
+}
