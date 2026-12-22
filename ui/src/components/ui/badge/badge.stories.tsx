@@ -43,14 +43,29 @@ export const Property = meta.story({
   args: { variant: "property", children: "ci-bot" },
 });
 
+// A property's value is data of any length: the chip stays within its parent and cuts it short.
+export const LongProperty = meta.story({
+  args: { variant: "property", children: "a-username-without-spaces-".repeat(4), icon: IconCheck },
+  render: (args) => (
+    <div style={{ display: "flex", inlineSize: "12rem" }}>
+      <Badge {...args} />
+    </div>
+  ),
+  play: async ({ args, canvas }) => {
+    const value = canvas.getByText(args.children);
+    const chip = value.parentElement;
+    await expect(chip?.getBoundingClientRect().width).toBeLessThanOrEqual(
+      chip?.parentElement?.getBoundingClientRect().width ?? 0,
+    );
+    await expect(value.scrollWidth).toBeGreaterThan(value.clientWidth);
+  },
+});
+
 // The icon is decorative: the text alone names the status.
 export const WithIcon = meta.story({
   args: { variant: "success", children: "Active", icon: IconCheck },
-  play: async ({ args, canvas }) => {
+  play: async ({ args, canvas, canvasElement }) => {
     await expect(canvas.getByText(args.children)).toBeVisible();
-    await expect(canvas.getByText(args.children).querySelector("svg")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
+    await expect(canvasElement.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   },
 });

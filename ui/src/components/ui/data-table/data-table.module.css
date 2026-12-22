@@ -7,6 +7,7 @@
   display: flex;
   flex-direction: column;
   margin-inline: calc(-1 * var(--app-layout-page-inset, 0));
+  isolation: isolate;
 }
 
 /* The rows and the states in their place, which only listens to the rows' context menu. */
@@ -15,10 +16,12 @@
 }
 
 /* The toolbar sticks to the top of the window, which scrolls the page, over the rows that pass
-   below it: it's positioned, and they aren't. */
+   below it. Its z-index, which the table keeps to itself (isolation), puts it over what a row
+   transforms too, such as a group's chevron, which would paint over it otherwise. */
 .toolbar {
   position: sticky;
   inset-block-start: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -35,17 +38,21 @@
   max-inline-size: 100%;
 }
 
+/* The chips take the room that the search and the actions leave, and wrap in it. Where that's less
+   than the widest chip needs, they move to the next line instead of shrinking. */
 .chips {
   display: flex;
-  flex: 1;
+  flex: 1 1 min-content;
   min-inline-size: 0;
 }
 
 .actions {
   display: flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+  justify-content: flex-end;
+  min-inline-size: 0;
   margin-inline-start: auto;
 }
 
@@ -284,17 +291,26 @@
   }
 }
 
-/* The title takes the room that's left; below its minimum, the properties wrap below it. */
+/* The title takes the room that's left; below its minimum, the properties wrap below it. Its padding,
+   which the margin takes back, leaves room for the link's focus ring, which it would cut off. */
 .title {
   flex: 1 1 var(--size-data-table-title-min);
   min-inline-size: 0;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
 
+/* As wide as its text, and cut short itself, so that its focus ring closes around a long title. */
 .titleLink {
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: inherit;
   text-decoration: none;
   outline: none;
@@ -320,15 +336,20 @@
   margin-inline-start: auto;
 }
 
+/* No wider than the row, so that the chip cuts a long value short instead of leaving the page. */
 .property {
   display: flex;
   align-items: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 /* The chip's trigger of its preview card: it keeps the chip's look and adds the focus ring, and a
    fill while hovered when a click on it does something of its own. */
 .propertyTrigger {
   display: inline-flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
   padding: 0;
   font: inherit;
   color: inherit;

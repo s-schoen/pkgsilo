@@ -59,9 +59,7 @@ export function Toolbar<TData extends RowData>({
           }}
         />
       </div>
-      <div className={styles.chips}>
-        <FilterChips table={table} columns={filterColumns} searchRef={searchRef} />
-      </div>
+      <FilterChips table={table} columns={filterColumns} searchRef={searchRef} />
       <div className={styles.actions}>
         {selectionBar}
         {filterColumns.length > 0 && <FiltersPopover table={table} columns={filterColumns} />}
@@ -181,12 +179,14 @@ function FilterChips<TData extends RowData>({
   };
 
   return (
-    <TagGroup aria-label={m.dataTableActiveFilters()} onRemove={remove}>
-      {chips.map((chip) => (
-        <Tag key={chip.key} id={chip.key} property={chip.property} icon={optionIcon(chip.icon)}>
-          {chip.value}
-        </Tag>
-      ))}
-    </TagGroup>
+    <div className={styles.chips}>
+      <TagGroup aria-label={m.dataTableActiveFilters()} onRemove={remove}>
+        {chips.map((chip) => (
+          <Tag key={chip.key} id={chip.key} property={chip.property} icon={optionIcon(chip.icon)}>
+            {chip.value}
+          </Tag>
+        ))}
+      </TagGroup>
+    </div>
   );
 }
