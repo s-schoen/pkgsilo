@@ -4,8 +4,12 @@ import { useMemo } from "react";
 
 import { DataTable, DataTableEmptyState } from "@/components/ui/data-table";
 import { identityGroupsCollection } from "@/features/groups/api/identity-groups-collection.ts";
-import { identityGroupColumns } from "@/features/groups/components/identity-group-columns.tsx";
+import {
+  identityGroupColumns,
+  identityGroupSorting,
+} from "@/features/groups/components/identity-group-columns.tsx";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
+import { loadFailureOf } from "@/lib/load-failure.ts";
 import { m } from "@/paraglide/messages.js";
 import { routeHref } from "@/utils/route-href.ts";
 
@@ -17,13 +21,13 @@ type IdentityGroupsTabProps = {
 };
 
 // The Groups tab of an identity's page: the groups that the identity is a member of, which the
-// route's loader has loaded into identityGroupsCollection where the actor may read them. It's
+// route's loader has loaded into identityGroupsCollection where the actor may read them, by name. It's
 // read-only: no search, filters, grouping, display options or delete. Each row links to its group.
 // Adding and removing members happens on the group's page, not here.
 export function IdentityGroupsTab({ identityId }: IdentityGroupsTabProps) {
-  const { data: groups, isLoading } = useLiveQuery((q) =>
-    q.from({ group: identityGroupsCollection(identityId) }),
-  );
+  const live = useLiveQuery((q) => q.from({ group: identityGroupsCollection(identityId) }));
+  const { data: groups, isLoading } = live;
+  const loadFailure = loadFailureOf(live);
   // The identities that the creators' chips name.
   const { data: identities } = useLiveQuery((q) => q.from({ identity: identitiesCollection }));
 
@@ -40,8 +44,10 @@ export function IdentityGroupsTab({ identityId }: IdentityGroupsTabProps) {
         columns={columns}
         rows={groups}
         isLoading={isLoading}
+        loadFailure={loadFailure}
         getRowId={(group) => group.id}
         getRowHref={(group) => routeHref("/groups/$id", { id: group.id })}
+        initialSorting={identityGroupSorting}
         hasDisplayOptions={false}
         emptyState={<DataTableEmptyState icon={IconUsersGroup} message={m.identityGroupsEmpty()} />}
       />

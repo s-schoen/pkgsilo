@@ -17,6 +17,7 @@ import {
   allowsAction,
   permissionsQueryOptions,
 } from "@/features/permissions/api/permissions-query.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 import type { KeyResponse } from "@/api/gen/client/model/keyResponse.ts";
 import type { DbClient } from "@tanstack/react-db";
@@ -102,7 +103,7 @@ export function apiKeysCollection(identityId: string): APIKeysCollection {
 
 // Loads the identity page's API keys, for the route's loader, where the permissions list without
 // owner, which the authenticated route has loaded, allows reading API keys (useAPIKeyPermissions).
-// It doesn't fail the page: keys that fail to load leave the tab empty.
+// It doesn't fail the page: the tab says that the keys failed to load, and loads them again.
 export async function preloadAPIKeys(
   queryClient: QueryClient,
   dbClient: DbClient,
@@ -113,8 +114,8 @@ export async function preloadAPIKeys(
     return;
   }
   try {
-    await dbClient.collection(apiKeysCollection(identityId)).preload();
+    await loadCollection(dbClient.collection(apiKeysCollection(identityId)));
   } catch {
-    // The tab shows the keys once a refetch loads them.
+    // The tab shows the failure, with a button that loads the keys again.
   }
 }

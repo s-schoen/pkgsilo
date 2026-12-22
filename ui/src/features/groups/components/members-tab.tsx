@@ -19,6 +19,7 @@ import {
 } from "@/features/groups/components/member-columns.tsx";
 import { useRemoveGroupMembers } from "@/features/groups/hooks/use-remove-group-members.ts";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
+import { loadFailureOf } from "@/lib/load-failure.ts";
 import { m } from "@/paraglide/messages.js";
 import { routeHref } from "@/utils/route-href.ts";
 
@@ -111,9 +112,9 @@ type MemberListProps = {
 
 // The list of the group's members, for an actor that may read them.
 function MemberList({ groupId, canRemove, emptyState, toolbarActions }: MemberListProps) {
-  const { data: members, isLoading } = useLiveQuery((q) =>
-    q.from({ member: groupMembersCollection(groupId) }),
-  );
+  const live = useLiveQuery((q) => q.from({ member: groupMembersCollection(groupId) }));
+  const { data: members, isLoading } = live;
+  const loadFailure = loadFailureOf(live);
   // The identities that name the members and who added them.
   const { data: identities } = useLiveQuery((q) => q.from({ identity: identitiesCollection }));
   const currentId = useGetCurrentSession().data?.data.data.identityId;
@@ -133,12 +134,13 @@ function MemberList({ groupId, canRemove, emptyState, toolbarActions }: MemberLi
         columns={columns}
         rows={members}
         isLoading={isLoading}
+        loadFailure={loadFailure}
         getRowId={memberKey}
         getRowHref={(member) => routeHref("/identities/$id", { id: memberKey(member) })}
         initialSorting={memberSorting}
         hasDisplayOptions={false}
         // Without members, the empty state's button adds one instead.
-        toolbarActions={members.length > 0 && toolbarActions}
+        toolbarActions={(members.length > 0 || loadFailure) && toolbarActions}
         onDelete={
           canRemove
             ? async (selected) => {

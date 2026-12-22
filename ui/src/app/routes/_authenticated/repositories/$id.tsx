@@ -10,6 +10,7 @@ import { repositoriesCollection } from "@/features/repositories/api/repositories
 import { preloadRepositoryDistributions } from "@/features/repositories/api/repository-distributions-collection.ts";
 import { repositoryTabs } from "@/features/repositories/utils/repository-tabs.ts";
 import { signingKeysCollection } from "@/features/signing-keys/api/signing-keys-collection.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 // The selected tab, by the ids of the page's own tabs and of the tabs that the features add; a
 // malformed one is dropped, which selects the first visible tab.
@@ -28,13 +29,11 @@ export const Route = createFileRoute("/_authenticated/repositories/$id")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
     await Promise.all([
-      context.dbClient
-        .collection(repositoriesCollection)
-        .preload()
+      loadCollection(context.dbClient.collection(repositoriesCollection))
         // The repository's allowedActions tell whether the actor may read its distributions.
         .then(async () => preloadRepositoryDistributions(context.dbClient, params.id)),
-      context.dbClient.collection(identitiesCollection).preload(),
-      context.dbClient.collection(signingKeysCollection).preload(),
+      loadCollection(context.dbClient.collection(identitiesCollection)),
+      loadCollection(context.dbClient.collection(signingKeysCollection)),
       preloadRepositoryPackages(context.queryClient, context.dbClient, params.id),
     ]);
   },

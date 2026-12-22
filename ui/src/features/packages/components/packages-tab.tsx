@@ -10,6 +10,7 @@ import { repositoryPackagesCollection } from "@/features/packages/api/repository
 import { packageColumns } from "@/features/packages/components/package-columns.tsx";
 import { UploadPackageDialog } from "@/features/packages/components/upload-package-dialog.tsx";
 import { useDeletePackages } from "@/features/packages/hooks/use-delete-packages.ts";
+import { loadFailureOf } from "@/lib/load-failure.ts";
 import { m } from "@/paraglide/messages.js";
 import { routeHref } from "@/utils/route-href.ts";
 
@@ -57,9 +58,11 @@ export function PackagesTab({
   canReadDistributions,
   canDelete,
 }: PackagesTabProps) {
-  const { data: packages, isLoading } = useLiveQuery((q) =>
+  const live = useLiveQuery((q) =>
     q.from({ pkg: repositoryPackagesCollection(repositoryId) }).orderBy(({ pkg }) => pkg.position),
   );
+  const { data: packages, isLoading } = live;
+  const loadFailure = loadFailureOf(live);
   const deletePackages = useDeletePackages(repositoryId);
   const canDeleteSome = packages.some(canDelete);
   const [isUploading, setUploading] = useState(false);
@@ -74,6 +77,7 @@ export function PackagesTab({
         columns={packageColumns}
         rows={packages}
         isLoading={isLoading}
+        loadFailure={loadFailure}
         getRowId={(pkg) => pkg.id}
         getRowHref={(pkg) =>
           routeHref("/repositories/$id/packages/$packageId", {

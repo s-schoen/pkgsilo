@@ -12,6 +12,7 @@ import { prefetchRepositoryDistribution } from "@/features/repositories/api/repo
 import { preloadRepositoryDistributions } from "@/features/repositories/api/repository-distributions-collection.ts";
 import { distributionTabs } from "@/features/repositories/utils/repository-tabs.ts";
 import { signingKeysCollection } from "@/features/signing-keys/api/signing-keys-collection.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 // The selected tab, by the ids of the page's own tabs and of the tab that the packages feature
 // adds; a malformed one is dropped, which selects the first visible tab.
@@ -33,14 +34,12 @@ export const Route = createFileRoute("/_authenticated/repositories/$id_/distribu
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
     await Promise.all([
-      context.dbClient
-        .collection(repositoriesCollection)
-        .preload()
+      loadCollection(context.dbClient.collection(repositoriesCollection))
         // The repository's allowedActions tell whether the actor may read its distributions.
         .then(async () => preloadRepositoryDistributions(context.dbClient, params.id)),
       prefetchRepositoryDistribution(context.queryClient, params.id, params.name),
-      context.dbClient.collection(identitiesCollection).preload(),
-      context.dbClient.collection(signingKeysCollection).preload(),
+      loadCollection(context.dbClient.collection(identitiesCollection)),
+      loadCollection(context.dbClient.collection(signingKeysCollection)),
       prefetchDistributionIndex(context.queryClient, params.id, params.name),
       prefetchDistributionPackages(context.queryClient, params.id, params.name),
     ]);

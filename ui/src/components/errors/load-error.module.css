@@ -1,0 +1,31 @@
+.error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.title {
+  margin: 0;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.window {
+  display: grid;
+  place-items: center;
+  min-block-size: 100dvh;
+  padding: var(--space-4);
+}
+
+.card {
+  inline-size: 100%;
+  max-inline-size: var(--size-sign-in);
+  padding: var(--space-6);
+  background: var(--color-surface-1);
+  border: var(--border-width) solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+}

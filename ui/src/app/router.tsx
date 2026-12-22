@@ -1,6 +1,7 @@
 import { createRouter } from "@tanstack/react-router";
 
 import { routeTree } from "@/app/routeTree.gen.ts";
+import { LoadError } from "@/components/errors/load-error.tsx";
 import { redirectOnUnauthorized } from "@/features/session/utils/unauthorized.ts";
 
 import type { RouterContext } from "@/app/routes/__root.tsx";
@@ -24,6 +25,9 @@ export function createAppRouter({ queryClient, dbClient, history }: AppRouterOpt
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
     scrollRestoration: true,
+    // A route that fails shows it in its own place, inside the app's frame. The routes around the
+    // frame set LoadErrorWindow instead.
+    defaultErrorComponent: LoadError,
   });
   redirectOnUnauthorized({ queryClient, dbClient }, router);
   return router;

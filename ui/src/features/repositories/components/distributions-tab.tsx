@@ -17,6 +17,7 @@ import {
   distributionSorting,
 } from "@/features/repositories/components/distribution-columns.tsx";
 import { useDeleteDistributions } from "@/features/repositories/hooks/use-delete-distributions.ts";
+import { loadFailureOf } from "@/lib/load-failure.ts";
 import { m } from "@/paraglide/messages.js";
 import { routeHref } from "@/utils/route-href.ts";
 
@@ -118,9 +119,11 @@ function DistributionList({
   emptyState,
   toolbarActions,
 }: DistributionListProps) {
-  const { data: distributions, isLoading } = useLiveQuery((q) =>
+  const live = useLiveQuery((q) =>
     q.from({ distribution: repositoryDistributionsCollection(repositoryId) }),
   );
+  const { data: distributions, isLoading } = live;
+  const loadFailure = loadFailureOf(live);
   // The identities that name who created the distributions.
   const { data: identities } = useLiveQuery((q) => q.from({ identity: identitiesCollection }));
   const byId = useMemo(
@@ -137,6 +140,7 @@ function DistributionList({
         columns={columns}
         rows={distributions}
         isLoading={isLoading}
+        loadFailure={loadFailure}
         getRowId={distributionKey}
         getRowHref={(distribution) =>
           routeHref("/repositories/$id/distributions/$name", {
@@ -147,7 +151,7 @@ function DistributionList({
         initialSorting={distributionSorting}
         hasDisplayOptions={false}
         // Without distributions, the empty state's button creates one instead.
-        toolbarActions={distributions.length > 0 && toolbarActions}
+        toolbarActions={(distributions.length > 0 || loadFailure) && toolbarActions}
         onDelete={
           canDelete
             ? async (selected) => {

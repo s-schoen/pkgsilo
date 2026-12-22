@@ -97,6 +97,15 @@ describe("/identities/$id's groups tab", () => {
     expect(requests.some((url) => new URL(url).searchParams.get("member") === grace.id)).toBe(true);
   });
 
+  it("orders the groups by name, whatever their ids", async () => {
+    setUp([platform, ops, { ...ops, id: "00000000-0000-4000-8000-0000000000c0", name: "web" }]);
+
+    renderRoute(groupPath);
+
+    const rows = await findGroups();
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["ops", "platform", "web"]);
+  });
+
   it("says that the identity is in no group", async () => {
     setUp([]);
 

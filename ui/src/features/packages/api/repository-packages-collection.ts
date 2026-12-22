@@ -17,6 +17,7 @@ import {
   allowsAction,
   permissionsQueryOptions,
 } from "@/features/permissions/api/permissions-query.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
 import type { DbClient } from "@tanstack/react-db";
@@ -119,8 +120,8 @@ export function repositoryPackagesCollection(repositoryId: string): RepositoryPa
 }
 
 // Loads the repository page's packages, for the route's loader, where the permissions list without
-// owner allows reading packages (packageReadAction). It doesn't fail the page: packages that fail
-// to load leave the tab empty.
+// owner allows reading packages (packageReadAction). It doesn't fail the page: the tab says that
+// the packages failed to load, and loads them again.
 export async function preloadRepositoryPackages(
   queryClient: QueryClient,
   dbClient: DbClient,
@@ -131,8 +132,8 @@ export async function preloadRepositoryPackages(
     return;
   }
   try {
-    await dbClient.collection(repositoryPackagesCollection(repositoryId)).preload();
+    await loadCollection(dbClient.collection(repositoryPackagesCollection(repositoryId)));
   } catch {
-    // The tab shows the packages once a refetch loads them.
+    // The tab shows the failure, with a button that loads the packages again.
   }
 }

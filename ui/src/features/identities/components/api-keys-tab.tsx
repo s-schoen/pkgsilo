@@ -11,6 +11,7 @@ import { apiKeyColumns, apiKeySorting } from "@/features/identities/components/a
 import { CreateAPIKeyDialog } from "@/features/identities/components/create-api-key-dialog.tsx";
 import { useAPIKeyPermissions } from "@/features/identities/hooks/use-api-key-permissions.ts";
 import { useDeleteAPIKeys } from "@/features/identities/hooks/use-delete-api-keys.ts";
+import { loadFailureOf } from "@/lib/load-failure.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { ReactNode } from "react";
@@ -78,9 +79,9 @@ type APIKeyListProps = {
 
 // The list of the identity's keys, for an actor that may read them.
 function APIKeyList({ identityId, emptyState, toolbarActions }: APIKeyListProps) {
-  const { data: keys, isLoading } = useLiveQuery((q) =>
-    q.from({ key: apiKeysCollection(identityId) }),
-  );
+  const live = useLiveQuery((q) => q.from({ key: apiKeysCollection(identityId) }));
+  const { data: keys, isLoading } = live;
+  const loadFailure = loadFailureOf(live);
   // The identities that the creators' chips name.
   const { data: identities } = useLiveQuery((q) => q.from({ identity: identitiesCollection }));
   const { of } = useAPIKeyPermissions(identityId);
@@ -99,11 +100,12 @@ function APIKeyList({ identityId, emptyState, toolbarActions }: APIKeyListProps)
         columns={columns}
         rows={keys}
         isLoading={isLoading}
+        loadFailure={loadFailure}
         getRowId={(key) => key.id}
         initialSorting={apiKeySorting}
         hasDisplayOptions={false}
         // Without keys, the empty state's button creates one instead.
-        toolbarActions={keys.length > 0 && toolbarActions}
+        toolbarActions={(keys.length > 0 || loadFailure) && toolbarActions}
         onDelete={async (selected) => {
           await deleteKeys(selected);
         }}

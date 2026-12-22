@@ -40,9 +40,13 @@ export function DistributionPackages({
   distribution,
   canUnpublish,
 }: DistributionPackagesProps) {
-  const { data: packages = noPackages, isPending } = useQuery(
-    distributionPackagesQueryOptions(repositoryId, distribution),
-  );
+  const {
+    data: packages = noPackages,
+    isPending,
+    isLoadingError,
+    isFetching,
+    refetch,
+  } = useQuery(distributionPackagesQueryOptions(repositoryId, distribution));
   const unpublish = useUnpublishPackages(repositoryId, distribution);
   const canUnpublishSome = packages.some(canUnpublish);
   // The words of the list's delete, which unpublishes from this distribution: the packages stay in
@@ -64,6 +68,9 @@ export function DistributionPackages({
         columns={packageColumns}
         rows={packages}
         isLoading={isPending}
+        loadFailure={
+          isLoadingError ? { isRetrying: isFetching, onRetry: () => void refetch() } : undefined
+        }
         getRowId={(pkg) => pkg.id}
         getRowHref={(pkg) =>
           routeHref("/repositories/$id/packages/$packageId", {

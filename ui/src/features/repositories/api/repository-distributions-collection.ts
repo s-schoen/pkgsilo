@@ -13,6 +13,7 @@ import { untagged } from "@/api/query-key.ts";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import { canReadRepositoryDistributions } from "@/features/repositories/hooks/use-repository-permissions.ts";
 import { isDistributionNotFound } from "@/features/repositories/utils/api-problem.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 import type { DistributionResponse } from "@/api/gen/client/model/distributionResponse.ts";
 import type { DbClient } from "@tanstack/react-db";
@@ -115,15 +116,15 @@ export function repositoryDistributionsCollection(
 
 // Loads the repository page's distributions, for the route's loader, once repositoriesCollection
 // has loaded, where the repository allows reading its distributions (useRepositoryPermissions). It
-// doesn't fail the page: distributions that fail to load leave the tab empty.
+// doesn't fail the page: the tab says that the distributions failed to load, and loads them again.
 export async function preloadRepositoryDistributions(dbClient: DbClient, repositoryId: string) {
   const repository = dbClient.collection(repositoriesCollection).get(repositoryId);
   if (repository === undefined || !canReadRepositoryDistributions(repository)) {
     return;
   }
   try {
-    await dbClient.collection(repositoryDistributionsCollection(repositoryId)).preload();
+    await loadCollection(dbClient.collection(repositoryDistributionsCollection(repositoryId)));
   } catch {
-    // The tab shows the distributions once a refetch loads them.
+    // The tab shows the failure, with a button that loads the distributions again.
   }
 }

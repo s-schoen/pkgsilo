@@ -156,17 +156,17 @@ function property(label: string) {
   return within(row).getByRole("definition");
 }
 
-// The identity page loads its groups tab's groups too; these tests don't look at them.
-function noGroups() {
-  return http.get("/api/v1/groups", () =>
-    HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
-  );
+// The identity page loads the API keys and groups of its tabs too; these tests don't look at them.
+function emptyTabs() {
+  const empty = () =>
+    HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } });
+  return [http.get("/api/v1/groups", empty), http.get("/api/v1/identities/:id/api-keys", empty)];
 }
 
 describe("/identities/$id", () => {
   beforeEach(() => {
     toastQueue.clear();
-    server.use(noGroups());
+    server.use(...emptyTabs());
   });
 
   it("shows the identity's name as the title, and its properties", async () => {
@@ -637,7 +637,7 @@ describe("/identities/$id", () => {
 describe("/identities/$id with fewer permissions", () => {
   beforeEach(() => {
     toastQueue.clear();
-    server.use(noGroups());
+    server.use(...emptyTabs());
   });
 
   // An actor that may only read: no identity allows it anything.

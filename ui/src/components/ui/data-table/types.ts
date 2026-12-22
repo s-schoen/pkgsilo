@@ -167,6 +167,14 @@ export type DataTableDeleteText = {
   icon: TablerIcon;
 };
 
+// A list that failed to load: the table shows it instead of its empty state, with a button that loads
+// the list again.
+export type DataTableLoadFailure = {
+  onRetry: () => void;
+  // Whether it loads at the moment, which the button shows.
+  isRetrying: boolean;
+};
+
 // An action on the selected rows, besides delete, such as revoking API keys: the toolbar offers it
 // while one of the selected rows qualifies.
 export type DataTableBulkAction<TData extends RowData> = {

@@ -1,9 +1,11 @@
+import IconAlertTriangle from "@tabler/icons-react/icons/IconAlertTriangle";
 import IconInbox from "@tabler/icons-react/icons/IconInbox";
 import IconSearchOff from "@tabler/icons-react/icons/IconSearchOff";
 
 import { Button } from "@/components/ui/button";
 import { m } from "@/paraglide/messages.js";
 
+import type { DataTableLoadFailure } from "@/components/ui/data-table/types.ts";
 import type { TablerIcon } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 
@@ -57,5 +59,18 @@ export function NoMatches({ onClear }: { onClear: () => void }) {
         {m.dataTableClearFilters()}
       </Button>
     </EmptyState>
+  );
+}
+
+// The rows failed to load, which a screen reader announces: the button loads them again.
+export function LoadFailed({ onRetry, isRetrying }: DataTableLoadFailure) {
+  return (
+    <div role="alert">
+      <EmptyState icon={IconAlertTriangle} message={m.dataTableLoadFailed()}>
+        <Button variant="secondary" isPending={isRetrying} onPress={onRetry}>
+          {m.tryAgain()}
+        </Button>
+      </EmptyState>
+    </div>
   );
 }
