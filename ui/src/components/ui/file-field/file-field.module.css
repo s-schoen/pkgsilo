@@ -1,5 +1,5 @@
-/* The button, then the chosen file's name, which takes the rest of the line and is cut short with
-   an ellipsis. */
+/* The button, then the chosen file's name, which is cut short with an ellipsis where the line is too
+   short for it, and the button that removes the file. */
 .control {
   display: flex;
   gap: var(--space-3);

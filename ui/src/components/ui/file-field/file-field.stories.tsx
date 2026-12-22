@@ -58,6 +58,29 @@ export const WithFile = meta.story({
   },
 });
 
+// The button next to the name removes the file; the focus goes back to the button that chooses one,
+// and the same file can be chosen again.
+export const Remove = meta.story({
+  play: async ({ args, canvas, userEvent }) => {
+    const input = canvas.getByLabelText(args.label, { selector: "input" });
+    await userEvent.upload(input, file);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: m.fileFieldRemove({ name: file.name }) }),
+    );
+
+    await expect(args.onChange).toHaveBeenLastCalledWith(null);
+    await expect(canvas.getByText(m.fileFieldEmpty())).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: `${args.label} ${m.fileFieldChoose()}` }),
+    ).toHaveFocus();
+    await expect(input).toHaveValue("");
+
+    await userEvent.upload(input, file);
+    await expect(args.onChange).toHaveBeenLastCalledWith(file);
+  },
+});
+
 // A hint below the button describes it.
 export const WithDescription = meta.story({
   args: { description: "A .deb package." },
