@@ -1,4 +1,4 @@
-import { expect, fn, screen, waitFor } from "storybook/test";
+import { expect, fn, screen, waitFor, within } from "storybook/test";
 
 import preview from "#.storybook/preview";
 import { ListBoxItem } from "@/components/ui/list-box";
@@ -7,9 +7,9 @@ import { Select } from "@/components/ui/select";
 import type { ComponentProps } from "react";
 
 const roles = [
-  { id: "reader", name: "Reader" },
-  { id: "maintainer", name: "Maintainer" },
-  { id: "admin", name: "Administrator" },
+  { id: "reader", name: "Reader", hint: "Reads the group." },
+  { id: "maintainer", name: "Maintainer", hint: "Changes the group's members." },
+  { id: "admin", name: "Administrator", hint: "Does everything." },
 ];
 
 type Role = (typeof roles)[number];
@@ -62,6 +62,30 @@ export const PickedWithKeyboard = meta.story({
     await waitFor(async () => {
       await expect(trigger).toHaveFocus();
     });
+  },
+});
+
+// Options with a description: the trigger shows the picked one's text alone, on the line of the
+// trigger, below the label.
+export const OptionsWithDescription = meta.story({
+  args: { defaultValue: "maintainer" },
+  render: (args) => (
+    <Select {...args} items={roles}>
+      {(role) => (
+        <ListBoxItem id={role.id} description={role.hint}>
+          {role.name}
+        </ListBoxItem>
+      )}
+    </Select>
+  ),
+  play: async ({ args, canvas }) => {
+    const trigger = canvas.getByRole("button", { name: new RegExp(args.label) });
+    await expect(trigger).toHaveTextContent(/^Maintainer$/);
+
+    const box = trigger.getBoundingClientRect();
+    const value = within(trigger).getByText("Maintainer").getBoundingClientRect();
+    await expect(value.top).toBeGreaterThanOrEqual(box.top);
+    await expect(value.bottom).toBeLessThanOrEqual(box.bottom);
   },
 });
 
