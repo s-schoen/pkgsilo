@@ -27,15 +27,16 @@ export function AuthenticatedLayout() {
     <AppLayout
       navigation={AppNavigation}
       actions={<ColorSchemeMenu />}
-      account={
+      account={({ onNavigate }) => (
         <AccountMenu
+          onNavigate={onNavigate}
           onSignedOut={() => {
             void navigate({ to: "/signin", replace: true }).then(() =>
               clearSessionData({ queryClient, dbClient }),
             );
           }}
         />
-      }
+      )}
     >
       <Outlet />
     </AppLayout>
