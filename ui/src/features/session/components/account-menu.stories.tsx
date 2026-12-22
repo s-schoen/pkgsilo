@@ -41,7 +41,7 @@ const navigate = fn();
 
 const meta = preview.meta({
   component: AccountMenu,
-  args: { onSignedOut: fn() },
+  args: { onSignedOut: fn(), onNavigate: fn() },
   // At the bottom of the side menu's width, with the router and the Toaster of the root route.
   decorators: [
     (Story) => (

@@ -17,12 +17,18 @@ import { routeHref } from "@/utils/route-href.ts";
 
 import styles from "@/features/session/components/account-menu.module.css";
 
+type AccountMenuProps = {
+  onSignedOut: () => void;
+  onNavigate?: () => void;
+};
+
 // The row at the bottom of the navigation that shows who is signed in: the identity's initials and
 // display name, or its username, or "Signed in" while policies hide the identity from itself. It
 // opens a menu with the username, "Your account", which leads to the identity's page once the
 // identity has loaded (so not while policies hide it), and the sign-out. onSignedOut follows a sign-out, also when the
 // session had already ended; a sign-out that fails keeps the user signed in and says so in a toast.
-export function AccountMenu({ onSignedOut }: { onSignedOut: () => void }) {
+// onNavigate follows "Your account", so that a drawer that holds the menu closes.
+export function AccountMenu({ onSignedOut, onNavigate }: AccountMenuProps) {
   const session = useGetCurrentSession();
   const identityId = session.data?.data.data.identityId;
   const identity = useGetIdentity(identityId ?? "", {
@@ -66,6 +72,8 @@ export function AccountMenu({ onSignedOut }: { onSignedOut: () => void }) {
         onAction={(key) => {
           if (key === "signOut") {
             signOut();
+          } else if (key === "yourAccount") {
+            onNavigate?.();
           }
         }}
       >

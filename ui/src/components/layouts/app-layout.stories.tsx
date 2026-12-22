@@ -102,7 +102,7 @@ export const WithActions = meta.story({
 // The account at the bottom of the side menu, below the navigation, however short the page.
 export const WithAccount = meta.story({
   args: {
-    account: <button type="button">{text.account}</button>,
+    account: () => <button type="button">{text.account}</button>,
   },
   play: async ({ canvas, canvasElement }) => {
     const account = canvas.getByRole("button", { name: text.account });
@@ -134,7 +134,7 @@ export const WithLongNavigation = meta.story({
         })}
       </NavList>
     ),
-    account: <button type="button">{text.account}</button>,
+    account: () => <button type="button">{text.account}</button>,
   },
   play: async ({ canvas, canvasElement }) => {
     const view = canvasElement.ownerDocument.documentElement.clientHeight;
@@ -159,7 +159,7 @@ export const WithLongNavigation = meta.story({
 // On a small screen, the drawer shows the account below the navigation.
 export const MobileWithAccount = meta.story({
   args: {
-    account: <button type="button">{text.account}</button>,
+    account: () => <button type="button">{text.account}</button>,
   },
   globals: { viewport: { value: "mobile1", isRotated: false } },
   play: async ({ canvas, userEvent }) => {
@@ -169,6 +169,29 @@ export const MobileWithAccount = meta.story({
 
     const drawer = await screen.findByRole("dialog", { name: m.navigation() });
     await expect(drawer).toContainElement(screen.getByRole("button", { name: text.account }));
+  },
+});
+
+// A link of the account, as "Your account", closes the drawer too, which would cover its page.
+export const MobileAccountNavigates = meta.story({
+  args: {
+    account: ({ onNavigate }) => (
+      <button type="button" onClick={onNavigate}>
+        {text.account}
+      </button>
+    ),
+  },
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: m.openNavigation() }));
+    await screen.findByRole("dialog", { name: m.navigation() });
+    await painted();
+
+    await userEvent.click(screen.getByRole("button", { name: text.account }));
+
+    await waitFor(async () => {
+      await expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   },
 });
 

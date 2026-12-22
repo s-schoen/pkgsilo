@@ -17,10 +17,11 @@ type AppLayoutProps = {
   navigation: ComponentType<{ onNavigate?: () => void }>;
   // The controls at the end of the header, such as the color scheme's menu.
   actions?: ReactNode;
-  // Who is signed in, such as the account's menu: at the bottom of the side menu and of the drawer,
-  // below the navigation. Its row in the side menu is as tall as a large control, so that the
-  // navigation above it knows the room it has.
-  account?: ReactNode;
+  // Renders who is signed in, such as the account's menu: at the bottom of the side menu and of the
+  // drawer, below the navigation. In the drawer it gets onNavigate, as the navigation does. Its row
+  // in the side menu is as tall as a large control, so that the navigation above it knows the room
+  // it has.
+  account?: (props: { onNavigate?: () => void }) => ReactNode;
   // The page.
   children: ReactNode;
 };
@@ -34,19 +35,22 @@ const sideMenuQuery = "(width >= 48rem)";
 export function AppLayout({ navigation: Navigation, actions, account, children }: AppLayoutProps) {
   const [isDrawerOpen, setDrawerOpen] = useState(false);
   const brandPreloadProps = useRoutePreload("/");
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+  };
 
   // The drawer closes once the screen is wide enough for the side menu, as when a tablet turns:
   // its overlay would cover the side menu, which shows the same navigation.
   useEffect(() => {
     const sideMenu = matchMedia(sideMenuQuery);
-    function closeDrawer() {
+    function closeOnceWide() {
       if (sideMenu.matches) {
         setDrawerOpen(false);
       }
     }
-    sideMenu.addEventListener("change", closeDrawer);
+    sideMenu.addEventListener("change", closeOnceWide);
     return () => {
-      sideMenu.removeEventListener("change", closeDrawer);
+      sideMenu.removeEventListener("change", closeOnceWide);
     };
   }, []);
 
@@ -58,12 +62,10 @@ export function AppLayout({ navigation: Navigation, actions, account, children }
             <Button variant="ghost" icon={IconMenu2} aria-label={m.openNavigation()} />
             <Drawer title={m.navigation()}>
               <div className={styles.drawerContent}>
-                <Navigation
-                  onNavigate={() => {
-                    setDrawerOpen(false);
-                  }}
-                />
-                {account && <div className={styles.drawerAccount}>{account}</div>}
+                <Navigation onNavigate={closeDrawer} />
+                {account && (
+                  <div className={styles.drawerAccount}>{account({ onNavigate: closeDrawer })}</div>
+                )}
               </div>
             </Drawer>
           </DialogTrigger>
@@ -77,7 +79,7 @@ export function AppLayout({ navigation: Navigation, actions, account, children }
         <div className={styles.sidebarNavigation}>
           <Navigation />
         </div>
-        {account && <div className={styles.sidebarAccount}>{account}</div>}
+        {account && <div className={styles.sidebarAccount}>{account({})}</div>}
       </aside>
       <main className={styles.main}>{children}</main>
     </div>
