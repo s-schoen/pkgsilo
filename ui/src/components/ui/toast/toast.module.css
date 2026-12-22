@@ -69,10 +69,12 @@
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-tight);
   color: var(--color-text);
+  overflow-wrap: anywhere;
 }
 
 .description {
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   color: var(--color-text-tertiary);
+  overflow-wrap: anywhere;
 }
