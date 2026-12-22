@@ -25,10 +25,14 @@ import type { IdentitiesById } from "@/features/identities/components/identity-c
 // ?createdBy=<id>,<id>.
 export const REPOSITORY_FILTERS = ["format", "createdBy"] as const;
 
-// The label of a format's value, as the table gives it: the value itself for one it doesn't know.
+// The label of a format's value, as the table gives it: the value itself for one it doesn't know,
+// and "Unknown format" for the repositories whose format the actor can't read.
 function formatLabel(value: unknown): string {
+  if (typeof value !== "string") {
+    return m.repositoryFormatUnknown();
+  }
   const format = repositoryFormats.find((candidate) => candidate === value);
-  return format === undefined ? String(value) : repositoryFormatInfo[format].label();
+  return format === undefined ? value : repositoryFormatInfo[format].label();
 }
 
 // The columns of the list: a repository icon, the name as the title, and chips for the format, the

@@ -187,6 +187,14 @@ describe("/repositories", () => {
     });
   });
 
+  it("groups a repository whose format it can't read under a name of its own", async () => {
+    server.use(...signedIn(), ...lists());
+    renderRoute("/repositories?group=format");
+
+    expect(await screen.findByText(m.repositoryFormatUnknown())).toBeInTheDocument();
+    expect(screen.queryByText("undefined")).not.toBeInTheDocument();
+  });
+
   it("says when there are no repositories", async () => {
     stored = [];
     server.use(...signedIn(), ...lists());
