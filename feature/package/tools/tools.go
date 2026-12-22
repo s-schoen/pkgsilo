@@ -68,6 +68,20 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 		Kind:        mcpserver.Read,
 	}, t.get)
 	reg.Add(mcpserver.Tool{
+		Name: "package_overview",
+		Description: "Sums up the packages of all repositories in one call: the number of packages, their size and " +
+			"how many are in no distribution, per repository, the uploads per day, and the newest packages. Use " +
+			"it to answer questions such as which repository takes up the most space, instead of paging through " +
+			"package_list. Every stored file counts as one package: a name in 3 versions for 2 architectures " +
+			"counts 6 times. uploads counts the packages that still exist by the day of their upload, so it isn't " +
+			"the growth of the repositories: deleted packages are missing. Repositories are given by their IDs; " +
+			"repository_list gives their names. Only the repositories and packages that the policies allow you to " +
+			"read count, and a number counts only the packages whose field behind it you may read. Fields that " +
+			"the policies do not allow you to read are absent from the output, so an absent size or unpublished " +
+			"is unknown, not 0.",
+		Kind: mcpserver.Read,
+	}, t.overview)
+	reg.Add(mcpserver.Tool{
 		Name: "package_delete",
 		Description: "Deletes a package from the pool of a repository, with its file. It needn't be unpublished " +
 			"first: the distributions that hold it are rebuilt without it. This can't be undone, and clients that " +
@@ -141,6 +155,15 @@ func (t *Tools) get(ctx context.Context, actor uuid.UUID, in GetInput) (PackageO
 	}
 
 	return toPackageOutput(pkg), nil
+}
+
+func (t *Tools) overview(ctx context.Context, actor uuid.UUID, _ OverviewInput) (PackageOverviewOutput, error) {
+	overview, err := t.service.Overview(ctx, actor)
+	if err != nil {
+		return PackageOverviewOutput{}, translateError(err)
+	}
+
+	return toPackageOverviewOutput(overview), nil
 }
 
 func (t *Tools) delete(ctx context.Context, actor uuid.UUID, in GetInput) (mcpserver.DoneOutput, error) {

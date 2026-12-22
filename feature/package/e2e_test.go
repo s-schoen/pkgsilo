@@ -816,10 +816,11 @@ func TestPackages_PublishByPolicy(t *testing.T) {
 //  1. Create ada, internal with the distribution stable, other and empty (deb). Upload hello 1.0, published into
 //     stable, and hello 2.0 into internal, and bye into other.
 //  2. As admin: every repository in the order of creation, with its numbers, 0 for empty; the three uploads; the
-//     latest packages, newest first, with every field.
+//     latest packages, newest first, with every field. package_overview returns the same.
 //  3. As ada, who may read nothing: empty lists.
 //  4. Let ada read internal and its packages with their names and upload times: only internal, without its size and
-//     unpublished packages, its two uploads, and its packages with only their names.
+//     unpublished packages, its two uploads, and its packages with only their names. package_overview returns the
+//     same.
 func TestPackages_Overview(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -865,6 +866,8 @@ func TestPackages_Overview(t *testing.T) {
 	assert.Equal(t, []packageapi.LatestPackageResponse{
 		latestOf(other, bye), latestOf(internal, hello2), latestOf(internal, hello1),
 	}, got.Latest.Value)
+	assert.Equal(t, got,
+		apptest.MCP(t, api).Call("package_overview", `{}`).Decode[packageapi.PackageOverviewResponse]())
 
 	// 3. As ada, without a policy.
 	assert.Equal(t, packageapi.PackageOverviewResponse{
@@ -891,6 +894,8 @@ func TestPackages_Overview(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []packageapi.LatestPackageResponse{nameOnly(hello2), nameOnly(hello1)}, got.Latest.Value)
+	assert.Equal(t, got,
+		apptest.MCP(t, asAda).Call("package_overview", `{}`).Decode[packageapi.PackageOverviewResponse]())
 }
 
 // uploadsIn returns the number of uploads of all days of the overview.

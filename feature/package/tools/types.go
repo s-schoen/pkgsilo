@@ -41,6 +41,14 @@ func (GetInput) Validate() error {
 	return nil
 }
 
+// OverviewInput is the input of package_overview, which takes no arguments.
+type OverviewInput struct{}
+
+// Validate reports no error: there's nothing to validate.
+func (OverviewInput) Validate() error {
+	return nil
+}
+
 // PublicationInput is the input of package_publish and package_unpublish.
 type PublicationInput struct {
 	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
@@ -121,5 +129,73 @@ func toPackageOutput(p service.Package) PackageOutput {
 		CreatedBy:      envelope.NewField(p.CreatedBy.Get()),
 		CreatedAt:      envelope.NewField(p.CreatedAt.Get()),
 		AllowedActions: envelope.NewActions[PackageAction](p.AllowedActions),
+	}
+}
+
+// PackageOverviewOutput is the output of package_overview, as PackageOverviewResponse is in the HTTP API. None of its
+// own members is hidden; they are envelope.Fields only because every member of an output is.
+type PackageOverviewOutput struct {
+	Repositories envelope.Field[[]RepositoryOverviewOutput] `json:"repositories,omitzero" jsonschema:"The repositories that you may read, in the order of their creation, those without packages included."`
+	Uploads      envelope.Field[[]UploadDayOutput]          `json:"uploads,omitzero" jsonschema:"The uploads per UTC day, oldest first, from the first day of the month 11 months ago until today, of the packages whose createdAt you may read. Days without uploads are left out. Only packages that still exist count, so this isn't the growth of the repositories."`
+	Latest       envelope.Field[[]LatestPackageOutput]      `json:"latest,omitzero" jsonschema:"The 10 newest packages, newest first, out of those whose createdAt you may read."`
+}
+
+// RepositoryOverviewOutput is a repository in the output of package_overview.
+type RepositoryOverviewOutput struct {
+	RepositoryID uuid.UUID             `json:"repositoryId" jsonschema:"The ID of the repository."`
+	Packages     int                   `json:"packages" jsonschema:"The number of packages that you may read."`
+	Size         envelope.Field[int64] `json:"size,omitzero" jsonschema:"The size of the package files in bytes, of the packages whose size you may read. Absent if there are packages, but you may read the size of none."`
+	Unpublished  envelope.Field[int]   `json:"unpublished,omitzero" jsonschema:"The number of packages in no distribution, of those whose distributions you may read. Absent if there are packages, but you may read the distributions of none."`
+}
+
+// UploadDayOutput is a day with uploads in the output of package_overview.
+type UploadDayOutput struct {
+	Date     string `json:"date" jsonschema:"The UTC day, as YYYY-MM-DD."`
+	Packages int    `json:"packages" jsonschema:"The number of packages uploaded on the day that still exist."`
+}
+
+// LatestPackageOutput is one of the newest packages in the output of package_overview. A field that the actor may
+// not read is absent.
+type LatestPackageOutput struct {
+	ID           uuid.UUID                 `json:"id" jsonschema:"The ID of the package."`
+	RepositoryID uuid.UUID                 `json:"repositoryId" jsonschema:"The ID of the package's repository."`
+	Name         envelope.Field[string]    `json:"name,omitzero" jsonschema:"The name of the package, such as hello."`
+	Version      envelope.Field[string]    `json:"version,omitzero" jsonschema:"The version in its format's canonical form."`
+	Architecture envelope.Field[string]    `json:"architecture,omitzero" jsonschema:"The architecture that the package states, such as amd64."`
+	CreatedBy    envelope.Field[uuid.UUID] `json:"createdBy,omitzero" jsonschema:"The identity that uploaded the package."`
+	CreatedAt    time.Time                 `json:"createdAt" jsonschema:"When the package was uploaded."`
+}
+
+func toPackageOverviewOutput(o service.Overview) PackageOverviewOutput {
+	repositories := make([]RepositoryOverviewOutput, len(o.Repositories))
+	for i, r := range o.Repositories {
+		repositories[i] = RepositoryOverviewOutput{
+			RepositoryID: r.RepositoryID,
+			Packages:     r.Packages,
+			Size:         envelope.NewField(r.Size.Get()),
+			Unpublished:  envelope.NewField(r.Unpublished.Get()),
+		}
+	}
+	uploads := make([]UploadDayOutput, len(o.Uploads))
+	for i, d := range o.Uploads {
+		uploads[i] = UploadDayOutput{Date: d.Date.Format(time.DateOnly), Packages: d.Packages}
+	}
+	latest := make([]LatestPackageOutput, len(o.Latest))
+	for i, p := range o.Latest {
+		latest[i] = LatestPackageOutput{
+			ID:           p.ID,
+			RepositoryID: p.RepositoryID,
+			Name:         envelope.NewField(p.Name.Get()),
+			Version:      envelope.NewField(p.Version.Get()),
+			Architecture: envelope.NewField(p.Architecture.Get()),
+			CreatedBy:    envelope.NewField(p.CreatedBy.Get()),
+			CreatedAt:    p.CreatedAt,
+		}
+	}
+
+	return PackageOverviewOutput{
+		Repositories: envelope.Visible(repositories),
+		Uploads:      envelope.Visible(uploads),
+		Latest:       envelope.Visible(latest),
 	}
 }
