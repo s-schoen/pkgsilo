@@ -63,7 +63,19 @@ export const CancelledWithKeyboard = meta.story({
   },
 });
 
-// While the action runs, the confirm button is pending and Cancel is disabled.
+// A long name without spaces breaks onto new lines, so that the user can read what goes.
+export const LongName = meta.story({
+  args: { title: `Delete ${"a-name-without-spaces-".repeat(6)}?` },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: text.open }));
+
+    const title = await screen.findByRole("heading", { name: args.title });
+    await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+  },
+});
+
+// While the action runs, the confirm button is pending, Cancel is disabled, and Escape doesn't close
+// the dialog.
 export const Pending = meta.story({
   args: {
     onConfirm: fn(async () => {
@@ -78,6 +90,9 @@ export const Pending = meta.story({
 
     await expect(confirm).toHaveAttribute("data-pending");
     await expect(screen.getByRole("button", { name: m.cancel() })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await expect(confirm).toHaveAttribute("data-pending");
+    await expect(screen.getByRole("alertdialog")).not.toHaveAttribute("data-exiting");
     await waitFor(async () => {
       await expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });

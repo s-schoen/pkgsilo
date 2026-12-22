@@ -37,12 +37,14 @@
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-normal);
   color: var(--color-text);
+  overflow-wrap: anywhere;
 }
 
 .description {
   margin: 0;
   font-size: var(--font-size-md);
   color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .actions {

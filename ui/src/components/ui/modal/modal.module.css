@@ -67,11 +67,13 @@
 }
 
 .title {
+  min-inline-size: 0;
   margin: 0;
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-normal);
   color: var(--color-text);
+  overflow-wrap: anywhere;
 }
 
 .body {

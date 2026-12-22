@@ -76,6 +76,17 @@ export const Danger = meta.story({
   },
 });
 
+// A long name without spaces breaks onto new lines, within the toast.
+export const LongName = meta.story({
+  args: { title: `Created ${"a-name-without-spaces-".repeat(5)}` },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: text.show }));
+
+    const toast = await screen.findByRole("alertdialog", { name: args.title });
+    await expect(toast.scrollWidth).toBeLessThanOrEqual(toast.clientWidth);
+  },
+});
+
 // Several toasts stack, the newest at the bottom.
 export const Stacked = meta.story({
   play: async ({ canvas, userEvent }) => {
