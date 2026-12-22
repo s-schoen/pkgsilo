@@ -22,12 +22,12 @@ export type SetPasswordResult = "set" | "current-password-rejected" | "failed";
 // since the actor may only change the password, shows a toast too, and refreshes the permissions
 // that offered the reset (refreshPasswordPermissions), which a 403 would have refreshed. A set
 // password is neither refetched nor ends the session here: setting it has ended the identity's
-// sessions, maybe the actor's own, and the caller knows which.
+// sessions, maybe the actor's own, and the caller knows which. isPending tells whether a request runs.
 export function useSetPassword(identityId: string) {
   const queryClient = useQueryClient();
-  const { mutateAsync } = useSetPasswordMutation();
+  const { mutateAsync, isPending } = useSetPasswordMutation();
 
-  return useCallback(
+  const setPassword = useCallback(
     async (request: SetPasswordRequest): Promise<SetPasswordResult> => {
       try {
         await mutateAsync({ identityID: identityId, data: request });
@@ -53,4 +53,5 @@ export function useSetPassword(identityId: string) {
     },
     [identityId, mutateAsync, queryClient],
   );
+  return { setPassword, isPending };
 }

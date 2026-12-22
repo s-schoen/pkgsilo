@@ -19,7 +19,7 @@ type ConfirmDialogProps = {
   // danger for an action that destroys data, with a warning icon and a danger button.
   variant?: "danger" | "primary";
   // Runs the action. The dialog closes once its promise resolves; while it runs, the confirm button
-  // is pending. If it rejects, the dialog stays open: onConfirm reports the error itself, such as
+  // is pending and nothing closes the dialog, Escape neither. If it rejects, the dialog stays open: onConfirm reports the error itself, such as
   // with a toast.
   onConfirm: () => Promise<void> | void;
   // Control the dialog without a DialogTrigger.
@@ -56,7 +56,13 @@ export function ConfirmDialog({
   }
 
   return (
-    <ModalOverlay {...props} size="sm" position="center">
+    <ModalOverlay
+      {...props}
+      size="sm"
+      position="center"
+      // While the action runs, it can't be cancelled, so Escape mustn't look as if it did.
+      isKeyboardDismissDisabled={isPending}
+    >
       <Dialog role="alertdialog" className={styles.dialog}>
         {({ close }) => (
           <>
