@@ -60,6 +60,10 @@ function queryLatestUploads() {
   return screen.queryByRole("region", { name: m.dashboardLatestUploads() });
 }
 
+function queryRepositoryChart() {
+  return screen.queryByRole("region", { name: m.dashboardByRepository() });
+}
+
 describe("dashboard", () => {
   it("shows an administrator the repositories, the packages and their size", async () => {
     server.use(...signedIn(), ...dashboard({ repositories, overview }));
@@ -83,6 +87,34 @@ describe("dashboard", () => {
     expect(queryTile(m.packages())).not.toBeInTheDocument();
     expect(queryTile(m.dashboardStorage())).not.toBeInTheDocument();
     expect(queryLatestUploads()).not.toBeInTheDocument();
+    expect(queryRepositoryChart()).not.toBeInTheDocument();
+  });
+
+  it("opens a repository from the chart", async () => {
+    const user = userEvent.setup();
+    const pagination = { offset: 0, limit: 100, nextOffset: null };
+    server.use(
+      ...signedIn(),
+      ...dashboard({ repositories, overview }),
+      http.get("/api/v1/repositories/:id/packages", () =>
+        HttpResponse.json({ data: [], pagination }),
+      ),
+      http.get("/api/v1/repositories/:id/distributions", () =>
+        HttpResponse.json({ data: [], pagination }),
+      ),
+    );
+    const { router } = renderRoute("/");
+
+    await findTitle();
+    const chart = screen.getByRole("img", { name: m.dashboardByRepository() });
+    // The keyboard reaches the chart after the switch before it.
+    await user.click(screen.getByRole("radio", { name: m.dashboardCount() }));
+    await user.tab();
+    expect(chart).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByRole("heading", { level: 1, name: "internal" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/repositories/${internal.id}`);
   });
 
   it("opens a package from the latest uploads", async () => {
@@ -187,5 +219,6 @@ describe("dashboard", () => {
     await findTitle();
     expect(queryTile(m.repositories())).toHaveTextContent("2");
     expect(queryTile(m.packages())).not.toBeInTheDocument();
+    expect(queryRepositoryChart()).not.toBeInTheDocument();
   });
 });
