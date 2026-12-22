@@ -88,8 +88,10 @@ const (
 	policiesPath     = "/policies"
 	repositoriesPath = "/repositories"
 	packagesPath     = "/repositories/{repositoryID}/packages"
-	indexPath        = "/repositories/{repositoryID}/distributions/{name}/index"
-	signingKeysPath  = "/signing-keys"
+	// packageOverviewPath is the path of the overview of the packages of all repositories.
+	packageOverviewPath = "/packages"
+	indexPath           = "/repositories/{repositoryID}/distributions/{name}/index"
+	signingKeysPath     = "/signing-keys"
 	// specPath is the path of the OpenAPI document, under apiPath.
 	specPath = "/openapi.json"
 	// mcpPath is the path of the MCP endpoint, at the root, outside apiPath.
@@ -178,7 +180,7 @@ func NewHandler(
 			r.Mount(groupsPath, groupapi.NewHandler(groups, logger).Routes())
 			r.Mount(policiesPath, policyapi.NewHandler(policies, logger).Routes())
 			r.Mount(repositoriesPath, repositoryapi.NewHandler(repositories, logger).Routes())
-			r.Mount(packagesPath, packageapi.NewHandler(packages, logger).Routes())
+			mountPackages(r, packages, logger)
 			r.Mount(indexPath, indexapi.NewViewHandler(indexes, logger).Routes())
 			r.Mount(signingKeysPath, signingkeyapi.NewHandler(signingKeys, logger).Routes())
 		})
@@ -188,6 +190,14 @@ func NewHandler(
 	mountUI(r)
 
 	return r
+}
+
+// mountPackages mounts the routes of packages on r: those on the packages of one repository, and the overview of the
+// packages of all repositories. They log to logger.
+func mountPackages(r chi.Router, packages packageservice.PackageService, logger *slog.Logger) {
+	h := packageapi.NewHandler(packages, logger)
+	r.Mount(packagesPath, h.Routes())
+	r.Mount(packageOverviewPath, h.OverviewRoutes())
 }
 
 // newPackaging returns the repository and package services on db and storage, which ask authorizer, whose changes
@@ -380,6 +390,7 @@ func Docs() *openapi.Document {
 	spec.Mount(apiPath+policiesPath, policyapi.Docs())
 	spec.Mount(apiPath+repositoriesPath, repositoryapi.Docs())
 	spec.Mount(apiPath+packagesPath, packageapi.Docs())
+	spec.Mount(apiPath+packageOverviewPath, packageapi.OverviewDocs())
 	spec.Mount(apiPath+indexPath, indexapi.Docs())
 	spec.Mount(apiPath+signingKeysPath, signingkeyapi.Docs())
 

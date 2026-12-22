@@ -47,6 +47,10 @@
       "description": "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the same format. It's identified within its repository by its name, version and architecture, read from the file, and never changes: a new version is a new package. Fields that the policies don't allow the caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP. A package is published into any number of the repository's distributions, and stays in the pool when it's taken out of them or they're deleted. A distribution can hold several versions of a package. Every change to what a distribution holds rebuilds its index, signed with the repository's signing key, before it answers, so that clients see it right away. If that key has expired, the change answers 422 signing-key-expired, naming the key, and nothing changes: extend the key, or unlink it from the repository."
     },
     {
+      "name": "Package overview",
+      "description": "The packages of all repositories in numbers. They count only what the caller may read, so they match the lists of repositories and packages. Every stored file counts as one package: a name in 3 versions for 2 architectures counts 6 times."
+    },
+    {
       "name": "Indexes",
       "description": "A distribution's index is the set of files that package clients read to learn what it holds: apt's Release, InRelease and Packages, or rpm-md's repodata. Every change to what the distribution holds, or to the repository's signing key, builds a new version of it, signed with that key, and clients read the files under /repos/{repositoryName}/dists/{distribution}/."
     },
@@ -4353,6 +4357,85 @@
                     "type": {
                       "enum": [
                         "https://pkgsilo/problems/invalid-body"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/packages/overview": {
+      "get": {
+        "tags": [
+          "Package overview"
+        ],
+        "summary": "Get the package overview",
+        "description": "Returns the number and size of the packages of each repository, the uploads per day and the newest packages, out of the repositories and packages that the caller may read. A number counts only the packages whose field behind it the caller may read, and is absent if a repository has readable packages, but the caller may read that field of none of them.",
+        "operationId": "getPackageOverview",
+        "responses": {
+          "200": {
+            "description": "The package overview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PackageOverviewResponse"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
                       ]
                     }
                   },
@@ -11720,6 +11803,112 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PackageOverviewResponse": {
+        "type": "object",
+        "properties": {
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repositoryId": {
+                  "type": "string",
+                  "description": "The ID of the repository.",
+                  "format": "uuid"
+                },
+                "packages": {
+                  "type": "integer",
+                  "description": "The number of packages that the caller may read."
+                },
+                "size": {
+                  "type": "integer",
+                  "description": "The size of the package files in bytes, of the packages whose size the caller may read. Absent if there are packages, but the caller may read the size of none."
+                },
+                "unpublished": {
+                  "type": "integer",
+                  "description": "The number of packages in no distribution, of those whose distributions the caller may read. Absent if there are packages, but the caller may read the distributions of none."
+                }
+              },
+              "required": [
+                "repositoryId",
+                "packages"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The repositories that the caller may read, in the order of their creation, those without packages included."
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "The UTC day, as YYYY-MM-DD."
+                },
+                "packages": {
+                  "type": "integer",
+                  "description": "The number of packages uploaded on the day that still exist."
+                }
+              },
+              "required": [
+                "date",
+                "packages"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The uploads per UTC day, oldest first, from the first day of the month 11 months ago until today, of the packages whose createdAt the caller may read. Days without uploads are left out. Only packages that still exist count, so this isn't the growth of the repositories."
+          },
+          "latest": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The ID of the package.",
+                  "format": "uuid"
+                },
+                "repositoryId": {
+                  "type": "string",
+                  "description": "The ID of the package's repository.",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The name of the package, such as hello."
+                },
+                "version": {
+                  "type": "string",
+                  "description": "The version in its format's canonical form."
+                },
+                "architecture": {
+                  "type": "string",
+                  "description": "The architecture that the package states, such as amd64."
+                },
+                "createdBy": {
+                  "type": "string",
+                  "description": "The identity that uploaded the package.",
+                  "format": "uuid"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "description": "When the package was uploaded.",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "repositoryId",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The 10 newest packages, newest first, out of those whose createdAt the caller may read."
           }
         },
         "additionalProperties": false

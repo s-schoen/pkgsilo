@@ -151,3 +151,24 @@ func Docs() openapi.Section {
 		},
 	}
 }
+
+// OverviewDocs describes the endpoint of OverviewRoutes in the OpenAPI document.
+func OverviewDocs() openapi.Section {
+	return openapi.Section{
+		Name: "Package overview",
+		Description: "The packages of all repositories in numbers. They count only what the caller may read, so they " +
+			"match the lists of repositories and packages. Every stored file counts as one package: a name in 3 " +
+			"versions for 2 architectures counts 6 times.",
+		Operations: []openapi.Operation{
+			{
+				Method: http.MethodGet, Pattern: "/overview", ID: "getPackageOverview",
+				Summary: "Get the package overview",
+				Description: "Returns the number and size of the packages of each repository, the uploads per day and " +
+					"the newest packages, out of the repositories and packages that the caller may read. A number " +
+					"counts only the packages whose field behind it the caller may read, and is absent if a " +
+					"repository has readable packages, but the caller may read that field of none of them.",
+				Responses: []openapi.Response{openapi.Resource[PackageOverviewResponse]("The package overview.")},
+			},
+		},
+	}
+}

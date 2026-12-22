@@ -684,3 +684,82 @@ func TestHandler_UnexpectedErrorIsLogged(t *testing.T) {
 	assert.Equal(t, "package request failed", entries[0]["msg"])
 	assert.Equal(t, "connection refused", entries[0]["error"])
 }
+
+const overviewPath = "/packages/overview"
+
+// newOverviewClient is newTestClient for the routes on the packages of all repositories.
+func newOverviewClient(t *testing.T, logger *slog.Logger) (*apitest.Client, *mocks.MockPackageService) {
+	t.Helper()
+
+	svc := mocks.NewMockPackageService(t)
+	routes := apitest.Mount("/packages", NewHandler(svc, logger).OverviewRoutes())
+
+	return apitest.NewClient(t, routes).WithDocs("/packages", OverviewDocs()), svc
+}
+
+// TestHandler_Overview checks the response with every member, and that hidden ones are absent while a visible 0
+// stays.
+func TestHandler_Overview(t *testing.T) {
+	t.Parallel()
+	api, svc := newOverviewClient(t, loggertest.Discard())
+	otherID := uuid.MustParse("5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f")
+	createdAt := time.Date(2026, time.December, 6, 10, 0, 0, 0, time.UTC)
+	svc.EXPECT().Overview(mock.Anything, apitest.Actor).Return(service.Overview{
+		Repositories: []service.RepositoryOverview{
+			{RepositoryID: internalID, Packages: 2, Size: authz.Visible(int64(1234)), Unpublished: authz.Visible(0)},
+			{RepositoryID: otherID, Packages: 1},
+		},
+		Uploads: []service.UploadDay{{Date: time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC), Packages: 3}},
+		Latest: []service.LatestPackage{
+			{
+				ID: hello.ID, RepositoryID: internalID, Name: hello.Name, Version: hello.Version,
+				Architecture: hello.Architecture, CreatedBy: hello.CreatedBy, CreatedAt: createdAt,
+			},
+			{ID: hello.ID, RepositoryID: otherID, CreatedAt: createdAt},
+		},
+	}, nil)
+
+	api.Get(overviewPath).AssertResource(`{
+		"repositories": [
+			{"repositoryId": "0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4", "packages": 2, "size": 1234, "unpublished": 0},
+			{"repositoryId": "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f", "packages": 1}
+		],
+		"uploads": [{"date": "2026-01-02", "packages": 3}],
+		"latest": [
+			{
+				"id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+				"repositoryId": "0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4",
+				"name": "hello",
+				"version": "1:2.10-3",
+				"architecture": "amd64",
+				"createdBy": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+				"createdAt": "2026-12-06T10:00:00Z"
+			},
+			{
+				"id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+				"repositoryId": "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f",
+				"createdAt": "2026-12-06T10:00:00Z"
+			}
+		]
+	}`)
+}
+
+// TestHandler_Overview_Empty checks that an overview of nothing holds empty lists.
+func TestHandler_Overview_Empty(t *testing.T) {
+	t.Parallel()
+	api, svc := newOverviewClient(t, loggertest.Discard())
+	svc.EXPECT().Overview(mock.Anything, apitest.Actor).Return(service.Overview{}, nil)
+
+	api.Get(overviewPath).AssertResource(`{"repositories": [], "uploads": [], "latest": []}`)
+}
+
+func TestHandler_Overview_UnexpectedError(t *testing.T) {
+	t.Parallel()
+	logger, buf := loggertest.NewJSON()
+	api, svc := newOverviewClient(t, logger)
+	svc.EXPECT().Overview(mock.Anything, apitest.Actor).Return(service.Overview{}, errors.New("connection refused"))
+
+	api.Get(overviewPath).AssertInternalError()
+
+	require.Len(t, loggertest.Entries(t, buf), 1)
+}

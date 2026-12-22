@@ -27,6 +27,20 @@ type Record struct {
 	Distributions []string `db:"distributions"`
 }
 
+// OverviewRecord is what an overview of the packages of all repositories needs of a package.
+type OverviewRecord struct {
+	ID           uuid.UUID `db:"id"`
+	RepositoryID uuid.UUID `db:"repository_id"`
+	Name         string    `db:"name"`
+	Version      string    `db:"version"`
+	Architecture string    `db:"architecture"`
+	Size         int64     `db:"size"`
+	CreatedBy    uuid.UUID `db:"created_by"`
+	CreatedAt    time.Time `db:"created_at"`
+	// Published reports whether any distribution of the repository holds the package.
+	Published bool `db:"published"`
+}
+
 // File is the stored file of a package, open for reading. The caller closes it.
 type File interface {
 	io.ReadSeekCloser

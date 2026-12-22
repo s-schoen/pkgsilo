@@ -66,6 +66,9 @@ type PackageService interface {
 	List(
 		ctx context.Context, actor, repositoryID uuid.UUID, filter ListFilter, offset, limit int,
 	) (pagination.Page[Package], error)
+	// Overview sums up the packages of all repositories, counting only the repositories and the packages that the
+	// actor may read, and of a package only the fields that it may read (see Overview).
+	Overview(ctx context.Context, actor uuid.UUID) (Overview, error)
 	// Delete removes the package with the given ID from the repository, with its file, and rebuilds the index of
 	// every distribution that held it. The file is deleted once the package is gone for good; one that can't be
 	// is logged and left behind.
@@ -103,6 +106,8 @@ type Repositories interface {
 	// actor may read, in order, none if it may not read the repository's distributions. It reports a repository
 	// that the actor may not read like a missing one.
 	DistributionNames(ctx context.Context, actor, repositoryID uuid.UUID) ([]string, error)
+	// ReadableIDs returns the IDs of the repositories that the actor may read, in the order to list them in.
+	ReadableIDs(ctx context.Context, actor uuid.UUID) ([]uuid.UUID, error)
 }
 
 // Indexer builds the indexes of the distributions, the files that package clients read, as the package service
