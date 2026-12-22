@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { DashboardEmptyState } from "@/features/dashboard/components/dashboard-empty-state.tsx";
 import { DashboardTiles } from "@/features/dashboard/components/dashboard-tiles.tsx";
 import { LatestUploads } from "@/features/dashboard/components/latest-uploads.tsx";
+import { RepositoryChart } from "@/features/dashboard/components/repository-chart.tsx";
 import { usePackagePermissions } from "@/features/packages/hooks/use-package-permissions.ts";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import { useRepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
@@ -37,6 +38,15 @@ export function DashboardPage() {
             repositories={repositories}
             overview={canReadPackages ? overview?.repositories : undefined}
           />
+          {canReadPackages && overview?.repositories && (
+            <RepositoryChart
+              overview={overview.repositories}
+              repositories={repositories}
+              onOpen={(id) => {
+                void navigate({ to: "/repositories/$id", params: { id } });
+              }}
+            />
+          )}
           {canReadPackages && (
             <LatestUploads packages={overview?.latest ?? []} repositories={repositories} />
           )}
