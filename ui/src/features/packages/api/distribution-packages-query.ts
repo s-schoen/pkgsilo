@@ -43,8 +43,8 @@ export function distributionPackagesQueryOptions(repositoryId: string, distribut
 }
 
 // Loads a distribution's page's packages, for the route's loader, where the permissions list
-// without owner allows reading packages (packageReadAction). It doesn't fail the page: packages
-// that fail to load leave the list empty until a refetch loads them.
+// without owner allows reading packages (packageReadAction). It doesn't fail the page: the list
+// says that the packages failed to load, and loads them again.
 export async function prefetchDistributionPackages(
   queryClient: QueryClient,
   repositoryId: string,

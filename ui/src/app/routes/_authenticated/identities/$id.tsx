@@ -8,6 +8,7 @@ import { identityGroupsTabId } from "@/features/groups/hooks/use-identity-groups
 import { preloadAPIKeys } from "@/features/identities/api/api-keys-collection.ts";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
 import { preloadPassword } from "@/features/identities/api/password-query.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 // The selected tab, by the ids of the page's own tab and of the tabs that the features add; a
 // malformed one is dropped, which selects the first visible tab.
@@ -21,7 +22,7 @@ export const Route = createFileRoute("/_authenticated/identities/$id")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
     await Promise.all([
-      context.dbClient.collection(identitiesCollection).preload(),
+      loadCollection(context.dbClient.collection(identitiesCollection)),
       preloadPassword(context.queryClient, params.id),
       preloadAPIKeys(context.queryClient, context.dbClient, params.id),
       preloadIdentityGroups(context.queryClient, context.dbClient, params.id),

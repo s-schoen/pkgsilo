@@ -12,9 +12,13 @@ import type { GroupResponse } from "@/api/gen/client/model/groupResponse.ts";
 import type { DataTableColumnDef } from "@/components/ui/data-table";
 import type { IdentitiesById } from "@/features/identities/components/identity-columns.tsx";
 
+// The order of an identity's Groups tab: by name, since the collection keeps its groups by their ids,
+// which are random.
+export const identityGroupSorting = [{ id: "name", desc: false }];
+
 // The columns of an identity's Groups tab: a group icon, the name as the title, and chips for the
-// creator and the creation. The tab is read-only, so the columns have no filters or grouping. byId
-// resolves the creators.
+// creator and the creation. The tab is read-only, so the columns have no filters or grouping, and the
+// rows keep identityGroupSorting's order. byId resolves the creators.
 export function identityGroupColumns({
   byId,
 }: {

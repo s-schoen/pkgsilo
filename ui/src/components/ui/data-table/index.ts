@@ -11,6 +11,7 @@ export type {
   DataTableDeleteText,
   DataTableFilterState,
   DataTableGroupingOption,
+  DataTableLoadFailure,
   DataTableOption,
   DataTablePlacement,
   DataTablePreview,

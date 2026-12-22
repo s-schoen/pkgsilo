@@ -19,7 +19,12 @@ import { RowMenu } from "@/components/ui/data-table/row-menu.tsx";
 import { rowText } from "@/components/ui/data-table/row-text.ts";
 import { GroupedRows, Rows } from "@/components/ui/data-table/rows.tsx";
 import { SelectionBar } from "@/components/ui/data-table/selection-bar.tsx";
-import { LoadingRows, NoMatches, NothingYet } from "@/components/ui/data-table/states.tsx";
+import {
+  LoadFailed,
+  LoadingRows,
+  NoMatches,
+  NothingYet,
+} from "@/components/ui/data-table/states.tsx";
 import { Toolbar } from "@/components/ui/data-table/toolbar.tsx";
 import { dataTableFeatures } from "@/components/ui/data-table/types.ts";
 import { m } from "@/paraglide/messages.js";
@@ -33,6 +38,7 @@ import type {
   DataTableFeatures,
   DataTableFilterState,
   DataTableGroupingOption,
+  DataTableLoadFailure,
   Href,
 } from "@/components/ui/data-table/types.ts";
 import type { ContextMenuPoint } from "@/components/ui/menu";
@@ -86,6 +92,9 @@ export type DataTableProps<TData extends RowData> = {
   rows: Array<TData>;
   // While the rows load: the table shows placeholders.
   isLoading?: boolean;
+  // Set once the rows failed to load: the table says so and offers to try again, instead of claiming
+  // that there are none. loadFailureOf (@/lib/load-failure.ts) reads it from a live query.
+  loadFailure?: DataTableLoadFailure;
   // The row's id, which keeps its focus (and its selection) while the rows change.
   getRowId: (row: TData) => string;
   // Makes the row's title a link to this route, which also opens in a new tab.
@@ -149,6 +158,7 @@ export function DataTable<TData extends RowData>({
   columns,
   rows,
   isLoading = false,
+  loadFailure,
   getRowId,
   getRowHref,
   onRowAction,
@@ -398,6 +408,9 @@ export function DataTable<TData extends RowData>({
   function body() {
     if (isLoading) {
       return <LoadingRows label={label} />;
+    }
+    if (loadFailure && rows.length === 0) {
+      return <LoadFailed {...loadFailure} />;
     }
     if (groupingOption && groups.length > 0) {
       return (

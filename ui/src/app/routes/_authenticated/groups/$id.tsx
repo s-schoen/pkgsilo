@@ -7,6 +7,7 @@ import { groupsCollection } from "@/features/groups/api/groups-collection.ts";
 import { GroupPage } from "@/features/groups/components/group-page.tsx";
 import { groupTabs } from "@/features/groups/utils/group-tabs.ts";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 // The selected tab; a malformed one is dropped, which selects the first.
 const searchSchema = z.object({
@@ -20,12 +21,10 @@ export const Route = createFileRoute("/_authenticated/groups/$id")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
     await Promise.all([
-      context.dbClient
-        .collection(groupsCollection)
-        .preload()
+      loadCollection(context.dbClient.collection(groupsCollection))
         // The group's allowedActions tell whether the actor may read its members.
         .then(async () => preloadGroupMembers(context.dbClient, params.id)),
-      context.dbClient.collection(identitiesCollection).preload(),
+      loadCollection(context.dbClient.collection(identitiesCollection)),
     ]);
   },
   component: GroupPage,

@@ -5,6 +5,7 @@ import { identitiesCollection } from "@/features/identities/api/identities-colle
 import { NewIdentityPage } from "@/features/identities/components/new-identity-page.tsx";
 import { identityCreateActions } from "@/features/identities/hooks/use-identity-permissions.ts";
 import { requirePermission } from "@/features/permissions/utils/require-permission.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 // A static segment wins over $id, so /identities/new is this page, not an identity's. Without the
 // create of every field that the page sends, the rule of useIdentityPermissions' canCreate, it's a
@@ -14,7 +15,7 @@ export const Route = createFileRoute("/_authenticated/identities/new")({
     await requirePermission(context.queryClient, identityCreateActions);
   },
   loader: async ({ context }) => {
-    await context.dbClient.collection(identitiesCollection).preload();
+    await loadCollection(context.dbClient.collection(identitiesCollection));
   },
   component: NewIdentityPage,
   notFoundComponent: NotFound,

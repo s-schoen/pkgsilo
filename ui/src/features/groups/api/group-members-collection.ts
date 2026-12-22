@@ -16,6 +16,7 @@ import {
 } from "@/features/groups/api/groups-collection.ts";
 import { canReadGroupMembers } from "@/features/groups/hooks/use-group-permissions.ts";
 import { isMemberNotFound } from "@/features/groups/utils/api-problem.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 import type { MemberResponse } from "@/api/gen/client/model/memberResponse.ts";
 import type { DbClient } from "@tanstack/react-db";
@@ -113,16 +114,16 @@ export function groupMembersCollection(groupId: string): GroupMembersCollection 
 }
 
 // Loads the group page's members, for the route's loader, once groupsCollection has loaded, where
-// the group allows reading its members (useGroupPermissions). It doesn't fail the page: members
-// that fail to load leave the tab empty.
+// the group allows reading its members (useGroupPermissions). It doesn't fail the page: the tab
+// says that the members failed to load, and loads them again.
 export async function preloadGroupMembers(dbClient: DbClient, groupId: string) {
   const group = dbClient.collection(groupsCollection).get(groupId);
   if (group === undefined || !canReadGroupMembers(group)) {
     return;
   }
   try {
-    await dbClient.collection(groupMembersCollection(groupId)).preload();
+    await loadCollection(dbClient.collection(groupMembersCollection(groupId)));
   } catch {
-    // The tab shows the members once a refetch loads them.
+    // The tab shows the failure, with a button that loads the members again.
   }
 }

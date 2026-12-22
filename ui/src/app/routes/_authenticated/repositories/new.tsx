@@ -6,6 +6,7 @@ import { repositoriesCollection } from "@/features/repositories/api/repositories
 import { NewRepositoryPage } from "@/features/repositories/components/new-repository-page.tsx";
 import { repositoryCreateActions } from "@/features/repositories/hooks/use-repository-permissions.ts";
 import { signingKeysCollection } from "@/features/signing-keys/api/signing-keys-collection.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 // A static segment wins over $id, so /repositories/new is this page, not a repository's. Without
 // the create of every field that a new repository needs, the rule of useRepositoryPermissions'
@@ -17,8 +18,8 @@ export const Route = createFileRoute("/_authenticated/repositories/new")({
   },
   loader: async ({ context }) => {
     await Promise.all([
-      context.dbClient.collection(repositoriesCollection).preload(),
-      context.dbClient.collection(signingKeysCollection).preload(),
+      loadCollection(context.dbClient.collection(repositoriesCollection)),
+      loadCollection(context.dbClient.collection(signingKeysCollection)),
     ]);
   },
   component: NewRepositoryPage,

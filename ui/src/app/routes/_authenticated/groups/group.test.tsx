@@ -48,7 +48,8 @@ const hidden: GroupResponse = {
 // removed, so that the list's refetch after it lists what's left.
 let stored: Array<GroupResponse> = [];
 
-// The API's lists: the groups, and the identities that resolve who created and changed them.
+// The API's lists: the groups, the identities that resolve who created and changed them, and the
+// members of every group, which the page's tab shows: none.
 function lists() {
   return [
     getListGroupsMockHandler(() => ({
@@ -59,6 +60,9 @@ function lists() {
       data: [testIdentity],
       pagination: { offset: 0, limit: 100, nextOffset: null },
     }),
+    http.get("/api/v1/groups/:id/members", () =>
+      HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
+    ),
   ];
 }
 

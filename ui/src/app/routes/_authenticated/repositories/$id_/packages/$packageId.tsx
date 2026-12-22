@@ -6,6 +6,7 @@ import { preloadRepositoryPackages } from "@/features/packages/api/repository-pa
 import { PackagePage } from "@/features/packages/components/package-page.tsx";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import { preloadRepositoryDistributions } from "@/features/repositories/api/repository-distributions-collection.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 // A package's page, with its repository, the repository's packages where the actor may read
 // packages, its distributions where the actor may read them, which Publish offers, and the
@@ -15,12 +16,10 @@ import { preloadRepositoryDistributions } from "@/features/repositories/api/repo
 export const Route = createFileRoute("/_authenticated/repositories/$id_/packages/$packageId")({
   loader: async ({ context, params }) => {
     await Promise.all([
-      context.dbClient
-        .collection(repositoriesCollection)
-        .preload()
+      loadCollection(context.dbClient.collection(repositoriesCollection))
         // The repository's allowedActions tell whether the actor may read its distributions.
         .then(async () => preloadRepositoryDistributions(context.dbClient, params.id)),
-      context.dbClient.collection(identitiesCollection).preload(),
+      loadCollection(context.dbClient.collection(identitiesCollection)),
       preloadRepositoryPackages(context.queryClient, context.dbClient, params.id),
     ]);
   },

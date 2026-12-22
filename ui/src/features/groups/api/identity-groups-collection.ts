@@ -9,6 +9,7 @@ import {
   allowsAction,
   permissionsQueryOptions,
 } from "@/features/permissions/api/permissions-query.ts";
+import { loadCollection } from "@/lib/load-collection.ts";
 
 import type { GroupResponse } from "@/api/gen/client/model/groupResponse.ts";
 import type { DbClient } from "@tanstack/react-db";
@@ -65,8 +66,8 @@ export function identityGroupsCollection(identityId: string): IdentityGroupsColl
 }
 
 // Loads the identity page's groups, for the route's loader, where the permissions list without
-// owner allows reading group members (groupReadMembersAction). It doesn't fail the page: groups
-// that fail to load leave the tab empty.
+// owner allows reading group members (groupReadMembersAction). It doesn't fail the page: the tab says
+// that the groups failed to load, and loads them again.
 export async function preloadIdentityGroups(
   queryClient: QueryClient,
   dbClient: DbClient,
@@ -77,8 +78,8 @@ export async function preloadIdentityGroups(
     return;
   }
   try {
-    await dbClient.collection(identityGroupsCollection(identityId)).preload();
+    await loadCollection(dbClient.collection(identityGroupsCollection(identityId)));
   } catch {
-    // The tab shows the groups once a refetch loads them.
+    // The tab shows the failure, with a button that loads the groups again.
   }
 }

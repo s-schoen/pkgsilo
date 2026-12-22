@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod/v4";
 
 import { getGetCurrentSessionQueryOptions } from "@/api/gen/client/sessions/sessions.ts";
+import { LoadErrorWindow } from "@/components/errors/load-error.tsx";
 import { SignInPage } from "@/features/session/components/sign-in-page.tsx";
 import { safeRedirectTarget } from "@/features/session/utils/redirect-target.ts";
 import { signInNotices } from "@/features/session/utils/sign-in-notice.ts";
@@ -28,4 +29,5 @@ export const Route = createFileRoute("/signin")({
     throw redirect({ href: safeRedirectTarget(search.redirect), replace: true });
   },
   component: SignInPage,
+  errorComponent: LoadErrorWindow,
 });
