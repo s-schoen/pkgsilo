@@ -189,6 +189,108 @@ export const ToNever = meta.story({
   },
 });
 
+// An expired key can be set to never expire, whatever its past day.
+export const ExpiredToNever = meta.story({
+  args: { expiresAt: "2026-06-30T12:00:00Z" },
+  play: async ({ args, userEvent }) => {
+    const dialog = await screen.findByRole("dialog", { name: m.signingKeyChangeExpiry() });
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: m.signingKeyNeverExpires() }),
+    );
+    const save = within(dialog).getByRole("button", { name: m.signingKeyChangeExpirySubmit() });
+    await expect(save).toBeEnabled();
+    await userEvent.click(save);
+
+    await waitFor(async () => {
+      await expect(args.onSave).toHaveBeenCalledWith(null);
+    });
+  },
+});
+
+// The API refuses Never expires, as for a key whose primary private key pkgsilo doesn't hold: its
+// message shows on the checkbox, since the day is hidden. Unchecking it clears the message.
+export const NeverRejected = meta.story({
+  args: {
+    expiresAt: in2099,
+    onSave: fn(async () => {
+      throw new InlineEditError(m.signingKeyExpiryUnchangeable());
+    }),
+  },
+  play: async ({ userEvent }) => {
+    const dialog = await screen.findByRole("dialog", { name: m.signingKeyChangeExpiry() });
+    const never = within(dialog).getByRole("checkbox", { name: m.signingKeyNeverExpires() });
+    await userEvent.click(never);
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: m.signingKeyChangeExpirySubmit() }),
+    );
+
+    await expect(await within(dialog).findByText(m.signingKeyExpiryUnchangeable())).toBeVisible();
+
+    await userEvent.click(never);
+    await waitFor(async () => {
+      await expect(
+        within(dialog).queryByText(m.signingKeyExpiryUnchangeable()),
+      ).not.toBeInTheDocument();
+    });
+    await expect(
+      within(dialog).getByRole("button", { name: m.signingKeyChangeExpirySubmit() }),
+    ).toBeEnabled();
+  },
+});
+
+// A day that the API rejected doesn't keep the user from choosing Never expires instead.
+export const NeverAfterRejectedDay = meta.story({
+  args: {
+    expiresAt: in2099,
+    onSave: fn(async (expiresAt: string | null) => {
+      if (expiresAt !== null) {
+        throw new InlineEditError(m.signingKeyExpiresOnPast());
+      }
+    }),
+  },
+  play: async ({ args, userEvent }) => {
+    const dialog = await screen.findByRole("dialog", { name: m.signingKeyChangeExpiry() });
+    const save = within(dialog).getByRole("button", { name: m.signingKeyChangeExpirySubmit() });
+    await typeDay(userEvent, today(getLocalTimeZone()).add({ days: 2 }));
+    await userEvent.click(save);
+    await expect(await within(dialog).findByText(m.signingKeyExpiresOnPast())).toBeVisible();
+
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: m.signingKeyNeverExpires() }),
+    );
+    await waitFor(async () => {
+      await expect(save).toBeEnabled();
+    });
+    await userEvent.click(save);
+
+    await waitFor(async () => {
+      await expect(args.onSave).toHaveBeenLastCalledWith(null);
+    });
+  },
+});
+
+// While the expiry is saved, nothing closes the dialog, Cancel and Escape neither: the expiry would
+// change all the same.
+export const Pending = meta.story({
+  args: { expiresAt: in2099, onSave: fn(() => new Promise<void>(() => {})) },
+  play: async ({ args, userEvent }) => {
+    const dialog = await screen.findByRole("dialog", { name: m.signingKeyChangeExpiry() });
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: m.signingKeyNeverExpires() }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: m.signingKeyChangeExpirySubmit() }),
+    );
+
+    await waitFor(async () => {
+      await expect(within(dialog).getByRole("button", { name: m.cancel() })).toBeDisabled();
+    });
+    await expect(within(dialog).queryByRole("button", { name: m.close() })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect(args.onOpenChange).not.toHaveBeenCalled();
+  },
+});
+
 // Save without a change closes the dialog without saving.
 export const Unchanged = meta.story({
   args: { expiresAt: in2099 },

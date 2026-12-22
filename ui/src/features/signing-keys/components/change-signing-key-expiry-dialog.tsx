@@ -1,4 +1,4 @@
-import { getLocalTimeZone, today } from "@internationalized/date";
+import { CalendarDate, getLocalTimeZone, today } from "@internationalized/date";
 import { useState } from "react";
 import { z } from "zod/v4";
 
@@ -15,8 +15,6 @@ import {
 } from "@/features/signing-keys/utils/signing-key-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
-import type { CalendarDate } from "@internationalized/date";
-
 import styles from "@/features/signing-keys/components/signing-key-dialog.module.css";
 
 type ChangeSigningKeyExpiryDialogProps = {
@@ -25,7 +23,7 @@ type ChangeSigningKeyExpiryDialogProps = {
   // The key's current expiry, null for never.
   expiresAt: string | null;
   // Saves the new expiry, as useSaveSigningKeyField does: it rejects with InlineEditError for a
-  // value that the API rejects, which shows on the field, and otherwise has reported the failure
+  // value that the API rejects, which shows on the field that holds it, and otherwise has reported the failure
   // itself, as with a toast.
   onSave: (expiresAt: string | null) => Promise<void>;
   isOpen: boolean;
@@ -35,41 +33,72 @@ type ChangeSigningKeyExpiryDialogProps = {
 // The dialog that changes a signing key's expiry: a day after today, at whose start the key
 // expires, or Never expires. It starts with the current expiry's day and
 // says that clients need the refreshed public key after the change, since the key re-issues its
-// self-signatures. An unchanged day closes it without a request. Once saved, a toast says so and
-// the dialog closes; a failure keeps it open, with the API's rejection on the field.
+// self-signatures. An unchanged day closes it without a request. Nothing closes it while the API
+// saves the expiry, Cancel neither, since the expiry would change all the same. Once saved, a toast
+// says so and the dialog closes; a failure keeps it open, with the API's rejection on the day, or on
+// Never expires while that's checked, which hides the day.
 export function ChangeSigningKeyExpiryDialog({
   isOpen,
   onOpenChange,
+  onSave,
   ...props
 }: ChangeSigningKeyExpiryDialogProps) {
+  const [isSaving, setSaving] = useState(false);
+  const save = async (expiresAt: string | null) => {
+    setSaving(true);
+    try {
+      await onSave(expiresAt);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <Modal title={m.signingKeyChangeExpiry()} size="sm" isOpen={isOpen} onOpenChange={onOpenChange}>
-      {({ close }) => <ChangeExpiryForm {...props} close={close} />}
+    <Modal
+      title={m.signingKeyChangeExpiry()}
+      size="sm"
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      isDismissable={!isSaving}
+      isKeyboardDismissDisabled={isSaving}
+      hasCloseButton={!isSaving}
+    >
+      {({ close }) => (
+        <ChangeExpiryForm {...props} onSave={save} isSaving={isSaving} close={close} />
+      )}
     </Modal>
   );
 }
 
 type ChangeExpiryFormProps = Omit<ChangeSigningKeyExpiryDialogProps, "isOpen" | "onOpenChange"> & {
+  // Whether onSave runs, which disables Cancel.
+  isSaving: boolean;
   close: () => void;
 };
 
 // The values of the dialog's form: whether the key never expires, else the day that it expires on.
 type ChangeExpiryFormValues = { never: boolean; expiresOn: CalendarDate | null };
 
-// The rules of the dialog's form: never, or a day from minDay on.
+// The rules of the dialog's form: never, whatever the hidden day holds, such as the past day of an
+// expired key, or a day from minDay on.
 function changeExpiryFormSchema(minDay: CalendarDate) {
+  const daySchema = signingKeyExpiresOnSchema(minDay);
   return z
-    .object({ never: z.boolean(), expiresOn: signingKeyExpiresOnSchema(minDay) })
+    .object({ never: z.boolean(), expiresOn: z.instanceof(CalendarDate).nullable() })
     .refine(({ never, expiresOn }) => never || expiresOn !== null, {
       path: ["expiresOn"],
       error: () => m.signingKeyExpiresOnRequired(),
+    })
+    .refine(({ never, expiresOn }) => never || daySchema.safeParse(expiresOn).success, {
+      path: ["expiresOn"],
+      error: () => m.signingKeyExpiresOnPast(),
     });
 }
 
 // The dialog's form, inside the Modal, so that it starts anew from the current expiry each time the
 // dialog opens: Never expires, checked for a key that never does, or else the day, which hides
 // while Never expires is checked.
-function ChangeExpiryForm({ name, expiresAt, onSave, close }: ChangeExpiryFormProps) {
+function ChangeExpiryForm({ name, expiresAt, onSave, isSaving, close }: ChangeExpiryFormProps) {
   // The first day that the expiry may pick: tomorrow, whose start is in the future.
   const [minDay] = useState(() => today(getLocalTimeZone()).add({ days: 1 }));
   const [current] = useState(() => dayOfExpiresAt(expiresAt));
@@ -91,7 +120,8 @@ function ChangeExpiryForm({ name, expiresAt, onSave, close }: ChangeExpiryFormPr
         await onSave(expiresAtOfDay(day));
       } catch (error) {
         if (error instanceof InlineEditError) {
-          formApi.setErrorMap({ onSubmit: { fields: { expiresOn: error.message } } });
+          const field = value.never ? "never" : "expiresOn";
+          formApi.setErrorMap({ onSubmit: { fields: { [field]: error.message } } });
         }
         return;
       }
@@ -127,7 +157,7 @@ function ChangeExpiryForm({ name, expiresAt, onSave, close }: ChangeExpiryFormPr
           </div>
         </ModalBody>
         <ModalFooter>
-          <Button variant="secondary" onPress={close}>
+          <Button variant="secondary" isDisabled={isSaving} onPress={close}>
             {m.cancel()}
           </Button>
           <form.SubmitButton label={m.signingKeyChangeExpirySubmit()} />
