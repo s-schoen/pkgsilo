@@ -55,10 +55,19 @@ How to build a component of the UI library, style it with a CSS module and the t
 | A status, or a row's property                     | `badge` (`variant="property"` for a data table's chip)        |
 | An object's properties, in a details page         | `property-list` (`PropertyList`, `PropertyItem`)              |
 | A value that the user edits in place, as a title  | `inline-edit` (`InlineEdit`, `InlineTextField`)               |
+| Numbers to compare, as a ranking or over time     | `chart` (`BarChart`)                                          |
 | A line between content                            | `separator`                                                   |
 | Building blocks of the above                      | `field`, `popover`, `list-box`                                |
 
 `toast/` builds on React Aria's `UNSTABLE_` toasts: only that folder names them, so that a change of their API stays there.
+
+`chart/` wraps TanStack Charts (`@tanstack/charts`, pinned to an exact version): only that folder imports it.
+
+- It passes the library a renderer of its own (`chart-renderer.ts`), since the default one writes a `style` attribute into the markup that it sets through `innerHTML`, which the UI's Content-Security-Policy blocks.
+  The renderer removes the attribute, and the CSS module sets its two properties.
+  `bar-chart.test.tsx` fails if an upgrade writes another `style` attribute.
+- The marks take the tokens as `fill="var(--color-…)"`, so a change of the color scheme needs no new drawing; the tooltip takes them through the library's `--ts-chart-tooltip-*` properties.
+- The chart is an image to a screen reader, so `BarChart` also renders its values as a visually hidden table.
 
 A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.
 

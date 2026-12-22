@@ -9,7 +9,7 @@ Versions are in `package.json`.
 
 - React, TypeScript and Vite.
 - React Aria Components as the base of the components, styled with CSS modules, which Vite compiles with Lightning CSS; Tabler's icons (`@tabler/icons-react`).
-- TanStack Router (routes by file), Query (the API's data), DB (collections on the client), Form and Table (the state of the data table).
+- TanStack Router (routes by file), Query (the API's data), DB (collections on the client), Form and Table (the state of the data table), Charts (only in `components/ui/chart/`).
   TanStack Devtools show their panels on the dev server only; add the panel of a new TanStack library in `main.tsx`.
 - zod v4 for validation, imported from `zod/v4`.
 - Orval generates the API client, its zod schemas and its MSW handlers from the OpenAPI document.
