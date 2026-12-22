@@ -79,8 +79,6 @@ export function NewGroupPage() {
               </form.AppField>
             </>
           }
-          // A new group has no properties to show: who created it and when come with the API's.
-          sidebar={null}
         />
       </form.Form>
     </form.AppForm>

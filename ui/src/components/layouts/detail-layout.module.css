@@ -1,16 +1,23 @@
 @import "@/styles/media.css";
 
-/* One column below --lg: the title, the sidebar, the body. From --lg the title and the body share
-   the main column, and the sidebar spans both rows at the end. */
+/* One column: the title, then the body. */
 .layout {
   display: grid;
   grid-template-areas:
     "title"
-    "sidebar"
     "body";
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   align-items: start;
+}
+
+/* With a sidebar, one column below --lg: the title, the sidebar, the body. From --lg the title and
+   the body share the main column, and the sidebar spans both rows at the end. */
+.withSidebar {
+  grid-template-areas:
+    "title"
+    "sidebar"
+    "body";
 
   /* The body's row takes what the sidebar adds beyond the title, so that the title keeps its
      own height. */
@@ -24,10 +31,15 @@
   }
 }
 
+/* The layout's gap sets the title apart from what follows, so the <h1> drops its own margin. */
 .title {
   grid-area: title;
   min-inline-size: 0;
   overflow-wrap: anywhere;
+
+  & h1 {
+    margin: 0;
+  }
 }
 
 /* The page is a surface already, and surfaces don't nest: the sidebar stands apart as a layer
@@ -41,7 +53,11 @@
   border-radius: var(--radius-lg);
 }
 
+/* The body's sections, such as a description and the tabs, one below the other. */
 .body {
+  display: flex;
+  flex-direction: column;
   grid-area: body;
+  gap: var(--space-6);
   min-inline-size: 0;
 }

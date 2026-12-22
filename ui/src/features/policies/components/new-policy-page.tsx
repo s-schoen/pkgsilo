@@ -89,8 +89,6 @@ export function NewPolicyPage() {
               </form.AppField>
             </>
           }
-          // A new policy has no properties to show: who created it and when come with the API's.
-          sidebar={null}
         >
           <form.AppField name="source">
             {(field) => (

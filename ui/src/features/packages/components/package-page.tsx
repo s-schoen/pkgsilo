@@ -128,35 +128,33 @@ function PackageDetails({ repository, pkg, onDeletingChange }: PackageDetailsPro
           <PackageProperties repositoryId={repository.id} pkg={pkg} canDownload={canDownload} />
         }
       >
-        <div className={styles.body}>
-          {hasDescription && (
-            <section className={styles.section} aria-labelledby={descriptionId}>
-              <h2 id={descriptionId} className={styles.heading}>
-                {m.packageDescription()}
-              </h2>
-              {pkg.summary !== undefined && pkg.summary !== "" && (
-                <p className={styles.summary}>{pkg.summary}</p>
-              )}
-              {pkg.description !== undefined && pkg.description !== "" && (
-                <p className={styles.description}>{pkg.description}</p>
-              )}
-            </section>
-          )}
-          {distributions !== undefined && (
-            <section className={styles.section} aria-labelledby={distributionsId}>
-              <h2 id={distributionsId} className={styles.heading}>
-                {m.packageDistributions()}
-              </h2>
-              <PackageDistributions
-                repositoryId={repository.id}
-                pkg={{ ...pkg, distributions }}
-                canPublish={canPublish}
-                canUnpublish={canUnpublish}
-                canReadDistributions={canReadDistributions}
-              />
-            </section>
-          )}
-        </div>
+        {hasDescription && (
+          <section className={styles.section} aria-labelledby={descriptionId}>
+            <h2 id={descriptionId} className={styles.heading}>
+              {m.packageDescription()}
+            </h2>
+            {pkg.summary !== undefined && pkg.summary !== "" && (
+              <p className={styles.summary}>{pkg.summary}</p>
+            )}
+            {pkg.description !== undefined && pkg.description !== "" && (
+              <p className={styles.description}>{pkg.description}</p>
+            )}
+          </section>
+        )}
+        {distributions !== undefined && (
+          <section className={styles.section} aria-labelledby={distributionsId}>
+            <h2 id={distributionsId} className={styles.heading}>
+              {m.packageDistributions()}
+            </h2>
+            <PackageDistributions
+              repositoryId={repository.id}
+              pkg={{ ...pkg, distributions }}
+              canPublish={canPublish}
+              canUnpublish={canUnpublish}
+              canReadDistributions={canReadDistributions}
+            />
+          </section>
+        )}
       </DetailLayout>
     </>
   );

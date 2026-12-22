@@ -5,9 +5,11 @@ import styles from "@/components/layouts/detail-layout.module.css";
 type DetailLayoutProps = {
   // The object's title, the page's <h1>, at the top of the main column.
   title: ReactNode;
-  // The object's properties, usually a PropertyList.
-  sidebar: ReactNode;
-  // The main column's body below the title, such as the object's tabs.
+  // The object's properties, usually a PropertyList; without one, as on the create page of an object
+  // that has none yet, the main column takes the whole width.
+  sidebar?: ReactNode;
+  // The main column's body below the title, such as the object's description and its tabs: the
+  // layout stacks them.
   children?: ReactNode;
 };
 
@@ -16,10 +18,12 @@ type DetailLayoutProps = {
 // one column, in the order title, sidebar, body, so that the properties show before a long body.
 // --lg, not --md, since the app's side menu takes room from --md.
 export function DetailLayout({ title, sidebar, children }: DetailLayoutProps) {
+  const hasSidebar = sidebar !== undefined;
+
   return (
-    <div className={styles.layout}>
+    <div className={hasSidebar ? `${styles.layout} ${styles.withSidebar}` : styles.layout}>
       <div className={styles.title}>{title}</div>
-      <div className={styles.sidebar}>{sidebar}</div>
+      {hasSidebar && <div className={styles.sidebar}>{sidebar}</div>}
       {children !== undefined && <div className={styles.body}>{children}</div>}
     </div>
   );

@@ -11,13 +11,6 @@
   color: var(--color-text-secondary);
 }
 
-/* The main column's sections, one below the other. */
-.body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
 .section {
   display: flex;
   flex-direction: column;

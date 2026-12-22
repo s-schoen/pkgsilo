@@ -151,8 +151,6 @@ export function NewRepositoryPage() {
               </form.AppField>
             </>
           }
-          // A new repository has no properties to show: who created it and when come with the API's.
-          sidebar={null}
         >
           <div className={styles.fields}>
             <form.AppField name="format">
