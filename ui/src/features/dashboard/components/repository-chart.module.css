@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  min-inline-size: 0;
 }
 
 /* The heading with the switch at its end, below it if they don't fit beside each other. */
@@ -19,8 +20,9 @@
   color: var(--color-text);
 }
 
-/* A frame, as the tiles have. */
+/* A frame, as the tiles have, as high as the one of the chart beside it. */
 .chart {
+  flex-grow: 1;
   min-inline-size: 0;
   padding: var(--space-4);
   border: var(--border-width) solid var(--color-border-subtle);

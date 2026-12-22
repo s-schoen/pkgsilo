@@ -7,6 +7,7 @@ import { DashboardEmptyState } from "@/features/dashboard/components/dashboard-e
 import { DashboardTiles } from "@/features/dashboard/components/dashboard-tiles.tsx";
 import { LatestUploads } from "@/features/dashboard/components/latest-uploads.tsx";
 import { RepositoryChart } from "@/features/dashboard/components/repository-chart.tsx";
+import { UploadsChart } from "@/features/dashboard/components/uploads-chart.tsx";
 import { usePackagePermissions } from "@/features/packages/hooks/use-package-permissions.ts";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
 import { useRepositoryPermissions } from "@/features/repositories/hooks/use-repository-permissions.ts";
@@ -23,7 +24,7 @@ export function DashboardPage() {
   const { data: repositories } = useLiveQuery((q) =>
     q.from({ repository: repositoriesCollection }),
   );
-  const { data: response } = useGetPackageOverview();
+  const { data: response, dataUpdatedAt } = useGetPackageOverview();
   const { canList, canCreate } = useRepositoryPermissions();
   const { canRead: canReadPackages } = usePackagePermissions();
   const navigate = useNavigate();
@@ -38,14 +39,21 @@ export function DashboardPage() {
             repositories={repositories}
             overview={canReadPackages ? overview?.repositories : undefined}
           />
-          {canReadPackages && overview?.repositories && (
-            <RepositoryChart
-              overview={overview.repositories}
-              repositories={repositories}
-              onOpen={(id) => {
-                void navigate({ to: "/repositories/$id", params: { id } });
-              }}
-            />
+          {canReadPackages && overview && (
+            <div className={styles.charts}>
+              {overview.repositories && (
+                <RepositoryChart
+                  overview={overview.repositories}
+                  repositories={repositories}
+                  onOpen={(id) => {
+                    void navigate({ to: "/repositories/$id", params: { id } });
+                  }}
+                />
+              )}
+              {overview.uploads && (
+                <UploadsChart uploads={overview.uploads} now={new Date(dataUpdatedAt)} />
+              )}
+            </div>
           )}
           {canReadPackages && (
             <LatestUploads packages={overview?.latest ?? []} repositories={repositories} />

@@ -4,3 +4,10 @@
   flex-direction: column;
   gap: var(--space-5);
 }
+
+/* The charts beside each other where both fit, else one below the other. */
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--size-dashboard-chart-min), 100%), 1fr));
+  gap: var(--space-5) var(--space-4);
+}

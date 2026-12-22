@@ -187,6 +187,9 @@
   /* The armored public key on a signing key's page, which scrolls past it. */
   --size-public-key-max: 24rem;
 
+  /* The dashboard's charts sit beside each other where each one gets at least this. */
+  --size-dashboard-chart-min: 22rem;
+
   /* The widths of a dialog, an alert dialog and a toast. */
   --size-dialog-sm: 36rem;
   --size-dialog-md: 42rem;

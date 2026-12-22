@@ -29,6 +29,7 @@ const overview: PackageOverviewResponse = {
     { repositoryId: internal.id, packages: 1200, size: 1_500_000, unpublished: 0 },
     { repositoryId: el9.id, packages: 34, size: 500_000, unpublished: 0 },
   ],
+  uploads: [{ date: new Date().toISOString().slice(0, 10), packages: 7 }],
   latest: [
     {
       id: "00000000-0000-4000-8000-000000000501",
@@ -64,6 +65,10 @@ function queryRepositoryChart() {
   return screen.queryByRole("region", { name: m.dashboardByRepository() });
 }
 
+function queryUploadsChart() {
+  return screen.queryByRole("region", { name: m.dashboardUploads() });
+}
+
 describe("dashboard", () => {
   it("shows an administrator the repositories, the packages and their size", async () => {
     server.use(...signedIn(), ...dashboard({ repositories, overview }));
@@ -74,6 +79,7 @@ describe("dashboard", () => {
     expect(queryTile(m.repositories())).toHaveTextContent("1 deb · 1 rpm");
     expect(queryTile(m.packages())).toHaveTextContent("1,234");
     expect(queryTile(m.dashboardStorage())).toHaveTextContent("2 MB");
+    expect(queryUploadsChart()).toBeInTheDocument();
     expect(newRepositoryButton()).not.toBeInTheDocument();
   });
 
@@ -88,6 +94,7 @@ describe("dashboard", () => {
     expect(queryTile(m.dashboardStorage())).not.toBeInTheDocument();
     expect(queryLatestUploads()).not.toBeInTheDocument();
     expect(queryRepositoryChart()).not.toBeInTheDocument();
+    expect(queryUploadsChart()).not.toBeInTheDocument();
   });
 
   it("opens a repository from the chart", async () => {
@@ -220,5 +227,6 @@ describe("dashboard", () => {
     expect(queryTile(m.repositories())).toHaveTextContent("2");
     expect(queryTile(m.packages())).not.toBeInTheDocument();
     expect(queryRepositoryChart()).not.toBeInTheDocument();
+    expect(queryUploadsChart()).not.toBeInTheDocument();
   });
 });
