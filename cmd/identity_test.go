@@ -19,6 +19,7 @@ import (
 	apikeyservice "pkgsilo/feature/apikey/service"
 	identityservice "pkgsilo/feature/identity/service"
 	"pkgsilo/test/databasetest"
+	"pkgsilo/test/loggertest"
 )
 
 // testPassword has spaces around it, which must be kept.
@@ -53,6 +54,33 @@ func runIdentity(t *testing.T, stdin io.Reader, args ...string) (code int, stdou
 	assert.NotContains(t, out.String()+errOut.String(), strings.TrimSpace(testPassword))
 
 	return code, out.String(), errOut.String()
+}
+
+// cutLog cuts the log line that stderr begins with, and returns it without its time and the rest.
+func cutLog(t *testing.T, stderr string) (line map[string]any, rest string) {
+	t.Helper()
+
+	first, rest, _ := strings.Cut(stderr, "\n")
+	lines := loggertest.Untimed(t, bytes.NewBufferString(first))
+	require.Len(t, lines, 1)
+
+	return lines[0], rest
+}
+
+// assertLogged checks that stderr holds the log line with the message about a change to the identity with the username,
+// or without a username if it's empty, made by pkgsilo itself, and returns the rest.
+func assertLogged(t *testing.T, stderr, msg, username string) string {
+	t.Helper()
+
+	line, rest := cutLog(t, stderr)
+	assert.Equal(t, msg, line["msg"])
+	assert.Equal(t, "00000000-0000-0000-0000-000000000000", line["identity_id"])
+	assert.NotEmpty(t, line["target_identity_id"])
+	if username != "" {
+		assert.Equal(t, username, line["username"])
+	}
+
+	return rest
 }
 
 // login logs in to the server at addr and returns the status of the response.
@@ -103,7 +131,8 @@ func createAPIKey(t *testing.T, dbURL, username string) string {
 	identityID, err := app.FindIdentity(t.Context(), db, username)
 	require.NoError(t, err)
 	apiKeys := apikeyservice.NewAPIKeyService(apikeyrepo.NewPostgresAPIKeyRepository(db), authz.AllowAll(),
-		authz.NewOwners(db, identityservice.Actions().Read()), []byte(os.Getenv("API_KEY_PEPPER")))
+		authz.NewOwners(db, identityservice.Actions().Read()), []byte(os.Getenv("API_KEY_PEPPER")),
+		loggertest.Discard())
 	created, err := apiKeys.Create(t.Context(), audit.SystemActor(), identityID, apikeyservice.APIKeyInput{Name: "test"})
 	require.NoError(t, err)
 
@@ -138,7 +167,7 @@ func TestRun_IdentityCreate(t *testing.T) {
 
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "Created the identity ada.\n", stdout)
-	assert.Empty(t, stderr)
+	assert.Empty(t, assertLogged(t, stderr, "created identity", "ada"))
 	assert.Equal(t, 1, count(t, dbURL, `SELECT count(*) FROM identities WHERE username = 'ada' AND display_name = 'ada'
 		AND created_by = '00000000-0000-0000-0000-000000000000'`))
 
@@ -262,7 +291,7 @@ func TestRun_IdentityCreate_Admin(t *testing.T) {
 	code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword), "create", "ada", "--admin", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "Created the identity ada in the group \"administrators\".\n", stdout)
-	assert.Empty(t, stderr)
+	assert.Empty(t, assertLogged(t, stderr, "created administrator", "ada"))
 
 	_, err := openDatabase(t, dbURL).ExecContext(t.Context(), `UPDATE groups SET name = 'Site admins'`)
 	require.NoError(t, err)
@@ -270,7 +299,7 @@ func TestRun_IdentityCreate_Admin(t *testing.T) {
 		"create", "grace", "--admin", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "Created the identity grace in the group \"Site admins\".\n", stdout)
-	assert.Empty(t, stderr)
+	assert.Empty(t, assertLogged(t, stderr, "created administrator", "grace"))
 
 	code, _, stderr = runIdentity(t, strings.NewReader(testPassword), "create", "bot", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
@@ -315,7 +344,8 @@ func TestRun_IdentityCreate_Admin_EditedPolicy(t *testing.T) {
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "Created the identity grace in the group \"administrators\".\n", stdout)
 	assert.Equal(t, "Replaced the policy administrators, which was edited or whose group is gone. This may have taken "+
-		"rights from the members of \"ops\". Its old source was:\n\n"+edited+"\n", stderr)
+		"rights from the members of \"ops\". Its old source was:\n\n"+edited+"\n",
+		assertLogged(t, stderr, "created administrator", "grace"))
 }
 
 // TestRun_IdentityCreate_Admin_ReplacesPolicy checks that the old source goes to stderr, escaped, and that a running
@@ -348,7 +378,7 @@ func TestRun_IdentityCreate_Admin_ReplacesPolicy(t *testing.T) {
 		require.Equal(t, 0, code, stderr)
 		assert.Equal(t, "Created the identity grace in the group \"administrators\".\n", stdout)
 		assert.Equal(t, "Replaced the policy administrators, which was edited or whose group is gone. "+
-			"Its old source was:\n\n"+escaped+"\n", stderr)
+			"Its old source was:\n\n"+escaped+"\n", assertLogged(t, stderr, "created administrator", "grace"))
 		assert.Equal(t, original, administratorsSource(t, dbURL))
 		assert.Contains(t, getIdentities(t, addr, adaKey), `"read-by-admins-only"`)
 		assert.Contains(t, getIdentities(t, addr, createAPIKey(t, dbURL, "grace")), `"ada"`)
@@ -447,7 +477,7 @@ func TestRun_IdentitySetPassword_Replace(t *testing.T) {
 
 		require.Equal(t, 0, code, stderr)
 		assert.Equal(t, "Set the password of the identity ada.\n", stdout)
-		assert.Empty(t, stderr)
+		assert.Empty(t, assertLogged(t, stderr, "set password", ""))
 		assert.Equal(t, http.StatusUnauthorized, getMe(t, addr, withSession), "the session must end")
 		assert.Equal(t, http.StatusOK, getMe(t, addr, withAPIKey), "the API key must stay valid")
 		assert.Equal(t, http.StatusUnauthorized, login(t, addr, oldLogin))

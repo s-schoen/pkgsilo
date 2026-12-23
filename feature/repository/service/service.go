@@ -158,7 +158,8 @@ type Dependencies struct {
 
 // NewRepositoryService returns a RepositoryService that stores repositories in repo, works with the other features
 // through deps, in its transactions, and asks authorizer what an actor may do. Files that it fails to remove, and
-// so leaves behind, are logged to logger, since the request that left them still succeeds.
+// so leaves behind, are logged to logger, since the request that left them still succeeds, and so are created,
+// changed and deleted repositories and distributions, with the actor.
 func NewRepositoryService(
 	repo repository.Repository, deps Dependencies, authorizer authz.Authorizer, logger *slog.Logger,
 ) RepositoryService {
@@ -215,6 +216,7 @@ func (s *repositoryService) Create(ctx context.Context, actor uuid.UUID, in Repo
 	if err != nil {
 		return Repository{}, fmt.Errorf("create repository: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "created repository", append(logAttrs(actor, rec), signingKeyAttr(rec))...)
 
 	return toRepository.Map(rec, access), nil
 }
@@ -351,6 +353,7 @@ func (s *repositoryService) Replace(
 	if err != nil {
 		return Repository{}, fmt.Errorf("replace repository: %w", err)
 	}
+	s.logger.InfoContext(ctx, "changed repository", append(logAttrs(actor, rec), signingKeyAttr(rec))...)
 
 	return toRepository.Map(rec, access), nil
 }
@@ -405,6 +408,7 @@ func (s *repositoryService) Patch(
 	if err != nil {
 		return Repository{}, fmt.Errorf("patch repository: %w", err)
 	}
+	s.logger.InfoContext(ctx, "changed repository", append(logAttrs(actor, rec), signingKeyAttr(rec))...)
 
 	return toRepository.Map(rec, access), nil
 }
@@ -415,7 +419,8 @@ func (s *repositoryService) Delete(ctx context.Context, actor, id uuid.UUID) err
 		return fmt.Errorf("delete repository: %w", err)
 	}
 
-	if err := s.checkAction(ctx, decider, id, actions.Delete()); err != nil {
+	rec, err := s.checkAction(ctx, decider, id, actions.Delete())
+	if err != nil {
 		return fmt.Errorf("delete repository: %w", err)
 	}
 
@@ -442,6 +447,7 @@ func (s *repositoryService) Delete(ctx context.Context, actor, id uuid.UUID) err
 	if err != nil {
 		return fmt.Errorf("delete repository: %w", err)
 	}
+	s.logger.InfoContext(ctx, "deleted repository", logAttrs(actor, rec)...)
 
 	return nil
 }
@@ -454,7 +460,8 @@ func (s *repositoryService) CreateDistribution(
 		return Distribution{}, fmt.Errorf("create distribution: %w", err)
 	}
 
-	if err := s.checkAction(ctx, decider, repositoryID, actionCreateDistribution); err != nil {
+	parent, err := s.checkAction(ctx, decider, repositoryID, actionCreateDistribution)
+	if err != nil {
 		return Distribution{}, fmt.Errorf("create distribution: %w", err)
 	}
 
@@ -476,6 +483,7 @@ func (s *repositoryService) CreateDistribution(
 	if err != nil {
 		return Distribution{}, fmt.Errorf("create distribution: %w", err)
 	}
+	s.logger.InfoContext(ctx, "created distribution", append(logAttrs(actor, parent), "distribution", name)...)
 
 	return toDistribution(rec), nil
 }
@@ -488,7 +496,7 @@ func (s *repositoryService) ListDistributions(
 		return pagination.Page[Distribution]{}, fmt.Errorf("list distributions: %w", err)
 	}
 
-	if err := s.checkAction(ctx, decider, repositoryID, actionReadDistributions); err != nil {
+	if _, err := s.checkAction(ctx, decider, repositoryID, actionReadDistributions); err != nil {
 		return pagination.Page[Distribution]{}, fmt.Errorf("list distributions: %w", err)
 	}
 
@@ -515,7 +523,7 @@ func (s *repositoryService) GetDistribution(
 		return Distribution{}, fmt.Errorf("get distribution: %w", err)
 	}
 
-	if err := s.checkAction(ctx, decider, repositoryID, actionReadDistributions); err != nil {
+	if _, err := s.checkAction(ctx, decider, repositoryID, actionReadDistributions); err != nil {
 		return Distribution{}, fmt.Errorf("get distribution: %w", err)
 	}
 
@@ -535,7 +543,8 @@ func (s *repositoryService) DeleteDistribution(
 		return fmt.Errorf("delete distribution: %w", err)
 	}
 
-	if err := s.checkAction(ctx, decider, repositoryID, actionDeleteDistribution); err != nil {
+	parent, err := s.checkAction(ctx, decider, repositoryID, actionDeleteDistribution)
+	if err != nil {
 		return fmt.Errorf("delete distribution: %w", err)
 	}
 
@@ -553,6 +562,7 @@ func (s *repositoryService) DeleteDistribution(
 	if err != nil {
 		return fmt.Errorf("delete distribution: %w", err)
 	}
+	s.logger.InfoContext(ctx, "deleted distribution", append(logAttrs(actor, parent), "distribution", name)...)
 
 	return nil
 }
@@ -565,7 +575,7 @@ func (s *repositoryService) DistributionNames(
 		return nil, fmt.Errorf("list distribution names: %w", err)
 	}
 
-	err = s.checkAction(ctx, decider, repositoryID, actionReadDistributions)
+	_, err = s.checkAction(ctx, decider, repositoryID, actionReadDistributions)
 	if errors.Is(err, authz.ErrDenied) {
 		return []string{}, nil
 	}
@@ -683,25 +693,43 @@ func (s *repositoryService) checkSigningKey(ctx context.Context, actor uuid.UUID
 	return nil
 }
 
-// checkAction checks that the decider allows reading the repository with the given ID and the action on it.
-// It reports a repository that it doesn't allow to read like a missing one, and a denied action with
-// authz.ErrDenied.
+// logAttrs returns the attributes of a log line about the repository of rec that the actor changed: the name tells
+// which repository it was even after it's gone, which the request log can't.
+func logAttrs(actor uuid.UUID, rec repository.Record) []any {
+	return []any{"identity_id", actor.String(), "repository_id", rec.ID.String(), "name", rec.Name}
+}
+
+// signingKeyAttr returns the attribute of a log line that names the signing key of the repository of rec, or none
+// for an unsigned one: clients trust what it signs, so the log tells who linked and unlinked it.
+func signingKeyAttr(rec repository.Record) slog.Attr {
+	id := "none"
+	if rec.SigningKeyID != nil {
+		id = rec.SigningKeyID.String()
+	}
+
+	return slog.String("signing_key_id", id)
+}
+
+// checkAction checks that the decider allows reading the repository with the given ID and the action on it, and
+// returns its record. It reports a repository that it doesn't allow to read like a missing one, and a denied action
+// with authz.ErrDenied.
 func (s *repositoryService) checkAction(
 	ctx context.Context, decider authz.Decider, id uuid.UUID, action authz.Action,
-) error {
-	if _, err := s.getReadable(ctx, decider, id); err != nil {
-		return err
+) (repository.Record, error) {
+	rec, err := s.getReadable(ctx, decider, id)
+	if err != nil {
+		return repository.Record{}, err
 	}
 
 	can, err := decider.Can(action, toResource(id))
 	if err != nil {
-		return fmt.Errorf("check action: %w", err)
+		return repository.Record{}, fmt.Errorf("check action: %w", err)
 	}
 	if !can {
-		return authz.ErrDenied
+		return repository.Record{}, authz.ErrDenied
 	}
 
-	return nil
+	return rec, nil
 }
 
 // getReadable returns the record of the repository with the given ID. It reports a repository that the

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 	"uuid"
 
@@ -51,24 +52,28 @@ type passwordService struct {
 	authorizer authz.Authorizer
 	owners     authz.OwnerLoader
 	terminator SessionTerminator
+	logger     *slog.Logger
 	now        func() time.Time
 }
 
 // NewPasswordService returns a PasswordService that stores passwords in repo, hashed with Argon2id, asks
 // authorizer what an actor may do, loads the identities that own passwords with owners, and ends the sessions
-// of an identity whose password changes with terminator.
+// of an identity whose password changes with terminator. It logs set and deleted passwords to logger, with the
+// actor and the identity, but never a password or a hash.
 func NewPasswordService(
 	repo repository.PasswordRepository, authorizer authz.Authorizer, owners authz.OwnerLoader,
-	terminator SessionTerminator,
+	terminator SessionTerminator, logger *slog.Logger,
 ) PasswordService {
-	return newPasswordService(repo, authorizer, owners, terminator, time.Now)
+	return newPasswordService(repo, authorizer, owners, terminator, logger, time.Now)
 }
 
 func newPasswordService(
 	repo repository.PasswordRepository, authorizer authz.Authorizer, owners authz.OwnerLoader,
-	terminator SessionTerminator, now func() time.Time,
+	terminator SessionTerminator, logger *slog.Logger, now func() time.Time,
 ) *passwordService {
-	return &passwordService{repo: repo, authorizer: authorizer, owners: owners, terminator: terminator, now: now}
+	return &passwordService{
+		repo: repo, authorizer: authorizer, owners: owners, terminator: terminator, logger: logger, now: now,
+	}
 }
 
 func (s *passwordService) Get(ctx context.Context, actor, identityID uuid.UUID) (Password, error) {
@@ -129,6 +134,8 @@ func (s *passwordService) Set(
 	if err != nil {
 		return Password{}, fmt.Errorf("set password: %w", translateError(err))
 	}
+	// Before the sessions end, since the password is set even if that fails.
+	s.logger.InfoContext(ctx, "set password", logAttrs(actor, identityID)...)
 
 	// Only after the write: otherwise someone with the old password could log in before it and keep their
 	// session.
@@ -254,12 +261,19 @@ func (s *passwordService) Delete(ctx context.Context, actor, identityID uuid.UUI
 	if err := s.repo.Delete(ctx, identityID); err != nil {
 		return fmt.Errorf("delete password: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "deleted password", logAttrs(actor, identityID)...)
 
 	if err := s.terminator.EndSessions(ctx, identityID); err != nil {
 		return fmt.Errorf("delete password: %w", err)
 	}
 
 	return nil
+}
+
+// logAttrs returns the attributes of a log line about the password of the identity with the given ID that the actor
+// changed.
+func logAttrs(actor, identityID uuid.UUID) []any {
+	return []any{"identity_id", actor.String(), "target_identity_id", identityID.String()}
 }
 
 // write stores rec as its identity's password. A reset replaces whatever password there is. A change, whose

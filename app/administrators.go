@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strconv"
@@ -103,8 +104,11 @@ func CheckAdministratorsPolicy(ctx context.Context, db *sqlx.DB) error {
 // It returns an error wrapping groupservice.ErrGroupNameTaken or policyservice.ErrPolicyNameTaken, or the database's
 // serialization failure, if another transaction changes the group or the policy at the same time. An error leaves
 // nothing behind, so that the caller can try again.
+//
+// It logs the administrator to logger, with the group, and with the source of the policy if it wrote that.
 func CreateAdministrator(
 	ctx context.Context, db *sqlx.DB, in identityservice.IdentityInput, password string, replaceEdited bool,
+	logger *slog.Logger,
 ) (CreatedAdministrator, error) {
 	// With a single snapshot, replacing a policy that was edited after it was read fails, instead of losing an edit that
 	// ReplacedSource doesn't hold.
@@ -141,6 +145,12 @@ func CreateAdministrator(
 	if err := tx.Commit(); err != nil {
 		return CreatedAdministrator{}, fmt.Errorf("commit transaction: %w", err)
 	}
+	attrs := append(systemLogAttrs(identityID), "username", in.Username, "group_id", group.ID.String(),
+		"group_name", group.Name.Value)
+	if found.granted == nil {
+		attrs = append(attrs, "policy_source", administratorsSource(group.ID))
+	}
+	logger.InfoContext(ctx, "created administrator", attrs...)
 
 	return found.created(group), nil
 }
@@ -264,10 +274,11 @@ func ensureAdministrators(
 
 // newSystemGroupService returns the group service on db that allows everything.
 func newSystemGroupService(db database.Querier) groupservice.GroupService {
-	return groupservice.NewGroupService(grouprepo.NewPostgresGroupRepository(db), authz.AllowAll())
+	return groupservice.NewGroupService(grouprepo.NewPostgresGroupRepository(db), authz.AllowAll(), discardLogger())
 }
 
 // newSystemPolicyService returns the policy service on db that allows everything.
 func newSystemPolicyService(db database.Querier) policyservice.PolicyService {
-	return policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authz.AllowAll(), schema())
+	return policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authz.AllowAll(), schema(),
+		discardLogger())
 }

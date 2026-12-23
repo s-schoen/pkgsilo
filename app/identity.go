@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"uuid"
 
 	"github.com/jmoiron/sqlx"
 
 	"pkgsilo/core/audit"
 	"pkgsilo/core/authz"
+	"pkgsilo/core/database"
 	identityrepo "pkgsilo/feature/identity/repository"
 	identityservice "pkgsilo/feature/identity/service"
 	passwordrepo "pkgsilo/feature/password/repository"
@@ -21,7 +23,7 @@ import (
 // FindIdentity returns the ID of the identity in db that has the username, or an error wrapping
 // identityservice.ErrIdentityNotFound if none has it.
 func FindIdentity(ctx context.Context, db *sqlx.DB, username string) (uuid.UUID, error) {
-	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authz.AllowAll())
+	identities := newSystemIdentityService(db)
 	identity, err := identities.GetByUsername(ctx, audit.SystemActor(), username)
 	if err != nil {
 		return uuid.UUID{}, err //nolint:wrapcheck // The service's error says what failed.
@@ -32,7 +34,7 @@ func FindIdentity(ctx context.Context, db *sqlx.DB, username string) (uuid.UUID,
 
 // HasIdentities reports whether db has any identity. Without one, nobody can log in.
 func HasIdentities(ctx context.Context, db *sqlx.DB) (bool, error) {
-	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authz.AllowAll())
+	identities := newSystemIdentityService(db)
 	page, err := identities.List(ctx, audit.SystemActor(), 0, 1)
 	if err != nil {
 		return false, err //nolint:wrapcheck // The service's error says what failed.
@@ -57,8 +59,11 @@ func CheckUsernameFree(ctx context.Context, db *sqlx.DB, username string) error 
 
 // CreateIdentity creates an identity that logs in with the password, in one transaction, as pkgsilo itself, so that
 // nothing limits what it may do. The caller validates in and password with the rules of their services. It returns an
-// error wrapping identityservice.ErrUsernameTaken if the username is taken. An error leaves nothing behind.
-func CreateIdentity(ctx context.Context, db *sqlx.DB, in identityservice.IdentityInput, password string) error {
+// error wrapping identityservice.ErrUsernameTaken if the username is taken. An error leaves nothing behind. It logs the
+// new identity to logger.
+func CreateIdentity(
+	ctx context.Context, db *sqlx.DB, in identityservice.IdentityInput, password string, logger *slog.Logger,
+) error {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
@@ -66,13 +71,15 @@ func CreateIdentity(ctx context.Context, db *sqlx.DB, in identityservice.Identit
 	// Does nothing once the transaction is committed.
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := createIdentity(ctx, tx, in, password); err != nil {
+	identityID, err := createIdentity(ctx, tx, in, password)
+	if err != nil {
 		return err
 	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
+	logger.InfoContext(ctx, "created identity", append(systemLogAttrs(identityID), "username", in.Username)...)
 
 	return nil
 }
@@ -81,7 +88,7 @@ func CreateIdentity(ctx context.Context, db *sqlx.DB, in identityservice.Identit
 func createIdentity(
 	ctx context.Context, tx *sqlx.Tx, in identityservice.IdentityInput, password string,
 ) (uuid.UUID, error) {
-	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(tx), authz.AllowAll())
+	identities := newSystemIdentityService(tx)
 	identity, err := identities.Create(ctx, audit.SystemActor(), in)
 	if err != nil {
 		return uuid.UUID{}, err //nolint:wrapcheck // The service's error says what failed.
@@ -99,8 +106,10 @@ func createIdentity(
 // SetPassword sets the password of the identity, also a first one, and ends its sessions, in one transaction, as
 // pkgsilo itself, so that nothing limits what it may do. The caller validates password with the rules of the password
 // service. It returns an error wrapping passwordservice.ErrIdentityNotFound if the identity doesn't exist. An error
-// changes nothing.
-func SetPassword(ctx context.Context, db *sqlx.DB, identityID uuid.UUID, password string) error {
+// changes nothing. It logs the change to logger, without the password.
+func SetPassword(
+	ctx context.Context, db *sqlx.DB, identityID uuid.UUID, password string, logger *slog.Logger,
+) error {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
@@ -117,6 +126,7 @@ func SetPassword(ctx context.Context, db *sqlx.DB, identityID uuid.UUID, passwor
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
+	logger.InfoContext(ctx, "set password", systemLogAttrs(identityID)...)
 
 	return nil
 }
@@ -130,5 +140,23 @@ func newSystemPasswordService(tx *sqlx.Tx) passwordservice.PasswordService {
 		passwordservice.NewVerifier(repo), sessionservice.Lifetimes{})
 
 	return passwordservice.NewPasswordService(repo, authz.AllowAll(),
-		authz.NewOwners(tx, identityservice.Actions().Read()), sessions)
+		authz.NewOwners(tx, identityservice.Actions().Read()), sessions, discardLogger())
+}
+
+// newSystemIdentityService returns the identity service on db that allows everything.
+func newSystemIdentityService(db database.Querier) identityservice.IdentityService {
+	return identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authz.AllowAll(),
+		discardLogger())
+}
+
+// discardLogger returns the logger of the services that run in a transaction of this package: it drops their lines,
+// since the change that they log may still be rolled back. The function that commits the transaction logs it instead.
+func discardLogger() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
+}
+
+// systemLogAttrs returns the attributes of a log line about a change that pkgsilo itself made to the identity with
+// the given ID, named like those of the services.
+func systemLogAttrs(identityID uuid.UUID) []any {
+	return []any{"identity_id", audit.SystemActor().String(), "target_identity_id", identityID.String()}
 }

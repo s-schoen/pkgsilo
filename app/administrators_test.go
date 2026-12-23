@@ -13,6 +13,7 @@ import (
 	"pkgsilo/core/authz"
 	identityservice "pkgsilo/feature/identity/service"
 	"pkgsilo/test/databasetest"
+	"pkgsilo/test/loggertest"
 )
 
 var grace = identityservice.IdentityInput{Username: "grace", DisplayName: "Grace Hopper"}
@@ -103,7 +104,7 @@ func TestCreateAdministrator_NewDatabase(t *testing.T) {
 	t.Parallel()
 	db := databasetest.New(t)
 
-	created, err := CreateAdministrator(t.Context(), db, ada, "correct horse", false)
+	created, err := CreateAdministrator(t.Context(), db, ada, "correct horse", false, loggertest.Discard())
 	require.NoError(t, err)
 
 	assert.Equal(t, CreatedAdministrator{GroupName: "administrators"}, created)
@@ -123,7 +124,7 @@ func assertEditedPolicyRefused(t *testing.T, db *sqlx.DB, checkErr error, groups
 	assert.Equal(t, want, checkErr)
 	groupsBefore := countRows(t, db, "groups")
 
-	_, err := CreateAdministrator(t.Context(), db, grace, "battery staple", false)
+	_, err := CreateAdministrator(t.Context(), db, grace, "battery staple", false, loggertest.Discard())
 
 	assert.Equal(t, want, err)
 	_, err = FindIdentity(t.Context(), db, "grace")
@@ -235,7 +236,7 @@ func TestCreateAdministrator_Existing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			db := databasetest.New(t)
-			_, err := CreateAdministrator(t.Context(), db, ada, "correct horse", false)
+			_, err := CreateAdministrator(t.Context(), db, ada, "correct horse", false, loggertest.Discard())
 			require.NoError(t, err)
 			adaID, err := FindIdentity(t.Context(), db, "ada")
 			require.NoError(t, err)
@@ -253,7 +254,7 @@ func TestCreateAdministrator_Existing(t *testing.T) {
 				require.NoError(t, checkErr)
 			}
 
-			created, err := CreateAdministrator(t.Context(), db, grace, "battery staple", tt.wantEdited)
+			created, err := CreateAdministrator(t.Context(), db, grace, "battery staple", tt.wantEdited, loggertest.Discard())
 			require.NoError(t, err)
 
 			want := CreatedAdministrator{GroupName: tt.wantGroupName, ReplacedGroups: tt.wantReplacedGroups}
@@ -294,9 +295,9 @@ func TestCreateAdministrator_Existing(t *testing.T) {
 func TestCreateAdministrator_UsernameTaken(t *testing.T) {
 	t.Parallel()
 	db := databasetest.New(t)
-	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse", loggertest.Discard()))
 
-	_, err := CreateAdministrator(t.Context(), db, ada, "battery staple", false)
+	_, err := CreateAdministrator(t.Context(), db, ada, "battery staple", false, loggertest.Discard())
 
 	require.ErrorIs(t, err, identityservice.ErrUsernameTaken)
 	assert.Equal(t, 1, countRows(t, db, "identities"))
@@ -318,7 +319,7 @@ func TestCreateAdministrator_FailureLeavesNothingBehind(t *testing.T) {
 	// Adding the member fails, after everything else was written.
 	exec(t, db, "ALTER TABLE group_members ADD CHECK (false)")
 
-	_, err := CreateAdministrator(t.Context(), db, ada, "correct horse", false)
+	_, err := CreateAdministrator(t.Context(), db, ada, "correct horse", false, loggertest.Discard())
 
 	require.Error(t, err)
 	assert.Equal(t, 0, countRows(t, db, "identities"))

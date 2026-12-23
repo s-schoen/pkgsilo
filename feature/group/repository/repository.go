@@ -25,9 +25,9 @@ type GroupRepository interface {
 	Patch(ctx context.Context, patch GroupPatch) (GroupRecord, error)
 	// Delete removes the record with the given ID and its member records.
 	Delete(ctx context.Context, id uuid.UUID) error
-	// InsertMember stores a new member record. If the group already has a member record for the
-	// identity, it's kept unchanged.
-	InsertMember(ctx context.Context, rec MemberRecord) error
+	// InsertMember stores a new member record, and reports whether it did. If the group already has a member
+	// record for the identity, it's kept unchanged.
+	InsertMember(ctx context.Context, rec MemberRecord) (bool, error)
 	// ListMembers returns up to limit member records of the group, skipping the first offset,
 	// ordered by creation time.
 	ListMembers(ctx context.Context, groupID uuid.UUID, offset, limit int) ([]MemberRecord, error)
@@ -153,20 +153,24 @@ func (r *PostgresGroupRepository) Delete(ctx context.Context, id uuid.UUID) erro
 	return nil
 }
 
-// InsertMember stores a new member record. If the group already has a member record for the
-// identity, it's kept unchanged.
-func (r *PostgresGroupRepository) InsertMember(ctx context.Context, rec MemberRecord) error {
-	_, err := r.querier(ctx).ExecContext(ctx, `
+// InsertMember stores a new member record, and reports whether it did. If the group already has a member record
+// for the identity, it's kept unchanged.
+func (r *PostgresGroupRepository) InsertMember(ctx context.Context, rec MemberRecord) (bool, error) {
+	res, err := r.querier(ctx).ExecContext(ctx, `
 		INSERT INTO group_members (`+memberColumns+`)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (group_id, identity_id) DO NOTHING`,
 		rec.GroupID, rec.IdentityID, rec.CreatedBy, rec.CreatedAt,
 	)
 	if err != nil {
-		return fmt.Errorf("insert group member: %w", translateError(err))
+		return false, fmt.Errorf("insert group member: %w", translateError(err))
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("insert group member: %w", err)
 	}
 
-	return nil
+	return n > 0, nil
 }
 
 // ListMembers returns up to limit member records of the group, skipping the first offset,

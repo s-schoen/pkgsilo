@@ -301,20 +301,29 @@ func (_c *MockGroupRepository_Insert_Call) RunAndReturn(run func(ctx context.Con
 }
 
 // InsertMember provides a mock function for the type MockGroupRepository
-func (_mock *MockGroupRepository) InsertMember(ctx context.Context, rec repository.MemberRecord) error {
+func (_mock *MockGroupRepository) InsertMember(ctx context.Context, rec repository.MemberRecord) (bool, error) {
 	ret := _mock.Called(ctx, rec)
 
 	if len(ret) == 0 {
 		panic("no return value specified for InsertMember")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.MemberRecord) error); ok {
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.MemberRecord) (bool, error)); ok {
+		return returnFunc(ctx, rec)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.MemberRecord) bool); ok {
 		r0 = returnFunc(ctx, rec)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(bool)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.MemberRecord) error); ok {
+		r1 = returnFunc(ctx, rec)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // MockGroupRepository_InsertMember_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'InsertMember'
@@ -347,12 +356,12 @@ func (_c *MockGroupRepository_InsertMember_Call) Run(run func(ctx context.Contex
 	return _c
 }
 
-func (_c *MockGroupRepository_InsertMember_Call) Return(err error) *MockGroupRepository_InsertMember_Call {
-	_c.Call.Return(err)
+func (_c *MockGroupRepository_InsertMember_Call) Return(b bool, err error) *MockGroupRepository_InsertMember_Call {
+	_c.Call.Return(b, err)
 	return _c
 }
 
-func (_c *MockGroupRepository_InsertMember_Call) RunAndReturn(run func(ctx context.Context, rec repository.MemberRecord) error) *MockGroupRepository_InsertMember_Call {
+func (_c *MockGroupRepository_InsertMember_Call) RunAndReturn(run func(ctx context.Context, rec repository.MemberRecord) (bool, error)) *MockGroupRepository_InsertMember_Call {
 	_c.Call.Return(run)
 	return _c
 }

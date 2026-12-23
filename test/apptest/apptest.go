@@ -39,6 +39,7 @@ import (
 	sessionservice "pkgsilo/feature/session/service"
 	"pkgsilo/test/apitest"
 	"pkgsilo/test/databasetest"
+	"pkgsilo/test/loggertest"
 	"pkgsilo/test/mcptest"
 	"pkgsilo/test/telemetrytest"
 )
@@ -152,13 +153,14 @@ func createAdmin(t *testing.T, db *sqlx.DB) string {
 	t.Helper()
 
 	_, err := app.CreateAdministrator(t.Context(), db,
-		identityservice.IdentityInput{Username: "admin", DisplayName: "Administrator"}, AdminPassword, false)
+		identityservice.IdentityInput{Username: "admin", DisplayName: "Administrator"}, AdminPassword, false,
+		loggertest.Discard())
 	require.NoError(t, err)
 	adminID, err := app.FindIdentity(t.Context(), db, "admin")
 	require.NoError(t, err)
 
 	apiKeys := apikeyservice.NewAPIKeyService(apikeyrepo.NewPostgresAPIKeyRepository(db), authz.AllowAll(),
-		authz.NewOwners(db, identityservice.Actions().Read()), []byte(apiKeyPepper))
+		authz.NewOwners(db, identityservice.Actions().Read()), []byte(apiKeyPepper), loggertest.Discard())
 	created, err := apiKeys.Create(t.Context(), audit.SystemActor(), adminID, apikeyservice.APIKeyInput{Name: "test"})
 	require.NoError(t, err)
 

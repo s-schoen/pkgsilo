@@ -18,6 +18,7 @@ import (
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/group/repository"
 	"pkgsilo/feature/group/repository/mocks"
+	"pkgsilo/test/loggertest"
 	"pkgsilo/test/servicetest"
 )
 
@@ -87,7 +88,7 @@ func newTestServiceWith(t *testing.T, authorizer authz.Authorizer) (*groupServic
 
 	repo := mocks.NewMockGroupRepository(t)
 
-	return newGroupService(repo, authorizer, func() time.Time { return now }), repo
+	return newGroupService(repo, authorizer, loggertest.Discard(), func() time.Time { return now }), repo
 }
 
 // newDeciding returns an authorizer that answers actor's requests with a mock decider.
@@ -706,7 +707,7 @@ func TestGroupService_AddMember(t *testing.T) {
 		IdentityID: identity,
 		CreatedBy:  actor,
 		CreatedAt:  now,
-	}).Return(nil)
+	}).Return(true, nil)
 
 	assert.NoError(t, svc.AddMember(t.Context(), actor, stored.ID, identity))
 }
@@ -952,7 +953,7 @@ func TestGroupService_TranslatesRepositoryErrors(t *testing.T) {
 	addMember := func(ctx context.Context, svc *groupService, repo *mocks.MockGroupRepository, repoErr error) error {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
 		repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return(nil, nil)
-		repo.EXPECT().InsertMember(mock.Anything, mock.Anything).Return(repoErr)
+		repo.EXPECT().InsertMember(mock.Anything, mock.Anything).Return(false, repoErr)
 		return svc.AddMember(ctx, actor, stored.ID, identity)
 	}
 	listMembersGet := func(

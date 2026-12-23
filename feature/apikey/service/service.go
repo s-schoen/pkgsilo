@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"uuid"
@@ -64,23 +65,27 @@ type apiKeyService struct {
 	authorizer authz.Authorizer
 	owners     authz.OwnerLoader
 	pepper     []byte
+	logger     *slog.Logger
 	now        func() time.Time
 }
 
 // NewAPIKeyService returns an APIKeyService that stores API keys in repo, with their keys hashed under
 // the secret pepper, asks authorizer what an actor may do, and loads the identities that own API keys with
-// owners.
+// owners. It logs created and deleted API keys to logger, with the actor and the owner, but never a key or its hash.
 func NewAPIKeyService(
 	repo repository.APIKeyRepository, authorizer authz.Authorizer, owners authz.OwnerLoader, pepper []byte,
+	logger *slog.Logger,
 ) APIKeyService {
-	return newAPIKeyService(repo, authorizer, owners, pepper, time.Now)
+	return newAPIKeyService(repo, authorizer, owners, pepper, logger, time.Now)
 }
 
 func newAPIKeyService(
 	repo repository.APIKeyRepository, authorizer authz.Authorizer, owners authz.OwnerLoader, pepper []byte,
-	now func() time.Time,
+	logger *slog.Logger, now func() time.Time,
 ) *apiKeyService {
-	return &apiKeyService{repo: repo, authorizer: authorizer, owners: owners, pepper: pepper, now: now}
+	return &apiKeyService{
+		repo: repo, authorizer: authorizer, owners: owners, pepper: pepper, logger: logger, now: now,
+	}
 }
 
 func (s *apiKeyService) Create(
@@ -122,6 +127,7 @@ func (s *apiKeyService) Create(
 	if err != nil {
 		return CreatedAPIKey{}, fmt.Errorf("create api key: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "created api key", logAttrs(actor, rec)...)
 
 	return CreatedAPIKey{APIKey: toAPIKey.Map(rec, access), Key: key}, nil
 }
@@ -200,7 +206,8 @@ func (s *apiKeyService) Delete(ctx context.Context, actor, identityID, id uuid.U
 		return fmt.Errorf("delete api key: %w", translateError(err))
 	}
 
-	if _, err := s.getReadable(ctx, decider, owner, id); err != nil {
+	rec, err := s.getReadable(ctx, decider, owner, id)
+	if err != nil {
 		return fmt.Errorf("delete api key: %w", err)
 	}
 
@@ -215,8 +222,19 @@ func (s *apiKeyService) Delete(ctx context.Context, actor, identityID, id uuid.U
 	if err := s.repo.Delete(ctx, identityID, id); err != nil {
 		return fmt.Errorf("delete api key: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "deleted api key", logAttrs(actor, rec)...)
 
 	return nil
+}
+
+// logAttrs returns the attributes of a log line about the API key of rec that the actor changed: the name tells
+// which key it was even after it's gone. Its ID isn't named api_key_id, which is the key that authenticated the
+// request.
+func logAttrs(actor uuid.UUID, rec repository.APIKeyRecord) []any {
+	return []any{
+		"identity_id", actor.String(), "target_identity_id", rec.IdentityID.String(),
+		"target_api_key_id", rec.ID.String(), "name", rec.Name,
+	}
 }
 
 func (s *apiKeyService) Authenticate(ctx context.Context, key string) (AuthenticatedKey, error) {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 	"uuid"
 
@@ -58,25 +59,32 @@ type policyService struct {
 	authorizer authz.Authorizer
 	checker    *checker
 	schema     string
+	logger     *slog.Logger
 	now        func() time.Time
 }
 
 // NewPolicyService returns a PolicyService that stores policies in repo, asks authorizer what an actor may
 // do, and validates policies against the Cedar schema, in the human-readable format, such as authz.Schema
-// returns. It panics if the schema is invalid, which is a bug in the declarations.
-func NewPolicyService(repo repository.PolicyRepository, authorizer authz.Authorizer, schema string) PolicyService {
-	return newPolicyService(repo, authorizer, schema, time.Now)
+// returns. It panics if the schema is invalid, which is a bug in the declarations. It logs created, changed and
+// deleted policies to logger, with the actor and the source, since policies have no other history.
+func NewPolicyService(
+	repo repository.PolicyRepository, authorizer authz.Authorizer, schema string, logger *slog.Logger,
+) PolicyService {
+	return newPolicyService(repo, authorizer, schema, logger, time.Now)
 }
 
 func newPolicyService(
-	repo repository.PolicyRepository, authorizer authz.Authorizer, schema string, now func() time.Time,
+	repo repository.PolicyRepository, authorizer authz.Authorizer, schema string, logger *slog.Logger,
+	now func() time.Time,
 ) *policyService {
 	checker, err := newChecker(schema)
 	if err != nil {
 		panic(fmt.Errorf("policy service: %w", err))
 	}
 
-	return &policyService{repo: repo, authorizer: authorizer, checker: checker, schema: schema, now: now}
+	return &policyService{
+		repo: repo, authorizer: authorizer, checker: checker, schema: schema, logger: logger, now: now,
+	}
 }
 
 func (s *policyService) Create(ctx context.Context, actor uuid.UUID, in PolicyInput) (Policy, error) {
@@ -127,6 +135,7 @@ func (s *policyService) Create(ctx context.Context, actor uuid.UUID, in PolicyIn
 	if err != nil {
 		return Policy{}, fmt.Errorf("create policy: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "created policy", append(logAttrs(actor, rec), "source", rec.Source)...)
 
 	return toPolicy.Map(rec, access), nil
 }
@@ -231,6 +240,7 @@ func (s *policyService) Replace(ctx context.Context, actor, id uuid.UUID, in Pol
 	if err != nil {
 		return Policy{}, fmt.Errorf("replace policy: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "changed policy", append(logAttrs(actor, rec), "source", rec.Source)...)
 
 	return toPolicy.Map(rec, access), nil
 }
@@ -283,6 +293,11 @@ func (s *policyService) Patch(ctx context.Context, actor, id uuid.UUID, patch Po
 	if err != nil {
 		return Policy{}, fmt.Errorf("patch policy: %w", translateError(err))
 	}
+	attrs := logAttrs(actor, rec)
+	if patch.Source != nil {
+		attrs = append(attrs, "source", rec.Source)
+	}
+	s.logger.InfoContext(ctx, "changed policy", attrs...)
 
 	return toPolicy.Map(rec, access), nil
 }
@@ -293,7 +308,8 @@ func (s *policyService) Delete(ctx context.Context, actor, id uuid.UUID) error {
 		return fmt.Errorf("delete policy: %w", err)
 	}
 
-	if _, err := s.getReadable(ctx, decider, id); err != nil {
+	rec, err := s.getReadable(ctx, decider, id)
+	if err != nil {
 		return fmt.Errorf("delete policy: %w", err)
 	}
 
@@ -312,8 +328,16 @@ func (s *policyService) Delete(ctx context.Context, actor, id uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("delete policy: %w", translateError(err))
 	}
+	// With the source, which no earlier line holds for a policy from before changes were logged.
+	s.logger.InfoContext(ctx, "deleted policy", append(logAttrs(actor, rec), "source", rec.Source)...)
 
 	return nil
+}
+
+// logAttrs returns the attributes of a log line about the policy of rec that the actor changed: the name tells
+// which policy it was even after it's gone or renamed, which the request log can't.
+func logAttrs(actor uuid.UUID, rec repository.PolicyRecord) []any {
+	return []any{"identity_id", actor.String(), "policy_id", rec.ID.String(), "name", rec.Name}
 }
 
 func (s *policyService) Schema(ctx context.Context, actor uuid.UUID) (string, error) {

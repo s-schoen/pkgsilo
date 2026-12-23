@@ -53,6 +53,13 @@ func newRecord(name string, createdAt time.Time) GroupRecord {
 	}
 }
 
+// insertMember stores the member record.
+func insertMember(t *testing.T, repo *PostgresGroupRepository, rec MemberRecord) {
+	t.Helper()
+	_, err := repo.InsertMember(t.Context(), rec)
+	require.NoError(t, err)
+}
+
 // newMember returns a member record of the identity in the group, created at the given time.
 func newMember(groupID, identityID uuid.UUID, createdAt time.Time) MemberRecord {
 	return MemberRecord{GroupID: groupID, IdentityID: identityID, CreatedBy: uuid.NewV4(), CreatedAt: createdAt}
@@ -244,7 +251,7 @@ func TestPostgresGroupRepository_Delete_RemovesMembers(t *testing.T) {
 	t.Parallel()
 	repo, db := newTestRepo(t)
 	rec := insertGroup(t, repo, "Maintainers")
-	require.NoError(t, repo.InsertMember(t.Context(), newMember(rec.ID, insertIdentity(t, db), baseTime)))
+	insertMember(t, repo, newMember(rec.ID, insertIdentity(t, db), baseTime))
 
 	require.NoError(t, repo.Delete(t.Context(), rec.ID))
 
@@ -271,11 +278,11 @@ func TestPostgresGroupRepository_ListMembers(t *testing.T) {
 	third := newMember(group.ID, insertIdentity(t, db), baseTime.Add(2*time.Minute))
 	// Inserted out of order, so the result order can only come from the creation time.
 	for _, rec := range []MemberRecord{second, third, first} {
-		require.NoError(t, repo.InsertMember(t.Context(), rec))
+		insertMember(t, repo, rec)
 	}
 	// A member of another group, which must not be listed.
 	other := insertGroup(t, repo, "Reviewers")
-	require.NoError(t, repo.InsertMember(t.Context(), newMember(other.ID, first.IdentityID, baseTime)))
+	insertMember(t, repo, newMember(other.ID, first.IdentityID, baseTime))
 
 	tests := []struct {
 		name   string
@@ -315,10 +322,14 @@ func TestPostgresGroupRepository_InsertMember_KeepsExisting(t *testing.T) {
 	repo, db := newTestRepo(t)
 	group := insertGroup(t, repo, "Maintainers")
 	rec := newMember(group.ID, insertIdentity(t, db), baseTime)
-	require.NoError(t, repo.InsertMember(t.Context(), rec))
+	added, err := repo.InsertMember(t.Context(), rec)
+	require.NoError(t, err)
+	assert.True(t, added)
 
 	again := newMember(group.ID, rec.IdentityID, baseTime.Add(time.Hour))
-	require.NoError(t, repo.InsertMember(t.Context(), again))
+	added, err = repo.InsertMember(t.Context(), again)
+	require.NoError(t, err)
+	assert.False(t, added, "the identity was a member already")
 
 	got, err := repo.ListMembers(t.Context(), group.ID, 0, 10)
 	require.NoError(t, err)
@@ -329,7 +340,7 @@ func TestPostgresGroupRepository_InsertMember_GroupNotFound(t *testing.T) {
 	t.Parallel()
 	repo, db := newTestRepo(t)
 
-	err := repo.InsertMember(t.Context(), newMember(uuid.NewV4(), insertIdentity(t, db), baseTime))
+	_, err := repo.InsertMember(t.Context(), newMember(uuid.NewV4(), insertIdentity(t, db), baseTime))
 
 	assert.ErrorIs(t, err, ErrNotFound)
 }
@@ -339,7 +350,7 @@ func TestPostgresGroupRepository_InsertMember_IdentityNotFound(t *testing.T) {
 	repo, _ := newTestRepo(t)
 	group := insertGroup(t, repo, "Maintainers")
 
-	err := repo.InsertMember(t.Context(), newMember(group.ID, uuid.NewV4(), baseTime))
+	_, err := repo.InsertMember(t.Context(), newMember(group.ID, uuid.NewV4(), baseTime))
 
 	assert.ErrorIs(t, err, ErrIdentityNotFound)
 }
@@ -351,7 +362,7 @@ func TestPostgresGroupRepository_DeleteMember(t *testing.T) {
 	kept := newMember(group.ID, insertIdentity(t, db), baseTime)
 	removed := newMember(group.ID, insertIdentity(t, db), baseTime)
 	for _, rec := range []MemberRecord{kept, removed} {
-		require.NoError(t, repo.InsertMember(t.Context(), rec))
+		insertMember(t, repo, rec)
 	}
 
 	require.NoError(t, repo.DeleteMember(t.Context(), group.ID, removed.IdentityID))
@@ -385,7 +396,7 @@ func TestPostgresGroupRepository_ListIdentityGroups(t *testing.T) {
 		// Another identity's group, which must not be listed.
 		newMember(releasers.ID, grace, baseTime),
 	} {
-		require.NoError(t, repo.InsertMember(t.Context(), rec))
+		insertMember(t, repo, rec)
 	}
 
 	got, err := repo.ListIdentityGroups(t.Context(), ada)

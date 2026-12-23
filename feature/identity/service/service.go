@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 	"uuid"
 
@@ -46,19 +47,22 @@ type IdentityService interface {
 type identityService struct {
 	repo       repository.IdentityRepository
 	authorizer authz.Authorizer
+	logger     *slog.Logger
 	now        func() time.Time
 }
 
 // NewIdentityService returns an IdentityService that stores identities in repo and asks authorizer what
-// an actor may do.
-func NewIdentityService(repo repository.IdentityRepository, authorizer authz.Authorizer) IdentityService {
-	return newIdentityService(repo, authorizer, time.Now)
+// an actor may do. It logs created, changed and deleted identities to logger, with the actor.
+func NewIdentityService(
+	repo repository.IdentityRepository, authorizer authz.Authorizer, logger *slog.Logger,
+) IdentityService {
+	return newIdentityService(repo, authorizer, logger, time.Now)
 }
 
 func newIdentityService(
-	repo repository.IdentityRepository, authorizer authz.Authorizer, now func() time.Time,
+	repo repository.IdentityRepository, authorizer authz.Authorizer, logger *slog.Logger, now func() time.Time,
 ) *identityService {
-	return &identityService{repo: repo, authorizer: authorizer, now: now}
+	return &identityService{repo: repo, authorizer: authorizer, logger: logger, now: now}
 }
 
 func (s *identityService) Create(ctx context.Context, actor uuid.UUID, in IdentityInput) (Identity, error) {
@@ -93,6 +97,7 @@ func (s *identityService) Create(ctx context.Context, actor uuid.UUID, in Identi
 	if err != nil {
 		return Identity{}, fmt.Errorf("create identity: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "created identity", logAttrs(actor, rec)...)
 
 	return toIdentity.Map(rec, access), nil
 }
@@ -217,6 +222,7 @@ func (s *identityService) Replace(ctx context.Context, actor, id uuid.UUID, in I
 	if err != nil {
 		return Identity{}, fmt.Errorf("replace identity: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "changed identity", logAttrs(actor, rec)...)
 
 	return toIdentity.Map(rec, access), nil
 }
@@ -257,6 +263,7 @@ func (s *identityService) Patch(ctx context.Context, actor, id uuid.UUID, patch 
 	if err != nil {
 		return Identity{}, fmt.Errorf("patch identity: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "changed identity", logAttrs(actor, rec)...)
 
 	return toIdentity.Map(rec, access), nil
 }
@@ -267,7 +274,7 @@ func (s *identityService) Delete(ctx context.Context, actor, id uuid.UUID) error
 		return fmt.Errorf("delete identity: %w", err)
 	}
 
-	_, resource, err := s.getReadable(ctx, decider, id)
+	rec, resource, err := s.getReadable(ctx, decider, id)
 	if err != nil {
 		return fmt.Errorf("delete identity: %w", err)
 	}
@@ -283,8 +290,17 @@ func (s *identityService) Delete(ctx context.Context, actor, id uuid.UUID) error
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return fmt.Errorf("delete identity: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "deleted identity", logAttrs(actor, rec)...)
 
 	return nil
+}
+
+// logAttrs returns the attributes of a log line about the identity of rec that the actor changed: the username
+// tells which identity it was even after it's gone or renamed, which the request log can't.
+func logAttrs(actor uuid.UUID, rec repository.IdentityRecord) []any {
+	return []any{
+		"identity_id", actor.String(), "target_identity_id", rec.ID.String(), "username", rec.Username,
+	}
 }
 
 // getReadable returns the record of the identity with the given ID, and the identity as a resource of

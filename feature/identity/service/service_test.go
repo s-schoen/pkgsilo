@@ -18,6 +18,7 @@ import (
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/identity/repository"
 	"pkgsilo/feature/identity/repository/mocks"
+	"pkgsilo/test/loggertest"
 	"pkgsilo/test/servicetest"
 )
 
@@ -73,7 +74,7 @@ func newTestServiceWith(
 
 	repo := mocks.NewMockIdentityRepository(t)
 
-	return newIdentityService(repo, authorizer, func() time.Time { return now }), repo
+	return newIdentityService(repo, authorizer, loggertest.Discard(), func() time.Time { return now }), repo
 }
 
 // newDeciding returns an authorizer that answers actor's requests with a mock decider.
