@@ -486,9 +486,10 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
 - Logging in needs HTTPS: [turn on TLS](#tls) in pkgsilo, or run it behind a proxy that terminates TLS.
   `Strict-Transport-Security` is opt-in, see [HSTS](#hsts).
   Browsers accept the `Secure` cookie on `http://localhost` without TLS.
-- Rejected logins are logged at info level as `login rejected`, with the reason `unknown` (no such identity, or no password) or `invalid` (wrong password) and the `identity_id` if the identity exists.
+- Rejected logins are logged at info level as `login rejected`, with the reason `unknown` (no such identity, or no password), `invalid` (wrong password) or `disabled` (correct password of a disabled identity) and the `identity_id` if the identity exists.
   The username and the password are never logged.
-  Logins are counted in `pkgsilo.authn.attempts` with the method `password`.
+  A session or an API key of a disabled identity is rejected too: `authentication rejected`, with the reason `disabled`.
+  Logins are counted in `pkgsilo.authn.attempts` with the method `password`, and rejected ones with the same reasons.
   There is no brute-force limit yet beyond the cost of the password hash.
 
 ## Serving repositories
