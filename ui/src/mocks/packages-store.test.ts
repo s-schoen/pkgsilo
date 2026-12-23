@@ -260,6 +260,43 @@ describe("createPackagesStore", () => {
     expect(result.ok && result.value.distributions).toEqual(["trixie"]);
   });
 
+  it("publishes and unpublishes several packages in one step", () => {
+    const store = storeOf();
+
+    expect(
+      store.updatePublications(repositoryId, {
+        distribution: "bookworm",
+        publish: [hello.id],
+        unpublish: [helloArm.id],
+      }),
+    ).toEqual({ ok: true, value: undefined });
+    const published = store.get(repositoryId, hello.id);
+    const unpublished = store.get(repositoryId, helloArm.id);
+    expect(published.ok && published.value.distributions).toContain("bookworm");
+    expect(unpublished.ok && unpublished.value.distributions).toEqual(["trixie"]);
+  });
+
+  it("changes nothing when one of several packages is missing or isn't published", () => {
+    const store = storeOf();
+    const before = store.all();
+
+    expect(
+      store.updatePublications(repositoryId, {
+        distribution: "sid",
+        publish: [hello.id, unknownId],
+        unpublish: [],
+      }),
+    ).toMatchObject({ problem: { type: "https://pkgsilo/problems/package-not-found" } });
+    expect(
+      store.updatePublications(repositoryId, {
+        distribution: "sid",
+        publish: [hello.id],
+        unpublish: [helloArm.id],
+      }),
+    ).toMatchObject({ problem: { type: "https://pkgsilo/problems/package-not-published" } });
+    expect(store.all()).toEqual(before);
+  });
+
   it("drops a deleted repository's packages", () => {
     const store = storeOf();
     store.removeRepository(repositoryId);

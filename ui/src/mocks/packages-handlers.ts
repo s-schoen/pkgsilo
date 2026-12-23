@@ -3,9 +3,9 @@ import { http, HttpResponse } from "msw";
 import { packageOverviewOf } from "@/mocks/package-overview.ts";
 import { createPackagesStore, packageNotFound } from "@/mocks/packages-store.ts";
 import { isAllowed, packageActions } from "@/mocks/personas.ts";
-import { forbiddenWith, problemResponse } from "@/mocks/problems.ts";
+import { forbiddenWith, invalidBody, memberPointer, problemResponse } from "@/mocks/problems.ts";
 import { distributionNotFound, repositoryNotFound } from "@/mocks/repositories-store.ts";
-import { parsePage } from "@/mocks/requests.ts";
+import { parsePage, readBody } from "@/mocks/requests.ts";
 
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
 import type { Problem } from "@/api/gen/client/model/problem.ts";
@@ -18,6 +18,7 @@ import type { RepositoriesStore } from "@/mocks/repositories-store.ts";
 
 const overviewPath = "*/api/v1/packages/overview";
 const collectionPath = "*/api/v1/repositories/:id/packages";
+const publicationsPath = `${collectionPath}/publications`;
 const resourcePath = `${collectionPath}/:packageId`;
 const filePath = `${resourcePath}/file`;
 const distributionPath = `${resourcePath}/distributions/:name`;
@@ -63,6 +64,11 @@ const bodyNotEmpty: Problem = {
   status: 400,
   detail: "The request body must be empty.",
 };
+
+// The IDs that a member of an updatePublications body lists, none if it's absent.
+function idsOf(value: unknown): Array<string> {
+  return Array.isArray(value) ? value.map(String) : [];
+}
 
 type PackageParams = { id: string; packageId: string };
 type DistributionParams = PackageParams & { name: string };
@@ -226,6 +232,65 @@ export function createPackagesHandlers(
       }
       const location = `${new URL(request.url).pathname}/${data.id}`;
       return HttpResponse.json({ data }, { status: 201, headers: { Location: location } });
+    }),
+
+    http.post<{ id: string }>(publicationsPath, async ({ params, request }) => {
+      const body = await readBody(request);
+      if (!body.ok) {
+        return problemResponse(body.problem);
+      }
+      const distribution = String(body.value["distribution"]);
+      const publish = idsOf(body.value["publish"]);
+      const unpublish = idsOf(body.value["unpublish"]);
+      if (publish.length === 0 && unpublish.length === 0) {
+        return problemResponse(
+          invalidBody([
+            {
+              pointer: memberPointer("publish"),
+              detail: "must hold an ID, unless unpublish does",
+            },
+            {
+              pointer: memberPointer("unpublish"),
+              detail: "must hold an ID, unless publish does",
+            },
+          ]),
+        );
+      }
+      if (unpublish.some((id) => publish.includes(id))) {
+        return problemResponse(
+          invalidBody([
+            {
+              pointer: memberPointer("unpublish"),
+              detail: "must not hold an ID that publish holds too",
+            },
+          ]),
+        );
+      }
+      const repository = readRepository(params.id);
+      if (!repository.ok) {
+        return problemResponse(repository.problem);
+      }
+      // Every check runs before anything changes: every read, then the distribution and the actions.
+      const changes = [
+        ...publish.map((packageId) => ({ packageId, action: "package:publish" })),
+        ...unpublish.map((packageId) => ({ packageId, action: "package:unpublish" })),
+      ].map(({ packageId, action }) => ({
+        pkg: readPackage({ id: params.id, packageId }),
+        action,
+      }));
+      for (const { pkg } of changes) {
+        if (!pkg.ok) {
+          return problemResponse(pkg.problem);
+        }
+      }
+      for (const { pkg, action } of changes) {
+        const problem = pkg.ok ? checkPublish(pkg.value, [distribution], action) : undefined;
+        if (problem !== undefined) {
+          return problemResponse(problem);
+        }
+      }
+      const result = packages.updatePublications(params.id, { distribution, publish, unpublish });
+      return result.ok ? new HttpResponse(null, { status: 204 }) : problemResponse(result.problem);
     }),
 
     http.get<PackageParams>(resourcePath, ({ params }) => {

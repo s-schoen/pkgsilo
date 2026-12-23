@@ -8,6 +8,7 @@ import {
   listPackages,
   publishPackage,
   unpublishPackage,
+  updatePublications,
   uploadPackage,
 } from "@/api/gen/client/packages/packages.ts";
 import {
@@ -253,6 +254,50 @@ describe("createPackagesHandlers", () => {
     expect(await errorOf(unpublishPackage(internal.id, helloRc.id, "sid"))).toMatchObject({
       status: 404,
       info: { type: "https://pkgsilo/problems/distribution-not-found" },
+    });
+  });
+
+  it("publishes several packages in one step, or none", async () => {
+    const both = [helloRc.id, hello.id];
+    expect(
+      (await updatePublications(internal.id, { distribution: "trixie", publish: both })).status,
+    ).toBe(204);
+    for (const id of both) {
+      expect((await getPackage(internal.id, id)).data.data.distributions).toContain("trixie");
+    }
+
+    const bookworm = async () =>
+      (await listPackages(internal.id, { distribution: "bookworm" })).data.data.map(({ id }) => id);
+    const before = await bookworm();
+    expect(
+      await errorOf(
+        updatePublications(internal.id, {
+          distribution: "bookworm",
+          publish: [helloRc.id, unknownId],
+        }),
+      ),
+    ).toMatchObject({
+      status: 404,
+      info: { type: "https://pkgsilo/problems/package-not-found" },
+    });
+    expect(await bookworm()).toEqual(before);
+  });
+
+  it("rejects a change of several packages as the API does", async () => {
+    const change = async (body: Parameters<typeof updatePublications>[1]) =>
+      errorOf(updatePublications(internal.id, body));
+
+    expect(await change({ distribution: "trixie" })).toMatchObject({ status: 422 });
+    expect(
+      await change({ distribution: "trixie", publish: [hello.id], unpublish: [hello.id] }),
+    ).toMatchObject({ status: 422 });
+    expect(await change({ distribution: "sid", publish: [hello.id] })).toMatchObject({
+      status: 404,
+      info: { type: "https://pkgsilo/problems/distribution-not-found" },
+    });
+    serveAs(reader);
+    expect(await change({ distribution: "trixie", publish: [hello.id] })).toMatchObject({
+      status: 403,
     });
   });
 
