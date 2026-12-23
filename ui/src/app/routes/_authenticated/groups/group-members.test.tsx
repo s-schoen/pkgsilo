@@ -209,6 +209,25 @@ describe("/groups/$id's members", () => {
     expect(screen.getByRole("button", { name: m.groupMemberAdd() })).toBeInTheDocument();
   });
 
+  it("marks only the disabled members", async () => {
+    server.use(...signedIn(), ...lists(builders));
+    server.use(
+      getListIdentitiesMockHandler({
+        data: [
+          { ...ada, disabled: false },
+          { ...grace, disabled: true },
+        ],
+        pagination: { offset: 0, limit: 100, nextOffset: null },
+      }),
+    );
+    renderRoute(`/groups/${builders.id}`);
+
+    await findMembers();
+    expect(within(rowOf(grace.displayName)).getByText(m.identityDisabled())).toBeInTheDocument();
+    // Neither ada nor the member whose identity can't be read.
+    expect(screen.getAllByText(m.identityDisabled())).toHaveLength(1);
+  });
+
   it("shows the empty state, with Add member where the actor may add one", async () => {
     stored = [];
     server.use(...signedIn(), ...lists(builders));
