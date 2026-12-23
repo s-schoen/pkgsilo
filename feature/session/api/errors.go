@@ -29,6 +29,8 @@ func toAuthnError(err error) error {
 	switch {
 	case errors.Is(err, service.ErrUnknownCredentials):
 		return fmt.Errorf("%w: %w", authn.ErrUnknownCredentials, err)
+	case errors.Is(err, service.ErrDisabledIdentity):
+		return fmt.Errorf("%w: %w", authn.ErrDisabledCredentials, err)
 	case errors.Is(err, service.ErrInvalidPassword):
 		return fmt.Errorf("%w: %w", authn.ErrInvalidCredentials, err)
 	default:

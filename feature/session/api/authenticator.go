@@ -58,6 +58,8 @@ func (a *Authenticator) Authenticate(r *http.Request) (authn.Principal, error) {
 		return authn.Principal{}, fmt.Errorf("%w: %w", authn.ErrUnknownCredentials, err)
 	case errors.Is(err, service.ErrExpiredSession):
 		return authn.Principal{}, fmt.Errorf("%w: %w", authn.ErrExpiredCredentials, err)
+	case errors.Is(err, service.ErrDisabledIdentity):
+		return authn.Principal{}, fmt.Errorf("%w: %w", authn.ErrDisabledCredentials, err)
 	default:
 		return authn.Principal{}, fmt.Errorf("authenticate session: %w", err)
 	}

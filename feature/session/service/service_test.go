@@ -70,6 +70,11 @@ func storedRecord(createdAt, lastSeenAt time.Time) repository.SessionRecord {
 	}
 }
 
+// credential returns the record of a session whose identity is enabled, as the lookup by hash returns it.
+func credential(rec repository.SessionRecord) repository.CredentialRecord {
+	return repository.CredentialRecord{SessionRecord: rec}
+}
+
 // expectLogin makes the verifier accept ada and the repository delete the expired sessions.
 func expectLogin(repo *mocks.MockSessionRepository, verifier *passwordmocks.MockVerifier) {
 	verifier.EXPECT().Verify(mock.Anything, "ada", "correct horse").Return(verified, nil)
@@ -193,6 +198,11 @@ func TestSessionService_Login_Rejected(t *testing.T) {
 			cause: &passwordservice.RejectedError{IdentityID: identityID, Reason: passwordservice.ErrInvalidPassword},
 			want:  RejectedError{IdentityID: identityID, Reason: ErrInvalidPassword},
 		},
+		{
+			name:  "disabled",
+			cause: &passwordservice.RejectedError{IdentityID: identityID, Reason: passwordservice.ErrDisabledIdentity},
+			want:  RejectedError{IdentityID: identityID, Reason: ErrDisabledIdentity},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -212,21 +222,34 @@ func TestSessionService_Login_Rejected(t *testing.T) {
 	}
 }
 
-// TestSessionService_Login_PasswordChanged checks that a login whose password is changed or deleted after it
-// was verified is rejected like a wrong password, so that no session outlasts the change.
-func TestSessionService_Login_PasswordChanged(t *testing.T) {
+// TestSessionService_Login_ChangedMeanwhile checks that a login whose password is changed or deleted after it was
+// verified is rejected like a wrong password, and one whose identity is disabled since like that of a disabled
+// identity, so that no session outlasts the change.
+func TestSessionService_Login_ChangedMeanwhile(t *testing.T) {
 	t.Parallel()
-	svc, repo, verifier := newTestService(t)
-	expectLogin(repo, verifier)
-	repo.EXPECT().Insert(mock.Anything, mock.Anything, passwordHash).
-		Return(repository.SessionRecord{}, fmt.Errorf("insert: %w", repository.ErrPasswordChanged))
+	tests := []struct {
+		cause  error
+		reason error
+	}{
+		{cause: repository.ErrPasswordChanged, reason: ErrInvalidPassword},
+		{cause: repository.ErrIdentityDisabled, reason: ErrDisabledIdentity},
+	}
+	for _, tt := range tests {
+		t.Run(tt.cause.Error(), func(t *testing.T) {
+			t.Parallel()
+			svc, repo, verifier := newTestService(t)
+			expectLogin(repo, verifier)
+			repo.EXPECT().Insert(mock.Anything, mock.Anything, passwordHash).
+				Return(repository.SessionRecord{}, fmt.Errorf("insert: %w", tt.cause))
 
-	_, err := svc.Login(t.Context(), LoginInput{Username: "ada", Password: "correct horse"})
+			_, err := svc.Login(t.Context(), LoginInput{Username: "ada", Password: "correct horse"})
 
-	rejected, ok := errors.AsType[*RejectedError](err)
-	require.True(t, ok, "a *RejectedError: %v", err)
-	assert.Equal(t, RejectedError{IdentityID: identityID, Reason: ErrInvalidPassword}, *rejected)
-	servicetest.AssertTranslated(t, err, ErrInvalidPassword, repository.ErrPasswordChanged)
+			rejected, ok := errors.AsType[*RejectedError](err)
+			require.True(t, ok, "a *RejectedError: %v", err)
+			assert.Equal(t, RejectedError{IdentityID: identityID, Reason: tt.reason}, *rejected)
+			servicetest.AssertTranslated(t, err, tt.reason, tt.cause)
+		})
+	}
 }
 
 // TestSessionService_Login_RehashFailed checks that a login succeeds when its password couldn't be rehashed,
@@ -349,7 +372,7 @@ func TestSessionService_Authenticate(t *testing.T) {
 			// The mock fails the test on an UpdateLastSeen that it doesn't expect.
 			svc, repo, _ := newTestService(t)
 			repo.EXPECT().GetByHash(mock.Anything, hashOf(presentedToken)).
-				Return(storedRecord(now.Add(-time.Hour), tt.lastSeenAt), nil)
+				Return(credential(storedRecord(now.Add(-time.Hour), tt.lastSeenAt)), nil)
 			if tt.updated {
 				repo.EXPECT().UpdateLastSeen(mock.Anything, sessionID, now).Return(nil)
 			}
@@ -378,7 +401,7 @@ func TestSessionService_Authenticate_Unknown(t *testing.T) {
 	t.Parallel()
 	svc, repo, _ := newTestService(t)
 	repo.EXPECT().GetByHash(mock.Anything, hashOf(presentedToken)).
-		Return(repository.SessionRecord{}, fmt.Errorf("get: %w", repository.ErrNotFound))
+		Return(repository.CredentialRecord{}, fmt.Errorf("get: %w", repository.ErrNotFound))
 
 	_, err := svc.Authenticate(t.Context(), presentedToken)
 
@@ -401,11 +424,39 @@ func TestSessionService_Authenticate_Expired(t *testing.T) {
 			t.Parallel()
 			// The mock fails the test on an UpdateLastSeen.
 			svc, repo, _ := newTestService(t)
-			repo.EXPECT().GetByHash(mock.Anything, hashOf(presentedToken)).Return(tt.rec, nil)
+			repo.EXPECT().GetByHash(mock.Anything, hashOf(presentedToken)).Return(credential(tt.rec), nil)
 
 			_, err := svc.Authenticate(t.Context(), presentedToken)
 
 			assert.ErrorIs(t, err, ErrExpiredSession)
+		})
+	}
+}
+
+func TestSessionService_Authenticate_DisabledIdentity(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		rec  repository.SessionRecord
+		want error
+	}{
+		// Its last use is due to be written.
+		{name: "valid session", rec: storedRecord(now.Add(-time.Hour), now.Add(-time.Hour/2)), want: ErrDisabledIdentity},
+		{name: "expired session", rec: storedRecord(now.Add(-24*time.Hour), now), want: ErrExpiredSession},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The mock fails the test on an UpdateLastSeen.
+			svc, repo, _ := newTestService(t)
+			repo.EXPECT().GetByHash(mock.Anything, hashOf(presentedToken)).
+				Return(repository.CredentialRecord{SessionRecord: tt.rec, IdentityDisabled: true}, nil)
+
+			got, err := svc.Authenticate(t.Context(), presentedToken)
+
+			assert.Equal(t, AuthenticatedSession{}, got)
+			require.ErrorIs(t, err, tt.want)
+			assert.ErrorContains(t, err, sessionID.String(), "the logs must tell which session was rejected")
 		})
 	}
 }
@@ -415,7 +466,7 @@ func TestSessionService_Authenticate_Errors(t *testing.T) {
 	t.Run("get", func(t *testing.T) {
 		t.Parallel()
 		svc, repo, _ := newTestService(t)
-		repo.EXPECT().GetByHash(mock.Anything, mock.Anything).Return(repository.SessionRecord{}, errDB)
+		repo.EXPECT().GetByHash(mock.Anything, mock.Anything).Return(repository.CredentialRecord{}, errDB)
 
 		_, err := svc.Authenticate(t.Context(), presentedToken)
 
@@ -426,7 +477,7 @@ func TestSessionService_Authenticate_Errors(t *testing.T) {
 		t.Parallel()
 		svc, repo, _ := newTestService(t)
 		repo.EXPECT().GetByHash(mock.Anything, mock.Anything).
-			Return(storedRecord(now.Add(-time.Hour), now.Add(-time.Hour/2)), nil)
+			Return(credential(storedRecord(now.Add(-time.Hour), now.Add(-time.Hour/2))), nil)
 		repo.EXPECT().UpdateLastSeen(mock.Anything, sessionID, now).Return(errDB)
 
 		_, err := svc.Authenticate(t.Context(), presentedToken)
@@ -441,7 +492,8 @@ func TestSessionService_ErrorsHoldNoSecrets(t *testing.T) {
 	svc, repo, verifier := newTestService(t)
 	verifier.EXPECT().Verify(mock.Anything, "ada", "correct horse").
 		Return(passwordservice.Verified{}, &passwordservice.RejectedError{Reason: passwordservice.ErrUnknownCredentials})
-	repo.EXPECT().GetByHash(mock.Anything, mock.Anything).Return(storedRecord(now.Add(-48*time.Hour), now), nil)
+	repo.EXPECT().GetByHash(mock.Anything, mock.Anything).
+		Return(credential(storedRecord(now.Add(-48*time.Hour), now)), nil)
 
 	_, loginErr := svc.Login(t.Context(), LoginInput{Username: "ada", Password: "correct horse"})
 	_, authErr := svc.Authenticate(t.Context(), presentedToken)

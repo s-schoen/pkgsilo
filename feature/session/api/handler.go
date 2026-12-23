@@ -97,8 +97,11 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 // logs the username, which may be a password typed into the wrong field, or the password.
 func (h *Handler) logRejected(ctx context.Context, rejected *service.RejectedError) {
 	reason := "invalid"
-	if errors.Is(rejected.Reason, service.ErrUnknownCredentials) {
+	switch {
+	case errors.Is(rejected.Reason, service.ErrUnknownCredentials):
 		reason = "unknown"
+	case errors.Is(rejected.Reason, service.ErrDisabledIdentity):
+		reason = "disabled"
 	}
 	attrs := []any{"auth_method", "password", "reason", reason}
 	if rejected.IdentityID != uuid.Nil() {

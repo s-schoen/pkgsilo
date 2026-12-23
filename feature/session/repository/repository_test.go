@@ -53,6 +53,14 @@ func insertIdentity(t *testing.T, db *sqlx.DB) uuid.UUID {
 	return id
 }
 
+// disable disables the identity with the given ID through db, a database or a transaction.
+func disable(t *testing.T, db sqlx.ExecerContext, identityID uuid.UUID) {
+	t.Helper()
+
+	_, err := db.ExecContext(t.Context(), `UPDATE identities SET disabled_at = $2 WHERE id = $1`, identityID, baseTime)
+	require.NoError(t, err)
+}
+
 // newRecord returns a record of the identity created and last seen at baseTime, which expires a day later,
 // with a unique hash. Times have microsecond precision, like PostgreSQL timestamps, so records survive a
 // round trip unchanged.
@@ -159,28 +167,86 @@ func TestPostgresSessionRepository_Insert_PasswordChanged(t *testing.T) {
 	}
 }
 
-// TestPostgresSessionRepository_Insert_LocksPassword checks that a change of the password waits for an insert
-// that holds it, so that the change comes after the session and ends it with the others.
-func TestPostgresSessionRepository_Insert_LocksPassword(t *testing.T) {
+// TestPostgresSessionRepository_Insert_DisabledIdentity checks that a disabled identity gets no session, and that
+// the error only says so while its password is the one that the login verified.
+func TestPostgresSessionRepository_Insert_DisabledIdentity(t *testing.T) {
 	t.Parallel()
-	_, db := newTestRepo(t)
-	identityID := insertIdentity(t, db)
-	login, err := db.BeginTxx(t.Context(), nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = login.Rollback() })
-	_, err = NewPostgresSessionRepository(login).Insert(t.Context(), newRecord(identityID), passwordHash)
-	require.NoError(t, err)
+	repo, db := newTestRepo(t)
+	rec := newRecord(insertIdentity(t, db))
+	disable(t, db, rec.IdentityID)
 
-	change, err := db.BeginTxx(t.Context(), nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = change.Rollback() })
-	_, err = change.ExecContext(t.Context(), `SET LOCAL lock_timeout = '100ms'`)
-	require.NoError(t, err)
-	_, err = change.ExecContext(t.Context(), `UPDATE passwords SET hash = 'changed' WHERE identity_id = $1`, identityID)
+	_, err := repo.Insert(t.Context(), rec, passwordHash)
+	require.ErrorIs(t, err, ErrIdentityDisabled)
+	assertGone(t, repo, rec)
 
-	pgErr, ok := errors.AsType[*pgconn.PgError](err)
-	require.True(t, ok, "want a lock timeout, got %v", err)
-	assert.Equal(t, lockNotAvailable, pgErr.Code)
+	_, err = repo.Insert(t.Context(), rec, "another hash")
+	require.ErrorIs(t, err, ErrPasswordChanged)
+	assertGone(t, repo, rec)
+}
+
+// TestPostgresSessionRepository_Insert_WaitsForDisable checks that a login that comes while its identity is being
+// disabled waits for that, and then stores no session, which would come back to life with the identity.
+func TestPostgresSessionRepository_Insert_WaitsForDisable(t *testing.T) {
+	t.Parallel()
+	repo, db := newTestRepo(t)
+	rec := newRecord(insertIdentity(t, db))
+	disabling, err := db.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = disabling.Rollback() })
+	disable(t, disabling, rec.IdentityID)
+
+	inserted := make(chan error, 1)
+	go func() {
+		_, err := repo.Insert(t.Context(), rec, passwordHash)
+		inserted <- err
+	}()
+	// Asks on the disabling's own connection, since the test's pool has no third one.
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := disabling.GetContext(t.Context(), &waiting, `
+			SELECT EXISTS (
+				SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY (pg_blocking_pids(pid))
+			)`)
+
+		return err == nil && waiting
+	}, 10*time.Second, 10*time.Millisecond, "the insert waits for the disabling")
+	require.NoError(t, disabling.Commit())
+
+	require.ErrorIs(t, <-inserted, ErrIdentityDisabled)
+	assertGone(t, repo, rec)
+}
+
+// TestPostgresSessionRepository_Insert_Locks checks that a change of the password and a disabling of the identity
+// wait for an insert that holds them, so that they come after the session and end it with the others.
+func TestPostgresSessionRepository_Insert_Locks(t *testing.T) {
+	t.Parallel()
+	tests := map[string]string{
+		"password": `UPDATE passwords SET hash = 'changed' WHERE identity_id = $1`,
+		"identity": `UPDATE identities SET disabled_at = now() WHERE id = $1`,
+	}
+	for name, update := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, db := newTestRepo(t)
+			identityID := insertIdentity(t, db)
+			login, err := db.BeginTxx(t.Context(), nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = login.Rollback() })
+			_, err = NewPostgresSessionRepository(login).Insert(t.Context(), newRecord(identityID), passwordHash)
+			require.NoError(t, err)
+
+			change, err := db.BeginTxx(t.Context(), nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = change.Rollback() })
+			_, err = change.ExecContext(t.Context(), `SET LOCAL lock_timeout = '100ms'`)
+			require.NoError(t, err)
+			_, err = change.ExecContext(t.Context(), update, identityID)
+
+			pgErr, ok := errors.AsType[*pgconn.PgError](err)
+			require.True(t, ok, "want a lock timeout, got %v", err)
+			assert.Equal(t, lockNotAvailable, pgErr.Code)
+		})
+	}
 }
 
 func TestPostgresSessionRepository_Insert_DuplicateHashFails(t *testing.T) {
@@ -228,7 +294,23 @@ func TestPostgresSessionRepository_GetByHash(t *testing.T) {
 	got, err := repo.GetByHash(t.Context(), rec.TokenHash)
 	require.NoError(t, err)
 
-	assert.Equal(t, rec, got)
+	assert.Equal(t, CredentialRecord{SessionRecord: rec}, got)
+}
+
+func TestPostgresSessionRepository_GetByHash_DisabledIdentity(t *testing.T) {
+	t.Parallel()
+	repo, db := newTestRepo(t)
+	rec := insertRecord(t, repo, newRecord(insertIdentity(t, db)))
+	other := insertRecord(t, repo, newRecord(insertIdentity(t, db)))
+	disable(t, db, rec.IdentityID)
+
+	got, err := repo.GetByHash(t.Context(), rec.TokenHash)
+	require.NoError(t, err)
+	assert.Equal(t, CredentialRecord{SessionRecord: rec, IdentityDisabled: true}, got)
+
+	enabled, err := repo.GetByHash(t.Context(), other.TokenHash)
+	require.NoError(t, err)
+	assert.False(t, enabled.IdentityDisabled, "another identity stays enabled")
 }
 
 func TestPostgresSessionRepository_GetByHash_NotFound(t *testing.T) {
@@ -252,10 +334,10 @@ func TestPostgresSessionRepository_UpdateLastSeen(t *testing.T) {
 	got, err := repo.GetByHash(t.Context(), rec.TokenHash)
 	require.NoError(t, err)
 	rec.LastSeenAt = lastSeenAt
-	assert.Equal(t, rec, got)
+	assert.Equal(t, rec, got.SessionRecord)
 	unchanged, err := repo.GetByHash(t.Context(), other.TokenHash)
 	require.NoError(t, err)
-	assert.Equal(t, other, unchanged)
+	assert.Equal(t, other, unchanged.SessionRecord)
 }
 
 func TestPostgresSessionRepository_UpdateLastSeen_Missing(t *testing.T) {
