@@ -507,10 +507,31 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
   The cookie authenticates the routes under `/api/v1`, never `/mcp`.
   An API key wins when a request carries both.
 - `GET /api/v1/sessions/current` returns the caller's session, and `DELETE` on the same path logs out.
+  No policy governs these or logging in, so that no policy can block a logout.
+- `GET /api/v1/identities/{identityID}/sessions` lists the sessions of an identity, `me` for the caller's own, and `GET` and `DELETE` on `/api/v1/identities/{identityID}/sessions/{id}` return and end one.
+  An ended session's cookie stops working at once.
+  Each session tells when it was created, last used and ends at the latest, and the IP address and user agent of its login; later addresses aren't tracked.
+  No response holds a session's token.
+- Policies govern these with the actions `session:read`, `session:read:<field>` and `session:delete` on the entity type `Session`, whose `resource.owner` is the identity.
+  Reading an identity's sessions also needs `identity:read` on the identity.
+- The seeded, editable policy `manage-own-sessions` lets every identity see and end its own sessions.
+  Upgrading adds it to an existing database, unless a policy already has that name.
+- A policy that permits the action group `read` on every resource shows the sessions of everyone, with their IP addresses and user agents.
+  To keep those to the administrators and the identity itself, forbid reading them:
+
+  ```cedar
+  forbid (
+      principal,
+      action in [Action::"session:read:clientIp", Action::"session:read:userAgent"],
+      resource is Session
+  ) unless { principal in Group::"<administrators' group id>" || resource.owner == principal };
+  ```
+
 - A session expires after `SESSION_IDLE_TIMEOUT` without a request (default `1h`) or `SESSION_MAX_AGE` after its login (default `24h`), whichever comes first.
   Both take Go durations, such as `15m` or `12h`, and the defaults are the limits of NIST SP 800-63B-4 for AAL2.
   The last use is written at most once a minute, so the idle timeout is accurate to about a minute.
 - Expired sessions are deleted at the next login; there is no background job.
+  Until then they are left out of the lists and answered like missing ones.
 - The web UI must be served on the same origin as the API.
   State-changing requests that a browser sends from another site are rejected, and there is no CORS with credentials.
 - Logging in needs HTTPS: [turn on TLS](#tls) in pkgsilo, or run it behind a proxy that terminates TLS.

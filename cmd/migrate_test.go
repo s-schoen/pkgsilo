@@ -75,7 +75,7 @@ func TestRun_MigrateUp(t *testing.T) {
 	db := openDatabase(t, dbURL)
 	var policies int
 	require.NoError(t, db.GetContext(t.Context(), &policies, `SELECT count(*) FROM policies`))
-	assert.Equal(t, 3, policies)
+	assert.Equal(t, 4, policies)
 }
 
 func TestRun_MigrateUp_LogLevel(t *testing.T) {

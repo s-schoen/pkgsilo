@@ -499,6 +499,74 @@ func (_c *MockSessionRepository_Insert_Call) RunAndReturn(run func(ctx context.C
 	return _c
 }
 
+// ListAll provides a mock function for the type MockSessionRepository
+func (_mock *MockSessionRepository) ListAll(ctx context.Context, identityID uuid.UUID) ([]repository.SessionRecord, error) {
+	ret := _mock.Called(ctx, identityID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListAll")
+	}
+
+	var r0 []repository.SessionRecord
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) ([]repository.SessionRecord, error)); ok {
+		return returnFunc(ctx, identityID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) []repository.SessionRecord); ok {
+		r0 = returnFunc(ctx, identityID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]repository.SessionRecord)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, identityID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSessionRepository_ListAll_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListAll'
+type MockSessionRepository_ListAll_Call struct {
+	*mock.Call
+}
+
+// ListAll is a helper method to define mock.On call
+//   - ctx context.Context
+//   - identityID uuid.UUID
+func (_e *MockSessionRepository_Expecter) ListAll(ctx any, identityID any) *MockSessionRepository_ListAll_Call {
+	return &MockSessionRepository_ListAll_Call{Call: _e.mock.On("ListAll", ctx, identityID)}
+}
+
+func (_c *MockSessionRepository_ListAll_Call) Run(run func(ctx context.Context, identityID uuid.UUID)) *MockSessionRepository_ListAll_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSessionRepository_ListAll_Call) Return(sessionRecords []repository.SessionRecord, err error) *MockSessionRepository_ListAll_Call {
+	_c.Call.Return(sessionRecords, err)
+	return _c
+}
+
+func (_c *MockSessionRepository_ListAll_Call) RunAndReturn(run func(ctx context.Context, identityID uuid.UUID) ([]repository.SessionRecord, error)) *MockSessionRepository_ListAll_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // UpdateLastSeen provides a mock function for the type MockSessionRepository
 func (_mock *MockSessionRepository) UpdateLastSeen(ctx context.Context, id uuid.UUID, lastSeenAt time.Time) error {
 	ret := _mock.Called(ctx, id, lastSeenAt)

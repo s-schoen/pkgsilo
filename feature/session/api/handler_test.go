@@ -44,7 +44,7 @@ var (
 	sessionID = uuid.MustParse("1b2c3d4e-5f60-4718-89ab-cdef01234567")
 	createdAt = time.Date(2026, time.November, 17, 12, 0, 0, 123456000, time.UTC)
 
-	adaSession = service.Session{
+	adaSession = service.CurrentSession{
 		ID: sessionID, IdentityID: apitest.Actor, CreatedAt: createdAt, LastSeenAt: createdAt,
 		ExpiresAt: createdAt.Add(24 * time.Hour),
 	}
@@ -122,7 +122,7 @@ func TestHandler_Login(t *testing.T) {
 	t.Parallel()
 	h := newTestHandler(t, loggertest.Discard(), "session")
 	h.svc.EXPECT().Login(mock.Anything, loginInput).
-		Return(service.CreatedSession{Session: adaSession, Token: newToken}, nil)
+		Return(service.CreatedSession{CurrentSession: adaSession, Token: newToken}, nil)
 
 	resp := postLogin(h.api, loginBody)
 
@@ -141,7 +141,7 @@ func TestHandler_Login_RehashFailed(t *testing.T) {
 	logger, buf := loggertest.NewJSON()
 	h := newTestHandler(t, logger, "session")
 	h.svc.EXPECT().Login(mock.Anything, loginInput).Return(service.CreatedSession{
-		Session: adaSession, Token: newToken, RehashErr: errors.New("rehash password: connection refused"),
+		CurrentSession: adaSession, Token: newToken, RehashErr: errors.New("rehash password: connection refused"),
 	}, nil)
 
 	resp := postLogin(h.api, loginBody)
@@ -166,7 +166,8 @@ func TestHandler_Login_Client(t *testing.T) {
 	api, svc := newTestClient(t, loggertest.Discard())
 	want := loginInput
 	want.PresentedToken, want.UserAgent = presentedToken, "Mozilla/5.0"
-	svc.EXPECT().Login(mock.Anything, want).Return(service.CreatedSession{Session: adaSession, Token: newToken}, nil)
+	svc.EXPECT().Login(mock.Anything, want).
+		Return(service.CreatedSession{CurrentSession: adaSession, Token: newToken}, nil)
 
 	req := httptest.NewRequest(http.MethodPost, sessionsPath, strings.NewReader(loginBody))
 	req.Header.Set("Content-Type", "application/json")
@@ -283,7 +284,7 @@ func TestHandler_Login_UnexpectedError(t *testing.T) {
 func TestHandler_GetCurrent(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().Get(mock.Anything, apitest.Actor, sessionID).Return(adaSession, nil)
+	svc.EXPECT().GetCurrent(mock.Anything, apitest.Actor, sessionID).Return(adaSession, nil)
 
 	api.Get(currentPath).AssertResource(adaJSON)
 }
@@ -291,7 +292,7 @@ func TestHandler_GetCurrent(t *testing.T) {
 func TestHandler_DeleteCurrent(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().Delete(mock.Anything, apitest.Actor, sessionID).Return(nil)
+	svc.EXPECT().DeleteCurrent(mock.Anything, apitest.Actor, sessionID).Return(nil)
 
 	resp := api.Delete(currentPath)
 
@@ -311,7 +312,7 @@ func TestHandler_Current_OtherMethod(t *testing.T) {
 
 			resp := h.api.Send(method, currentPath, "")
 
-			resp.AssertProblem(sessionNotFoundProblem)
+			resp.AssertProblem(noCurrentSessionProblem)
 			assert.Empty(t, resp.Header().Values("Set-Cookie"))
 		})
 	}
@@ -322,15 +323,15 @@ func TestHandler_Current_ServiceErrors(t *testing.T) {
 	t.Run("get", func(t *testing.T) {
 		t.Parallel()
 		api, svc := newTestClient(t, loggertest.Discard())
-		svc.EXPECT().Get(mock.Anything, apitest.Actor, sessionID).
-			Return(service.Session{}, fmt.Errorf("get: %w", service.ErrSessionNotFound))
+		svc.EXPECT().GetCurrent(mock.Anything, apitest.Actor, sessionID).
+			Return(service.CurrentSession{}, fmt.Errorf("get: %w", service.ErrSessionNotFound))
 
-		api.Get(currentPath).AssertProblem(sessionNotFoundProblem)
+		api.Get(currentPath).AssertProblem(noCurrentSessionProblem)
 	})
 	t.Run("delete", func(t *testing.T) {
 		t.Parallel()
 		api, svc := newTestClient(t, loggertest.Discard())
-		svc.EXPECT().Delete(mock.Anything, apitest.Actor, sessionID).Return(errors.New("connection refused"))
+		svc.EXPECT().DeleteCurrent(mock.Anything, apitest.Actor, sessionID).Return(errors.New("connection refused"))
 
 		resp := api.Delete(currentPath)
 

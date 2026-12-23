@@ -6,12 +6,33 @@ import (
 	"uuid"
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
+
+	"pkgsilo/core/authz"
 )
 
 // Session keeps a browser logged in as its identity, until it's idle for longer than the idle timeout or
-// older than the maximum age. No policy decides who may see it: only its own identity ever does, through the
-// session that a request is authenticated with.
+// older than the maximum age. It's a session as the policies let an actor see it: every field but the ID is
+// hidden unless the actor may read it. It never holds the token or its hash. The authz tag of a field names its
+// action, such as session:read:clientIp.
 type Session struct {
+	ID         uuid.UUID
+	IdentityID authz.Field[uuid.UUID] `authz:"identityId"`
+	CreatedAt  authz.Field[time.Time] `authz:"createdAt"`
+	// LastSeenAt is when the session was last used. It's accurate to about a minute.
+	LastSeenAt authz.Field[time.Time] `authz:"lastSeenAt"`
+	// ExpiresAt is when the session ends at the latest, however often it's used.
+	ExpiresAt authz.Field[time.Time] `authz:"expiresAt"`
+	// ClientIP is the client's IP address at login, or nil if it was unknown. Later addresses aren't tracked.
+	ClientIP authz.Field[*string] `authz:"clientIp"`
+	// UserAgent is the User-Agent header of the login, as LoginInput says it's stored.
+	UserAgent authz.Field[string] `authz:"userAgent"`
+	// AllowedActions are the actions that the actor may do to the session.
+	AllowedActions authz.AllowedActions
+}
+
+// CurrentSession is the session that a request is authenticated with, or that a login just created, as its own
+// identity sees it. No policy decides who may see it, unlike Session.
+type CurrentSession struct {
 	ID         uuid.UUID
 	IdentityID uuid.UUID
 	CreatedAt  time.Time
@@ -23,7 +44,7 @@ type Session struct {
 
 // CreatedSession is a new session with its token, which can't be retrieved later.
 type CreatedSession struct {
-	Session
+	CurrentSession
 
 	Token string
 	// RehashErr is why the outdated hash of the password that logged in couldn't be replaced with a rehash,

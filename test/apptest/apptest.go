@@ -266,13 +266,13 @@ func SetPassword(admin *apitest.Client, identityID uuid.UUID, password string) {
 // browser on the API's origin.
 func LogIn(
 	t *testing.T, api *apitest.Client, username, password string,
-) (sessionapi.SessionResponse, *apitest.Client) {
+) (sessionapi.CurrentSessionResponse, *apitest.Client) {
 	t.Helper()
 
 	body, err := json.Marshal(map[string]string{"username": username, "password": password})
 	require.NoError(t, err)
 	resp := api.Anonymous().Post("/api/v1/sessions", string(body))
-	session := resp.DecodeResource[sessionapi.SessionResponse](http.StatusCreated)
+	session := resp.DecodeResource[sessionapi.CurrentSessionResponse](http.StatusCreated)
 
 	return session, api.Anonymous().WithHeader("Cookie", SessionCookie(t, resp))
 }

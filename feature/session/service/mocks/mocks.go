@@ -6,6 +6,7 @@ package mocks
 
 import (
 	"context"
+	"pkgsilo/core/pagination"
 	"pkgsilo/feature/session/service"
 	"uuid"
 
@@ -115,16 +116,16 @@ func (_c *MockSessionService_Authenticate_Call) RunAndReturn(run func(ctx contex
 }
 
 // Delete provides a mock function for the type MockSessionService
-func (_mock *MockSessionService) Delete(ctx context.Context, actor uuid.UUID, id uuid.UUID) error {
-	ret := _mock.Called(ctx, actor, id)
+func (_mock *MockSessionService) Delete(ctx context.Context, actor uuid.UUID, identityID uuid.UUID, id uuid.UUID) error {
+	ret := _mock.Called(ctx, actor, identityID, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Delete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) error); ok {
-		r0 = returnFunc(ctx, actor, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error); ok {
+		r0 = returnFunc(ctx, actor, identityID, id)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -139,12 +140,81 @@ type MockSessionService_Delete_Call struct {
 // Delete is a helper method to define mock.On call
 //   - ctx context.Context
 //   - actor uuid.UUID
+//   - identityID uuid.UUID
 //   - id uuid.UUID
-func (_e *MockSessionService_Expecter) Delete(ctx any, actor any, id any) *MockSessionService_Delete_Call {
-	return &MockSessionService_Delete_Call{Call: _e.mock.On("Delete", ctx, actor, id)}
+func (_e *MockSessionService_Expecter) Delete(ctx any, actor any, identityID any, id any) *MockSessionService_Delete_Call {
+	return &MockSessionService_Delete_Call{Call: _e.mock.On("Delete", ctx, actor, identityID, id)}
 }
 
-func (_c *MockSessionService_Delete_Call) Run(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID)) *MockSessionService_Delete_Call {
+func (_c *MockSessionService_Delete_Call) Run(run func(ctx context.Context, actor uuid.UUID, identityID uuid.UUID, id uuid.UUID)) *MockSessionService_Delete_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 uuid.UUID
+		if args[3] != nil {
+			arg3 = args[3].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSessionService_Delete_Call) Return(err error) *MockSessionService_Delete_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSessionService_Delete_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, identityID uuid.UUID, id uuid.UUID) error) *MockSessionService_Delete_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteCurrent provides a mock function for the type MockSessionService
+func (_mock *MockSessionService) DeleteCurrent(ctx context.Context, actor uuid.UUID, id uuid.UUID) error {
+	ret := _mock.Called(ctx, actor, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteCurrent")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) error); ok {
+		r0 = returnFunc(ctx, actor, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSessionService_DeleteCurrent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteCurrent'
+type MockSessionService_DeleteCurrent_Call struct {
+	*mock.Call
+}
+
+// DeleteCurrent is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - id uuid.UUID
+func (_e *MockSessionService_Expecter) DeleteCurrent(ctx any, actor any, id any) *MockSessionService_DeleteCurrent_Call {
+	return &MockSessionService_DeleteCurrent_Call{Call: _e.mock.On("DeleteCurrent", ctx, actor, id)}
+}
+
+func (_c *MockSessionService_DeleteCurrent_Call) Run(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID)) *MockSessionService_DeleteCurrent_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -167,12 +237,12 @@ func (_c *MockSessionService_Delete_Call) Run(run func(ctx context.Context, acto
 	return _c
 }
 
-func (_c *MockSessionService_Delete_Call) Return(err error) *MockSessionService_Delete_Call {
+func (_c *MockSessionService_DeleteCurrent_Call) Return(err error) *MockSessionService_DeleteCurrent_Call {
 	_c.Call.Return(err)
 	return _c
 }
 
-func (_c *MockSessionService_Delete_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID) error) *MockSessionService_Delete_Call {
+func (_c *MockSessionService_DeleteCurrent_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID) error) *MockSessionService_DeleteCurrent_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -235,8 +305,8 @@ func (_c *MockSessionService_EndSessions_Call) RunAndReturn(run func(ctx context
 }
 
 // Get provides a mock function for the type MockSessionService
-func (_mock *MockSessionService) Get(ctx context.Context, actor uuid.UUID, id uuid.UUID) (service.Session, error) {
-	ret := _mock.Called(ctx, actor, id)
+func (_mock *MockSessionService) Get(ctx context.Context, actor uuid.UUID, identityID uuid.UUID, id uuid.UUID) (service.Session, error) {
+	ret := _mock.Called(ctx, actor, identityID, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Get")
@@ -244,16 +314,16 @@ func (_mock *MockSessionService) Get(ctx context.Context, actor uuid.UUID, id uu
 
 	var r0 service.Session
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) (service.Session, error)); ok {
-		return returnFunc(ctx, actor, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (service.Session, error)); ok {
+		return returnFunc(ctx, actor, identityID, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) service.Session); ok {
-		r0 = returnFunc(ctx, actor, id)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) service.Session); ok {
+		r0 = returnFunc(ctx, actor, identityID, id)
 	} else {
 		r0 = ret.Get(0).(service.Session)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID) error); ok {
-		r1 = returnFunc(ctx, actor, id)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, actor, identityID, id)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -268,12 +338,90 @@ type MockSessionService_Get_Call struct {
 // Get is a helper method to define mock.On call
 //   - ctx context.Context
 //   - actor uuid.UUID
+//   - identityID uuid.UUID
 //   - id uuid.UUID
-func (_e *MockSessionService_Expecter) Get(ctx any, actor any, id any) *MockSessionService_Get_Call {
-	return &MockSessionService_Get_Call{Call: _e.mock.On("Get", ctx, actor, id)}
+func (_e *MockSessionService_Expecter) Get(ctx any, actor any, identityID any, id any) *MockSessionService_Get_Call {
+	return &MockSessionService_Get_Call{Call: _e.mock.On("Get", ctx, actor, identityID, id)}
 }
 
-func (_c *MockSessionService_Get_Call) Run(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID)) *MockSessionService_Get_Call {
+func (_c *MockSessionService_Get_Call) Run(run func(ctx context.Context, actor uuid.UUID, identityID uuid.UUID, id uuid.UUID)) *MockSessionService_Get_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 uuid.UUID
+		if args[3] != nil {
+			arg3 = args[3].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSessionService_Get_Call) Return(session service.Session, err error) *MockSessionService_Get_Call {
+	_c.Call.Return(session, err)
+	return _c
+}
+
+func (_c *MockSessionService_Get_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, identityID uuid.UUID, id uuid.UUID) (service.Session, error)) *MockSessionService_Get_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetCurrent provides a mock function for the type MockSessionService
+func (_mock *MockSessionService) GetCurrent(ctx context.Context, actor uuid.UUID, id uuid.UUID) (service.CurrentSession, error) {
+	ret := _mock.Called(ctx, actor, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetCurrent")
+	}
+
+	var r0 service.CurrentSession
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) (service.CurrentSession, error)); ok {
+		return returnFunc(ctx, actor, id)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID) service.CurrentSession); ok {
+		r0 = returnFunc(ctx, actor, id)
+	} else {
+		r0 = ret.Get(0).(service.CurrentSession)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, actor, id)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSessionService_GetCurrent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetCurrent'
+type MockSessionService_GetCurrent_Call struct {
+	*mock.Call
+}
+
+// GetCurrent is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - id uuid.UUID
+func (_e *MockSessionService_Expecter) GetCurrent(ctx any, actor any, id any) *MockSessionService_GetCurrent_Call {
+	return &MockSessionService_GetCurrent_Call{Call: _e.mock.On("GetCurrent", ctx, actor, id)}
+}
+
+func (_c *MockSessionService_GetCurrent_Call) Run(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID)) *MockSessionService_GetCurrent_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -296,12 +444,96 @@ func (_c *MockSessionService_Get_Call) Run(run func(ctx context.Context, actor u
 	return _c
 }
 
-func (_c *MockSessionService_Get_Call) Return(session service.Session, err error) *MockSessionService_Get_Call {
-	_c.Call.Return(session, err)
+func (_c *MockSessionService_GetCurrent_Call) Return(currentSession service.CurrentSession, err error) *MockSessionService_GetCurrent_Call {
+	_c.Call.Return(currentSession, err)
 	return _c
 }
 
-func (_c *MockSessionService_Get_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID) (service.Session, error)) *MockSessionService_Get_Call {
+func (_c *MockSessionService_GetCurrent_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID) (service.CurrentSession, error)) *MockSessionService_GetCurrent_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// List provides a mock function for the type MockSessionService
+func (_mock *MockSessionService) List(ctx context.Context, actor uuid.UUID, identityID uuid.UUID, offset int, limit int) (pagination.Page[service.Session], error) {
+	ret := _mock.Called(ctx, actor, identityID, offset, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for List")
+	}
+
+	var r0 pagination.Page[service.Session]
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, int, int) (pagination.Page[service.Session], error)); ok {
+		return returnFunc(ctx, actor, identityID, offset, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, int, int) pagination.Page[service.Session]); ok {
+		r0 = returnFunc(ctx, actor, identityID, offset, limit)
+	} else {
+		r0 = ret.Get(0).(pagination.Page[service.Session])
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, int, int) error); ok {
+		r1 = returnFunc(ctx, actor, identityID, offset, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSessionService_List_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'List'
+type MockSessionService_List_Call struct {
+	*mock.Call
+}
+
+// List is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - identityID uuid.UUID
+//   - offset int
+//   - limit int
+func (_e *MockSessionService_Expecter) List(ctx any, actor any, identityID any, offset any, limit any) *MockSessionService_List_Call {
+	return &MockSessionService_List_Call{Call: _e.mock.On("List", ctx, actor, identityID, offset, limit)}
+}
+
+func (_c *MockSessionService_List_Call) Run(run func(ctx context.Context, actor uuid.UUID, identityID uuid.UUID, offset int, limit int)) *MockSessionService_List_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSessionService_List_Call) Return(page pagination.Page[service.Session], err error) *MockSessionService_List_Call {
+	_c.Call.Return(page, err)
+	return _c
+}
+
+func (_c *MockSessionService_List_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, identityID uuid.UUID, offset int, limit int) (pagination.Page[service.Session], error)) *MockSessionService_List_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -1,5 +1,5 @@
-// Package api serves the session endpoints of the HTTP API, which log browsers in with a password, and
-// authenticates requests by their session cookie.
+// Package api serves the session endpoints of the HTTP API, which log browsers in with a password and list and end
+// the sessions of identities, and authenticates requests by their session cookie.
 package api
 
 import (
@@ -16,6 +16,7 @@ import (
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/middleware"
 	"pkgsilo/core/request"
+	identityapi "pkgsilo/feature/identity/api"
 	"pkgsilo/feature/session/service"
 )
 
@@ -24,10 +25,11 @@ const currentPattern = "/current"
 
 // Handler serves the session endpoints.
 //
-// None of them checks a policy, which is a deliberate exception to denying what no policy permits. A login is
-// authentication, like presenting an API key, so there's no actor to check yet. The current session is the
-// one that the request is authenticated with, so reading it reveals nothing that the caller doesn't hold
-// already, and ending it must always work: a policy must never block a logout.
+// Policies govern those of IdentityRoutes, the sessions of an identity. None of those of Routes checks a policy,
+// which is a deliberate exception to denying what no policy permits. A login is authentication, like presenting
+// an API key, so there's no actor to check yet. The current session is the one that the request is authenticated
+// with, so reading it reveals nothing that the caller doesn't hold already, and ending it must always work: a
+// policy must never block a logout.
 type Handler struct {
 	service service.SessionService
 	logins  *authn.LoginRecorder
@@ -40,7 +42,18 @@ func NewHandler(svc service.SessionService, logins *authn.LoginRecorder, logger 
 	return &Handler{service: svc, logins: logins, logger: logger}
 }
 
-// Routes returns the session routes: the login, which is public, and the routes of the current session,
+// IdentityRoutes returns the routes of the sessions of an identity, to be mounted by the caller on a pattern that
+// holds the identity's ID as {identityID}, behind authentication.
+func (h *Handler) IdentityRoutes() chi.Router {
+	r := chi.NewRouter()
+	r.Get("/", h.list)
+	r.Get("/{id}", h.get)
+	r.Delete("/{id}", h.delete)
+
+	return r
+}
+
+// Routes returns the routes of logging in and out: the login, which is public, and the routes of the current session,
 // behind authenticate, which must accept the requests of an Authenticator.
 func (h *Handler) Routes(authenticate func(http.Handler) http.Handler) chi.Router {
 	r := chi.NewRouter()
@@ -90,7 +103,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		h.logger.WarnContext(r.Context(), "password rehash failed", "error", created.RehashErr)
 	}
 	setSessionCookie(w, created.Token, created.ExpiresAt.Sub(created.CreatedAt))
-	envelope.WriteCreated(w, path.Join(r.URL.Path, currentPattern), toSessionResponse(created.Session))
+	envelope.WriteCreated(w, path.Join(r.URL.Path, currentPattern), toCurrentSessionResponse(created.CurrentSession))
 }
 
 // logRejected logs a rejected login with its reason, and with its identity if one has the username. It never
@@ -116,13 +129,13 @@ func (h *Handler) getCurrent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, err := h.service.Get(r.Context(), authn.Actor(r), id)
+	session, err := h.service.GetCurrent(r.Context(), authn.Actor(r), id)
 	if err != nil {
-		h.writeError(w, r, err)
+		h.writeCurrentError(w, r, err)
 		return
 	}
 
-	envelope.WriteResource(w, toSessionResponse(session))
+	envelope.WriteResource(w, toCurrentSessionResponse(session))
 }
 
 func (h *Handler) deleteCurrent(w http.ResponseWriter, r *http.Request) {
@@ -131,8 +144,8 @@ func (h *Handler) deleteCurrent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.service.Delete(r.Context(), authn.Actor(r), id); err != nil {
-		h.writeError(w, r, err)
+	if err := h.service.DeleteCurrent(r.Context(), authn.Actor(r), id); err != nil {
+		h.writeCurrentError(w, r, err)
 		return
 	}
 
@@ -145,9 +158,84 @@ func (h *Handler) deleteCurrent(w http.ResponseWriter, r *http.Request) {
 func currentSession(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	principal := authn.PrincipalFrom(r.Context())
 	if principal.Method != method {
-		envelope.WriteProblem(w, sessionNotFoundProblem)
+		envelope.WriteProblem(w, noCurrentSessionProblem)
 		return uuid.Nil(), false
 	}
 
 	return principal.CredentialID, true
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	identity, ok := identityID(w, r)
+	if !ok {
+		return
+	}
+
+	page, ok := request.ParsePagination(w, r)
+	if !ok {
+		return
+	}
+
+	sessions, err := h.service.List(r.Context(), authn.Actor(r), identity, page.Offset, page.Limit)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	data := make([]SessionResponse, len(sessions.Items))
+	for i, session := range sessions.Items {
+		data[i] = toSessionResponse(session)
+	}
+
+	envelope.WriteCollection(w, envelope.NewPagedCollection(data, page.Offset, page.Limit, sessions.HasMore))
+}
+
+func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
+	identity, ok := identityID(w, r)
+	if !ok {
+		return
+	}
+
+	id, ok := sessionIDParam(w, r)
+	if !ok {
+		return
+	}
+
+	session, err := h.service.Get(r.Context(), authn.Actor(r), identity, id)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	envelope.WriteResource(w, toSessionResponse(session))
+}
+
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
+	identity, ok := identityID(w, r)
+	if !ok {
+		return
+	}
+
+	id, ok := sessionIDParam(w, r)
+	if !ok {
+		return
+	}
+
+	if err := h.service.Delete(r.Context(), authn.Actor(r), identity, id); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// identityID returns the ID of the sessions' identity from the request path, a UUID or request.Me for the actor,
+// answering any other value like an unknown identity.
+func identityID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	return request.IdentityParam(w, r, "identityID", identityapi.IdentityNotFoundProblem)
+}
+
+// sessionIDParam returns the session ID from the request path, answering one that isn't a UUID like an unknown one.
+func sessionIDParam(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	return request.UUIDParam(w, r, "id", sessionNotFoundProblem)
 }
