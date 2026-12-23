@@ -35,6 +35,9 @@ type Store interface {
 	// DeletePrefix deletes every blob whose key starts with the segments of prefix. A prefix without blobs is no
 	// error.
 	DeletePrefix(ctx context.Context, prefix string) error
+	// Check reports whether the store accepts writes, without changing any blob. It returns an error once ctx
+	// ends, even if the backend hangs. It creates no span, since health checks are untraced.
+	Check(ctx context.Context) error
 }
 
 // Blob is a stored blob, open for reading.

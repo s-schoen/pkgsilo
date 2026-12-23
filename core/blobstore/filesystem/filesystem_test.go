@@ -286,6 +286,32 @@ func TestNew_RemovesStaleFiles(t *testing.T) {
 	assert.Contains(t, span.Attributes(), attribute.Int("pkgsilo.blobstore.removed", 2))
 }
 
+func TestCheck(t *testing.T) {
+	t.Parallel()
+	rec := telemetrytest.New(t)
+	dir := t.TempDir()
+	s, err := filesystem.New(t.Context(), dir, rec.TracerProvider())
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, s.Close()) })
+	spans := len(rec.Spans())
+
+	require.NoError(t, s.Check(t.Context()))
+
+	assert.Empty(t, tmpEntries(t, dir), "the check leaves nothing behind")
+	assert.Len(t, rec.Spans(), spans, "health checks are untraced")
+}
+
+func TestCheck_NotWritable(t *testing.T) {
+	t.Parallel()
+	s, dir := newStore(t)
+	require.NoError(t, os.Remove(filepath.Join(dir, "tmp")))
+
+	err := s.Check(t.Context())
+
+	require.ErrorIs(t, err, os.ErrNotExist)
+	assert.ErrorContains(t, err, "storage directory isn't writable")
+}
+
 func TestSpans(t *testing.T) {
 	t.Parallel()
 	rec := telemetrytest.New(t)

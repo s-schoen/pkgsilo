@@ -36,16 +36,17 @@ const (
 
 // Store is a blobstore.Store on the local filesystem.
 type Store struct {
-	root   *os.Root
-	tracer trace.Tracer
+	root     *os.Root
+	tracer   trace.Tracer
+	writable sharedCheck
 }
 
 var _ blobstore.Store = (*Store)(nil)
 
 // New returns the Store in dir, which it creates if it's missing, and its subdirectory tmp. It fails unless it
 // can write in dir. It removes the files in tmp older than a day, left by writes that a crash interrupted, in
-// the span pkgsilo.blobstore.remove_stale. Every operation of the Store runs in a span from tracerProvider.
-// The caller closes the Store.
+// the span pkgsilo.blobstore.remove_stale. Every operation of the Store but Check runs in a span from
+// tracerProvider. The caller closes the Store.
 func New(ctx context.Context, dir string, tracerProvider trace.TracerProvider) (*Store, error) {
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return nil, fmt.Errorf("create storage directory: %w", err)
@@ -55,6 +56,7 @@ func New(ctx context.Context, dir string, tracerProvider trace.TracerProvider) (
 		return nil, fmt.Errorf("open storage directory: %w", err)
 	}
 	s := &Store{root: root, tracer: tracerProvider.Tracer(tracerName)}
+	s.writable.run = s.checkWritable
 
 	if err := s.prepare(ctx); err != nil {
 		return nil, errors.Join(err, root.Close())
@@ -135,11 +137,26 @@ func (s *Store) DeletePrefix(ctx context.Context, prefix string) error {
 	return nil
 }
 
+// Check implements blobstore.Store: it creates an empty file in tmp and removes it. Concurrent calls share one
+// such write, so that a hanging filesystem, such as an unreachable NFS server, blocks a single one.
+func (s *Store) Check(ctx context.Context) error {
+	return s.writable.do(ctx)
+}
+
 // prepare creates tmp, checks that the directory is writable, and removes the stale files in tmp.
 func (s *Store) prepare(ctx context.Context) error {
 	if err := s.root.MkdirAll(tmpDir, dirPerm); err != nil {
 		return fmt.Errorf("create storage directory %s: %w", tmpDir, err)
 	}
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+
+	return s.removeStale(ctx, time.Now().Add(-staleAge))
+}
+
+// checkWritable checks that the directory is writable by creating an empty file in tmp, which it removes.
+func (s *Store) checkWritable() error {
 	f, name, err := s.createTemp()
 	if err != nil {
 		return fmt.Errorf("storage directory isn't writable: %w", err)
@@ -148,7 +165,7 @@ func (s *Store) prepare(ctx context.Context) error {
 		return fmt.Errorf("storage directory isn't writable: %w", err)
 	}
 
-	return s.removeStale(ctx, time.Now().Add(-staleAge))
+	return nil
 }
 
 // removeStale removes the entries of tmp last modified before cutoff, in the span pkgsilo.blobstore.remove_stale,
