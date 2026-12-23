@@ -36,7 +36,8 @@ type SessionsTabProps = {
 // the route's loader has loaded into sessionsCollection, with the search but without filters,
 // grouping or display options. The user ends sessions, one or the selected ones, after a
 // confirmation, as far as each session allows (useSessionPermissions); the current one, which a
-// badge marks, ends by signing out instead.
+// badge marks, ends by signing out instead. The API leaves out the sessions that the user may not
+// read, so the empty state doesn't claim that there are none.
 export function SessionsTab({ identityId }: SessionsTabProps) {
   const live = useLiveQuery((q) => q.from({ session: sessionsCollection(identityId) }));
   const { data: sessions, isLoading } = live;

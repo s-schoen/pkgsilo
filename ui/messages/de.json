@@ -250,7 +250,7 @@
   "apiKeyNeverUsed": "Nie verwendet",
   "apiKeyCreatedBy": "Erstellt von",
   "apiKeyCreatedAt": "Erstellt",
-  "apiKeysEmpty": "Noch keine API-Schlüssel.",
+  "apiKeysEmpty": "Keine API-Schlüssel, die du sehen darfst.",
   "apiKeyCreate": "API-Schlüssel erstellen",
   "apiKeyDeleted": "{name} gelöscht.",
   "apiKeysDeleted": [
@@ -284,6 +284,16 @@
       }
     }
   ],
+  "apiKeysDeleteNotFound": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Dieser API-Schlüssel ist bereits gelöscht, oder es gibt ihn noch und du darfst ihn nicht mehr sehen.",
+        "countPlural=other": "Diese API-Schlüssel sind bereits gelöscht, oder es gibt sie noch und du darfst sie nicht mehr sehen."
+      }
+    }
+  ],
   "apiKeySuffixValue": "…{suffix}",
   "apiKey": "API-Schlüssel",
   "apiKeyCreateSubmit": "Erstellen",
@@ -309,7 +319,7 @@
   "sessionClientIp": "IP-Adresse",
   "sessionLastSeenAt": "Zuletzt verwendet",
   "sessionCreatedAt": "Angemeldet",
-  "sessionsEmpty": "Keine aktiven Sitzungen.",
+  "sessionsEmpty": "Keine aktiven Sitzungen, die du sehen darfst.",
   "sessionEnd": "Sitzung beenden",
   "sessionsEndTitle": [
     {
@@ -350,6 +360,16 @@
       "match": {
         "countPlural=one": "Du darfst diese Sitzung nicht beenden.",
         "countPlural=other": "Du darfst diese Sitzungen nicht beenden."
+      }
+    }
+  ],
+  "sessionsEndNotFound": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Diese Sitzung ist bereits beendet, oder sie ist noch aktiv und du darfst sie nicht mehr sehen.",
+        "countPlural=other": "Diese Sitzungen sind bereits beendet, oder sie sind noch aktiv und du darfst sie nicht mehr sehen."
       }
     }
   ],

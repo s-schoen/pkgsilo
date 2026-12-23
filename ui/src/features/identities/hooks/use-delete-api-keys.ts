@@ -11,9 +11,10 @@ import type { KeyResponse } from "@/api/gen/client/model/keyResponse.ts";
 // Deletes API keys of the identity identityId, for its page's API keys tab: it deletes each one
 // from apiKeysCollection in a transaction of its own, which removes it at once and sends the delete
 // to the API, and resolves once the API has answered for every one. A failed delete, a denied one
-// (403) too, rolls that key back alone. A toast reports the outcome, as useDeleteIdentities' does:
-// the deleted key by its name or the count of them, "Deleted n of m" when some failed, or the
-// failure when none was deleted.
+// (403) too, rolls that key back alone; a key that the API doesn't find (404) leaves the list, but
+// doesn't count as deleted, since the API answers the same for a key that the actor may no longer
+// read and that still works. A toast reports the outcome: the deleted key by its name or the count
+// of them, "Deleted n of m" when some failed, or the failure when none was deleted.
 export function useDeleteAPIKeys(identityId: string) {
   const collection = useDbClient().collection(apiKeysCollection(identityId));
 
@@ -39,13 +40,15 @@ export function useDeleteAPIKeys(identityId: string) {
       } else if (deleted > 0) {
         showToast({ title: m.apiKeysDeletedPartly({ deleted, count }), variant: "danger" });
       } else {
-        const isForbidden = failures.every((error) => apiProblem(error).status === 403);
-        showToast({
-          title: isForbidden
-            ? m.apiKeysDeleteForbidden({ count })
-            : m.apiKeysDeleteFailed({ count }),
-          variant: "danger",
-        });
+        const allFailedWith = (status: number) =>
+          failures.every((error) => apiProblem(error).status === status);
+        let title = m.apiKeysDeleteFailed({ count });
+        if (allFailedWith(403)) {
+          title = m.apiKeysDeleteForbidden({ count });
+        } else if (allFailedWith(404)) {
+          title = m.apiKeysDeleteNotFound({ count });
+        }
+        showToast({ title, variant: "danger" });
       }
     },
     [collection],

@@ -55,30 +55,31 @@ function createSessionsCollection(identityId: string) {
       // seconds; a refetch, as on the window's focus, loads the sessions again.
       retry: false,
       onDelete: async ({ transaction, collection }) => {
-        const ids = transaction.mutations.map(({ key }) => String(key));
+        const removeFromList = async (sessionId: string) => {
+          try {
+            await collection.utils.writeDelete(sessionId);
+          } catch (error) {
+            // A refetch removed it first.
+            if (!(error instanceof DeleteOperationItemNotFoundError)) {
+              throw error;
+            }
+          }
+        };
         await Promise.all(
-          ids.map(async (sessionId) => {
+          transaction.mutations.map(async ({ key }) => {
+            const sessionId = String(key);
             try {
               await deleteSession(identityId, sessionId);
             } catch (error) {
               // Ended or expired already, or hidden from the actor since, as its identity is:
-              // either way, it leaves the list.
-              if (apiProblem(error).status !== 404) {
-                throw error;
+              // either way, it leaves the list. A hidden one still works, so the caller gets the
+              // error and doesn't report the session as ended.
+              if (apiProblem(error).status === 404) {
+                await removeFromList(sessionId);
               }
+              throw error;
             }
-          }),
-        );
-        await Promise.all(
-          ids.map(async (sessionId) => {
-            try {
-              await collection.utils.writeDelete(sessionId);
-            } catch (error) {
-              // A refetch removed it first.
-              if (!(error instanceof DeleteOperationItemNotFoundError)) {
-                throw error;
-              }
-            }
+            await removeFromList(sessionId);
           }),
         );
       },
@@ -95,7 +96,8 @@ const collections = new Map<string, SessionsCollection>();
 // identity (GET /identities/{id}/sessions). The identity page's loader preloads it
 // (preloadSessions); the Sessions tab reads it with useLiveQuery and ends sessions by deleting them
 // from it (useEndSessions). An ended session leaves at once and the delete is sent to the API; if it
-// fails, the session comes back and the caller's transaction rejects with the API's error.
+// fails, the session comes back and the caller's transaction rejects with the API's error. After a
+// 404 the transaction rejects too, but the session stays out of the list.
 export function sessionsCollection(identityId: string): SessionsCollection {
   let collection = collections.get(identityId);
   if (collection === undefined) {
