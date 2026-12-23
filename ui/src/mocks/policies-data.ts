@@ -46,6 +46,19 @@ export const fixedPolicies: ReadonlyArray<PolicyResponse> = [
     updatedAt: "2026-01-05T09:00:00Z",
   },
   {
+    id: "00000000-0000-4000-8000-000000000308",
+    name: "manage-own-sessions",
+    source: `permit (
+    principal,
+    action in [Action::"session:read", Action::"session:readFields", Action::"session:delete"],
+    resource is Session
+) when { resource.owner == principal };`,
+    createdBy: pkgsiloId,
+    updatedBy: pkgsiloId,
+    createdAt: "2026-01-05T09:00:00Z",
+    updatedAt: "2026-01-05T09:00:00Z",
+  },
+  {
     id: "00000000-0000-4000-8000-000000000301",
     name: "administrators",
     source: `permit (principal in Group::"${fixedGroupIds.administrators}", action, resource);`,

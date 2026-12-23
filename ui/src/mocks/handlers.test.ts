@@ -116,7 +116,8 @@ describe("createHandlers", () => {
           action === "password:change" ||
           action === "apikey:create:name" ||
           action === "apikey:create:expiresAt" ||
-          action === "apikey:delete",
+          action === "apikey:delete" ||
+          action === "session:delete",
       ),
     );
     expect(await permissions("me")).toEqual([
