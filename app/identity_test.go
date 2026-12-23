@@ -89,8 +89,32 @@ func TestSetPassword_UnknownIdentity(t *testing.T) {
 	require.ErrorIs(t, err, identityservice.ErrIdentityNotFound)
 
 	// As if the identity was deleted after it was found.
-	err = SetPassword(t.Context(), db, uuid.New(), "correct horse", loggertest.Discard())
+	_, err = SetPassword(t.Context(), db, uuid.New(), "correct horse", loggertest.Discard())
 	require.ErrorIs(t, err, passwordservice.ErrIdentityNotFound)
+}
+
+// TestSetPassword_ReportsDisabled checks that setting a password tells whether the identity is disabled, and keeps it
+// so.
+func TestSetPassword_ReportsDisabled(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse", loggertest.Discard()))
+	id, err := FindIdentity(t.Context(), db, "ada")
+	require.NoError(t, err)
+
+	disabled, err := SetPassword(t.Context(), db, id, "battery staple", loggertest.Discard())
+	require.NoError(t, err)
+	assert.False(t, disabled)
+
+	changed, err := SetDisabled(t.Context(), db, "ada", true, loggertest.Discard())
+	require.NoError(t, err)
+	assert.True(t, changed)
+	disabled, err = SetPassword(t.Context(), db, id, "correct horse", loggertest.Discard())
+	require.NoError(t, err)
+	assert.True(t, disabled)
+	changed, err = SetDisabled(t.Context(), db, "ada", true, loggertest.Discard())
+	require.NoError(t, err)
+	assert.False(t, changed, "the identity must stay disabled")
 }
 
 func TestSetPassword_FailureChangesNothing(t *testing.T) {
@@ -103,9 +127,26 @@ func TestSetPassword_FailureChangesNothing(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), "DROP TABLE sessions")
 	require.NoError(t, err)
 
-	require.Error(t, SetPassword(t.Context(), db, id, "battery staple", loggertest.Discard()))
+	_, err = SetPassword(t.Context(), db, id, "battery staple", loggertest.Discard())
+	require.Error(t, err)
 
 	verifier := passwordservice.NewVerifier(passwordrepo.NewPostgresPasswordRepository(db))
 	_, err = verifier.Verify(t.Context(), "ada", "correct horse")
 	require.NoError(t, err, "the old password must survive if the sessions do")
+}
+
+// TestSetDisabled_FailureChangesNothing checks that an identity whose sessions can't be ended stays enabled.
+func TestSetDisabled_FailureChangesNothing(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse", loggertest.Discard()))
+	_, err := db.ExecContext(t.Context(), "DROP TABLE sessions")
+	require.NoError(t, err)
+
+	_, err = SetDisabled(t.Context(), db, "ada", true, loggertest.Discard())
+	require.Error(t, err)
+
+	identity, err := newSystemIdentityService(db).GetByUsername(t.Context(), audit.SystemActor(), "ada")
+	require.NoError(t, err)
+	assert.Equal(t, authz.Visible(false), identity.Disabled)
 }

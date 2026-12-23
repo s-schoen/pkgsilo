@@ -184,7 +184,9 @@ Over the API, `POST /api/v1/sessions` logs in and `POST /api/v1/identities/me/ap
 | Command | What it does |
 | --- | --- |
 | `pkgsilo identity create <username>` | Creates an identity with a password, which has no special rights. `--display-name <name>` sets its display name, which is otherwise the username; `--admin` makes it an administrator. |
-| `pkgsilo identity set-password <username>` | Sets the password of an identity without asking for the current one, also a first one. It ends every session of the identity; its API keys stay valid. |
+| `pkgsilo identity set-password <username>` | Sets the password of an identity without asking for the current one, also a first one. It ends every session of the identity; its API keys stay valid. A disabled identity stays disabled, which the command warns about. |
+| `pkgsilo identity disable <username>` | [Disables](#disabling-identities) an identity and ends its sessions. |
+| `pkgsilo identity enable <username>` | Enables a disabled identity. |
 
 - They work on the database directly, so they need no login: whoever can read `DATABASE_URL` can run them.
   They read `ENV` and `LOG_LEVEL` too, and no other variable.
@@ -193,6 +195,7 @@ Over the API, `POST /api/v1/sessions` logs in and `POST /api/v1/identities/me/ap
 - On any error, they exit with the code 1 and change nothing.
   `create` fails if the username is taken, with `--admin` too: it never promotes an existing identity.
   To do that, add the identity to the administrators' group in the web UI or over the API.
+- `disable` and `enable` succeed if the identity already is in that state, and say so.
 
 ### What `--admin` does
 
@@ -249,10 +252,13 @@ and in a container:
 docker exec -it <container> pkgsilo identity set-password admin
 ```
 
+If the command warns that the identity is disabled, the new password doesn't log in yet: run `pkgsilo identity enable admin` in the same way.
+
 ### No administrator left
 
 If nobody has the rights of an administrator anymore, for example because the policy `administrators` was edited, its group deleted or its last member [disabled](#disabling-identities), create another one with `identity create <username> --admin`.
 If the policy was edited, that needs `--replace-policy` as well: [What `--admin` does](#what---admin-does) has the details.
+If the last one was only disabled, `identity enable <username>` is enough.
 
 ### A policy that locks everyone out
 
@@ -419,6 +425,7 @@ Keep the logs for as long as you need that history: pkgsilo stores only the curr
 | `msg` | Attributes besides `identity_id` |
 | --- | --- |
 | `created identity`, `changed identity`, `deleted identity` | `target_identity_id`, `username` |
+| `disabled identity`, `enabled identity` (after the `changed identity` of the same change) | `target_identity_id`, `username` |
 | `created administrator` (`pkgsilo identity create --admin`) | `target_identity_id`, `username`, `group_id`, and `policy_source` if it wrote the policy |
 | `set password`, `deleted password` | `target_identity_id` |
 | `created api key`, `deleted api key` | `target_identity_id`, `target_api_key_id`, `name` |
@@ -465,6 +472,7 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
   It gets a `401` on public distributions too while it sends its key.
 - `PATCH /api/v1/identities/{id}` with `{"disabled": true}` disables an identity and with `{"disabled": false}` enables it; `PUT` requires `disabled`, and agents use the MCP tool `identity_update`.
   `disabledAt` says since when an identity is disabled.
+- [`pkgsilo identity disable <username>` and `pkgsilo identity enable <username>`](#the-identity-commands) do the same from the command line, also when nobody can log in anymore.
 - Disabling ends the identity's sessions for good.
   Its password, API keys and group memberships stay, and work again once it's enabled.
 - The action is `identity:update:disabled`, which the group `identity:update` includes: a policy that lets identities edit all of themselves or others lets them disable and enable them too.
@@ -476,7 +484,7 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
   ```
 
 - Nothing stops an actor from disabling itself or the last administrator, as with deleting them: see [No administrator left](#no-administrator-left).
-- Each change is logged at info level as `disabled identity` or `enabled identity`, with the actor in `identity_id` and the changed identity in `target_identity_id`.
+- Each change is logged as `disabled identity` or `enabled identity`: see [Change log](#change-log).
 
 ## Passwords
 
