@@ -972,7 +972,7 @@ func TestSigningKeyService_Replace(t *testing.T) {
 	// The expiry is the stored one, so the key isn't opened, and its material is kept.
 	svc.repo.EXPECT().Update(mock.Anything, repository.Update{
 		ID: stored.ID, Name: "nightly", Description: "Signs\nnightlies", UpdatedBy: actor, UpdatedAt: now,
-	}).Return(stored, nil)
+	}).Return(repository.Written{Record: stored}, nil)
 
 	got, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
 	require.NoError(t, err)
@@ -1029,7 +1029,7 @@ func TestSigningKeyService_Patch(t *testing.T) {
 			servicetest.ExpectAllowedActions(decider, actions, storedResource, actions.Allowable()...)
 			svc.repo.EXPECT().Patch(mock.Anything, repository.Patch{
 				ID: stored.ID, Name: tt.patch.Name, Description: tt.patch.Description, UpdatedBy: actor, UpdatedAt: now,
-			}).Return(stored, nil)
+			}).Return(repository.Written{Record: stored}, nil)
 
 			got, err := svc.Patch(t.Context(), actor, stored.ID, tt.patch)
 			require.NoError(t, err)
@@ -1039,8 +1039,14 @@ func TestSigningKeyService_Patch(t *testing.T) {
 	}
 }
 
+// replacing returns rec as a write that replaced the name and the description of old returns it.
+func replacing(rec, old repository.Record) repository.Written {
+	return repository.Written{Record: rec, OldName: old.Name, OldDescription: old.Description}
+}
+
 // TestSigningKeyService_LogsChanges checks that a changed name or description logs one line, and a write that changes
-// neither logs none.
+// neither logs none. What counts is what the write replaced, and not what the service read before, which another actor
+// may have changed since.
 func TestSigningKeyService_LogsChanges(t *testing.T) {
 	t.Parallel()
 	renamed, described := stored, stored
@@ -1048,14 +1054,16 @@ func TestSigningKeyService_LogsChanges(t *testing.T) {
 	described.Description = "Signs\nnightlies"
 	tests := []struct {
 		name     string
-		written  repository.Record
+		written  repository.Written
 		writeErr error
 		wantName string
 	}{
-		{name: "name", written: renamed, wantName: "nightly"},
-		{name: "description", written: described, wantName: "public"},
-		{name: "unchanged", written: stored},
-		{name: "fails", written: renamed, writeErr: errDB},
+		{name: "name", written: replacing(renamed, stored), wantName: "nightly"},
+		{name: "description", written: replacing(described, stored), wantName: "public"},
+		{name: "unchanged", written: replacing(stored, stored)},
+		{name: "changed by another", written: replacing(renamed, renamed)},
+		{name: "reverts another's change", written: replacing(stored, renamed), wantName: "public"},
+		{name: "fails", writeErr: errDB},
 	}
 	for _, tt := range tests {
 		for _, method := range []string{"replace", "patch"} {
@@ -1180,23 +1188,23 @@ func changeExpiry(
 	return func(svc testService, rec repository.Record) (SigningKey, error) {
 		if method == "replace" {
 			svc.repo.EXPECT().Update(mock.Anything, mock.Anything).RunAndReturn(
-				func(_ context.Context, update repository.Update) (repository.Record, error) {
+				func(_ context.Context, update repository.Update) (repository.Written, error) {
 					assert.Equal(t, repository.Update{
 						ID: rec.ID, Name: rec.Name, Description: rec.Description, Key: update.Key,
 						UpdatedBy: actor, UpdatedAt: now,
 					}, update)
 					*written = update.Key
-					return withKey(rec, update.Key), nil
+					return replacing(withKey(rec, update.Key), rec), nil
 				})
 			in := SigningKeyReplacement{Name: rec.Name, Description: rec.Description, ExpiresAt: expiresAt}
 			return svc.Replace(t.Context(), actor, rec.ID, in)
 		}
 
 		svc.repo.EXPECT().Patch(mock.Anything, mock.Anything).RunAndReturn(
-			func(_ context.Context, patch repository.Patch) (repository.Record, error) {
+			func(_ context.Context, patch repository.Patch) (repository.Written, error) {
 				assert.Equal(t, repository.Patch{ID: rec.ID, Key: patch.Key, UpdatedBy: actor, UpdatedAt: now}, patch)
 				*written = patch.Key
-				return withKey(rec, patch.Key), nil
+				return replacing(withKey(rec, patch.Key), rec), nil
 			})
 		return svc.Patch(t.Context(), actor, rec.ID, SigningKeyPatch{ExpiresAt: new(expiresAt)})
 	}
@@ -1746,13 +1754,13 @@ func TestSigningKeyService_TranslatesRepositoryErrors(t *testing.T) {
 	}
 	replace := func(ctx context.Context, svc testService, repoErr error) error {
 		svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
-		svc.repo.EXPECT().Update(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		svc.repo.EXPECT().Update(mock.Anything, mock.Anything).Return(repository.Written{}, repoErr)
 		_, err := svc.Replace(ctx, actor, stored.ID, replacement)
 		return err
 	}
 	patchCall := func(ctx context.Context, svc testService, repoErr error) error {
 		svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
-		svc.repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(repository.Record{}, repoErr)
+		svc.repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(repository.Written{}, repoErr)
 		_, err := svc.Patch(ctx, actor, stored.ID, patch)
 		return err
 	}

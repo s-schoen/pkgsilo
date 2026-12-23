@@ -290,8 +290,7 @@ func (s *signingKeyService) Replace(
 		}
 	}
 
-	old := rec
-	rec, err = s.repo.Update(ctx, repository.Update{
+	written, err := s.repo.Update(ctx, repository.Update{
 		ID:          id,
 		Name:        in.Name,
 		Description: in.Description,
@@ -302,10 +301,10 @@ func (s *signingKeyService) Replace(
 	if err != nil {
 		return SigningKey{}, fmt.Errorf("replace signing key: %w", translateError(err))
 	}
-	s.logChange(ctx, actor, old, rec)
-	s.logExpiryChange(ctx, actor, rec, key)
+	s.logChange(ctx, actor, written)
+	s.logExpiryChange(ctx, actor, written.Record, key)
 
-	return toSigningKey.Map(rec, access), nil
+	return toSigningKey.Map(written.Record, access), nil
 }
 
 func (s *signingKeyService) Patch(
@@ -343,8 +342,7 @@ func (s *signingKeyService) Patch(
 		}
 	}
 
-	old := rec
-	rec, err = s.repo.Patch(ctx, repository.Patch{
+	written, err := s.repo.Patch(ctx, repository.Patch{
 		ID:          id,
 		Name:        patch.Name,
 		Description: patch.Description,
@@ -355,10 +353,10 @@ func (s *signingKeyService) Patch(
 	if err != nil {
 		return SigningKey{}, fmt.Errorf("patch signing key: %w", translateError(err))
 	}
-	s.logChange(ctx, actor, old, rec)
-	s.logExpiryChange(ctx, actor, rec, key)
+	s.logChange(ctx, actor, written)
+	s.logExpiryChange(ctx, actor, written.Record, key)
 
-	return toSigningKey.Map(rec, access), nil
+	return toSigningKey.Map(written.Record, access), nil
 }
 
 func (s *signingKeyService) Delete(ctx context.Context, actor, id uuid.UUID) error {
@@ -587,13 +585,14 @@ func logAttrs(actor uuid.UUID, rec repository.Record) []any {
 	}
 }
 
-// logChange logs that the actor changed the key of rec, if its name or description differs from that of old, the
-// record before the change. A changed expiry has a line of its own.
-func (s *signingKeyService) logChange(ctx context.Context, actor uuid.UUID, old, rec repository.Record) {
-	if old.Name == rec.Name && old.Description == rec.Description {
+// logChange logs that the actor changed the written key, if the write replaced its name or description with another.
+// It compares with what the write replaced, not with the record that the service read before, so that a concurrent
+// change is never taken for the actor's. A changed expiry has a line of its own.
+func (s *signingKeyService) logChange(ctx context.Context, actor uuid.UUID, written repository.Written) {
+	if written.OldName == written.Name && written.OldDescription == written.Description {
 		return
 	}
-	s.logger.InfoContext(ctx, "changed signing key", append(logAttrs(actor, rec), "name", rec.Name)...)
+	s.logger.InfoContext(ctx, "changed signing key", append(logAttrs(actor, written.Record), "name", written.Name)...)
 }
 
 // logExpiryChange logs that the actor changed the expiry of the key of rec to that of rec, in RFC 3339 or never,

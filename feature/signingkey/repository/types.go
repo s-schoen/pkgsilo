@@ -49,6 +49,15 @@ type Patch struct {
 	UpdatedAt   time.Time
 }
 
+// Written is a record as Update or Patch stored it, with the name and the description that the write replaced. They
+// come from the row that it wrote to, so that they hold what others changed since the caller read the record.
+type Written struct {
+	Record
+
+	OldName        string
+	OldDescription string
+}
+
 // KeyMaterial is what changing the expiry of a key rewrites: its self-signatures change, and with them its public
 // key, its sealed private key and its expiry, nil for never. Its fingerprint, algorithm and user IDs stay.
 type KeyMaterial struct {

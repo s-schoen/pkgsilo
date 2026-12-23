@@ -1,11 +1,14 @@
 package repository
 
 import (
+	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -154,6 +157,11 @@ func TestPostgresRepository_ListAll_Empty(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+// replacing returns rec as a write that replaced the name and the description of old returns it.
+func replacing(rec, old Record) Written {
+	return Written{Record: rec, OldName: old.Name, OldDescription: old.Description}
+}
+
 func TestPostgresRepository_Update(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)
@@ -167,7 +175,7 @@ func TestPostgresRepository_Update(t *testing.T) {
 
 	stored, err := repo.Update(t.Context(), update)
 	require.NoError(t, err)
-	assert.Equal(t, want, stored)
+	assert.Equal(t, replacing(want, rec), stored)
 
 	got, err := repo.Get(t.Context(), rec.ID)
 	require.NoError(t, err)
@@ -212,7 +220,7 @@ func TestPostgresRepository_Update_Key(t *testing.T) {
 
 			stored, err := repo.Update(t.Context(), update)
 			require.NoError(t, err)
-			assert.Equal(t, want, stored)
+			assert.Equal(t, replacing(want, rec), stored)
 
 			got, err := repo.Get(t.Context(), rec.ID)
 			require.NoError(t, err)
@@ -277,7 +285,7 @@ func TestPostgresRepository_Patch(t *testing.T) {
 
 			stored, err := repo.Patch(t.Context(), patch)
 			require.NoError(t, err)
-			assert.Equal(t, want, stored)
+			assert.Equal(t, replacing(want, rec), stored)
 
 			got, err := repo.Get(t.Context(), rec.ID)
 			require.NoError(t, err)
@@ -316,13 +324,91 @@ func TestPostgresRepository_Patch_Key(t *testing.T) {
 
 			stored, err := repo.Patch(t.Context(), patch)
 			require.NoError(t, err)
-			assert.Equal(t, want, stored)
+			assert.Equal(t, replacing(want, rec), stored)
 
 			got, err := repo.Get(t.Context(), rec.ID)
 			require.NoError(t, err)
 			assert.Equal(t, want, got)
 		})
 	}
+}
+
+// TestPostgresRepository_ConcurrentWrites checks that a write that waits for another one returns what that one stored
+// as the values that it replaced, and not those from before both.
+func TestPostgresRepository_ConcurrentWrites(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		write func(ctx context.Context, repo *PostgresRepository, id uuid.UUID) (Written, error)
+		// wantName and wantDescription are the values after both writes.
+		wantName        string
+		wantDescription string
+	}{
+		{
+			name: "update",
+			write: func(ctx context.Context, repo *PostgresRepository, id uuid.UUID) (Written, error) {
+				return repo.Update(ctx, Update{ID: id, Name: "releases", Description: "Mine"})
+			},
+			wantName: "releases", wantDescription: "Mine",
+		},
+		{
+			name: "patch of the same field",
+			write: func(ctx context.Context, repo *PostgresRepository, id uuid.UUID) (Written, error) {
+				return repo.Patch(ctx, Patch{ID: id, Name: new("releases")})
+			},
+			wantName: "releases", wantDescription: "Theirs",
+		},
+		{
+			name: "patch of another field",
+			write: func(ctx context.Context, repo *PostgresRepository, id uuid.UUID) (Written, error) {
+				return repo.Patch(ctx, Patch{ID: id, Key: newKeyMaterial(nil)})
+			},
+			wantName: "nightly", wantDescription: "Theirs",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db := databasetest.New(t)
+			repo := NewPostgresRepository(db)
+			rec := insert(t, repo, newRecord("releases", baseTime))
+			tx, err := db.BeginTxx(t.Context(), nil)
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback() }()
+			_, err = NewPostgresRepository(tx).Update(t.Context(),
+				Update{ID: rec.ID, Name: "nightly", Description: "Theirs"})
+			require.NoError(t, err)
+
+			var written Written
+			var writeErr error
+			var wg sync.WaitGroup
+			wg.Go(func() { written, writeErr = tt.write(t.Context(), repo, rec.ID) })
+			waitForBlocked(t, tx)
+			require.NoError(t, tx.Commit())
+			wg.Wait()
+
+			require.NoError(t, writeErr)
+			assert.Equal(t, "nightly", written.OldName)
+			assert.Equal(t, "Theirs", written.OldDescription)
+			assert.Equal(t, tt.wantName, written.Name)
+			assert.Equal(t, tt.wantDescription, written.Description)
+		})
+	}
+}
+
+// waitForBlocked waits until a query on another connection waits for a lock that tx holds. It asks on tx, since the
+// test's pool has no third connection.
+func waitForBlocked(t *testing.T, tx *sqlx.Tx) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		var blocked bool
+		err := tx.GetContext(t.Context(), &blocked, `
+			SELECT EXISTS (SELECT FROM pg_locks
+			WHERE NOT granted AND pg_backend_pid() = ANY (pg_blocking_pids(pid)))`)
+
+		return err == nil && blocked
+	}, 10*time.Second, 20*time.Millisecond)
 }
 
 func TestPostgresRepository_Patch_DuplicateName(t *testing.T) {
