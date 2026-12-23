@@ -53,6 +53,10 @@ type PackageService interface {
 	Upload(ctx context.Context, actor, repositoryID uuid.UUID, body io.Reader, distributions []string) (Upload, error)
 	// Get returns the package with the given ID of the repository.
 	Get(ctx context.Context, actor, repositoryID, id uuid.UUID) (Package, error)
+	// Dependencies returns the dependencies that the package with the given ID of the repository states, grouped by
+	// kind in the order of DependencyKinds, without the kinds that it has none of. It reads them from the package's
+	// file, and needs no more than reading the package: neither package:download nor an action of their own.
+	Dependencies(ctx context.Context, actor, repositoryID, id uuid.UUID) ([]DependencyGroup, error)
 	// Download opens the file of the package with the given ID of the repository. It needs package:download,
 	// and reveals the file's name and size to an actor that may download it, even if it may not read those
 	// fields. The caller closes the content.
@@ -243,6 +247,40 @@ func (s *packageService) Get(ctx context.Context, actor, repositoryID, id uuid.U
 	}
 
 	return toPackage(rec, access), nil
+}
+
+func (s *packageService) Dependencies(
+	ctx context.Context, actor, repositoryID, id uuid.UUID,
+) ([]DependencyGroup, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return nil, fmt.Errorf("get package dependencies: %w", err)
+	}
+
+	_, format, err := s.getReadable(ctx, decider, actor, repositoryID, id)
+	if err != nil {
+		return nil, fmt.Errorf("get package dependencies: %w", err)
+	}
+
+	file, err := s.files.Open(ctx, repositoryID, id)
+	if err != nil {
+		return nil, fmt.Errorf("get package dependencies: %w", translateError(err))
+	}
+	metadata, err := s.parseFile(ctx, format, file)
+	if err != nil {
+		return nil, fmt.Errorf("get package dependencies: parse package: %w", err)
+	}
+	stated, err := metadata.Dependencies()
+	if err != nil {
+		return nil, fmt.Errorf("get package dependencies: %w", err)
+	}
+
+	groups := make([]DependencyGroup, len(stated))
+	for i, group := range stated {
+		groups[i] = DependencyGroup{Kind: string(group.Kind), Items: group.Items}
+	}
+
+	return groups, nil
 }
 
 func (s *packageService) Download(ctx context.Context, actor, repositoryID, id uuid.UUID) (Download, error) {
@@ -705,10 +743,7 @@ func (s *packageService) parse(
 	size := file.Size()
 	s.metrics.recordSize(ctx, format, size)
 
-	metadata, err := s.parser.Parse(ctx, format, file, size)
-	if closeErr := file.Close(); closeErr != nil && err == nil {
-		err = fmt.Errorf("close the received file: %w", closeErr)
-	}
+	metadata, err := s.parseFile(ctx, format, file)
 	if errors.Is(err, packagefile.ErrInvalid) {
 		s.metrics.recordOutcome(ctx, format, outcomeInvalid)
 		return packagefile.Metadata{}, 0, &InvalidPackageError{Reason: err.Error()}
@@ -718,6 +753,19 @@ func (s *packageService) parse(
 	}
 
 	return metadata, size, nil
+}
+
+// parseFile returns the metadata of the file, parsed as the format, and closes the file. It returns an error of the
+// parser as it is, since its text is the reason that an *InvalidPackageError gives a client.
+func (s *packageService) parseFile(
+	ctx context.Context, format string, file repository.File,
+) (packagefile.Metadata, error) {
+	metadata, err := s.parser.Parse(ctx, format, file, file.Size())
+	if closeErr := file.Close(); closeErr != nil && err == nil {
+		err = fmt.Errorf("close the file: %w", closeErr)
+	}
+
+	return metadata, err
 }
 
 // existing returns the package of the repository with the name, version and architecture of rec, the package

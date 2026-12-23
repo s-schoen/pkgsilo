@@ -103,6 +103,18 @@ func Docs() openapi.Section {
 				Problems:   []envelope.ProblemType{repositoryNotFoundType, packageNotFoundType},
 			},
 			{
+				Method: http.MethodGet, Pattern: "/{packageID}/dependencies", ID: "getPackageDependencies",
+				Summary: "Get the dependencies of a package",
+				Description: "Returns the dependencies that a package states, such as the packages that it needs and " +
+					"those it conflicts with, read from its file. Whoever may read the package may read them. They " +
+					"aren't checked against the packages of the repository.",
+				Parameters: []openapi.Parameter{repositoryID, packageID},
+				Responses: []openapi.Response{
+					openapi.Resource[PackageDependenciesResponse]("The dependencies of the package."),
+				},
+				Problems: []envelope.ProblemType{repositoryNotFoundType, packageNotFoundType},
+			},
+			{
 				Method: http.MethodDelete, Pattern: "/{packageID}", ID: "deletePackage", Summary: "Delete a package",
 				Description: "Deletes a package from the pool of a repository, with its file. It needn't be " +
 					"unpublished first: the distributions that hold it are rebuilt without it. This can't be undone.",

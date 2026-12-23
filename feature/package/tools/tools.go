@@ -68,6 +68,15 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 		Kind:        mcpserver.Read,
 	}, t.get)
 	reg.Add(mcpserver.Tool{
+		Name: "package_list_dependencies",
+		Description: "Lists the dependencies that a package states, grouped by kind: the packages and capabilities " +
+			"that it needs, recommends or suggests, those that it conflicts with or replaces, and those that it " +
+			"provides. Use it to find out what installing a package pulls in, or why it can't be installed. " +
+			packageTerm + "The dependencies are the package's own words: they aren't checked against the packages " +
+			"of the repository, which package_list finds by name. The output holds all of them at once. " + notFound,
+		Kind: mcpserver.Read,
+	}, t.listDependencies)
+	reg.Add(mcpserver.Tool{
 		Name: "package_overview",
 		Description: "Sums up the packages of all repositories in one call: the number of packages, their size and " +
 			"how many are in no distribution, per repository, the uploads per day, and the newest packages. Use " +
@@ -155,6 +164,17 @@ func (t *Tools) get(ctx context.Context, actor uuid.UUID, in GetInput) (PackageO
 	}
 
 	return toPackageOutput(pkg), nil
+}
+
+func (t *Tools) listDependencies(
+	ctx context.Context, actor uuid.UUID, in GetInput,
+) (PackageDependenciesOutput, error) {
+	groups, err := t.service.Dependencies(ctx, actor, in.RepositoryID, in.ID)
+	if err != nil {
+		return PackageDependenciesOutput{}, translateError(err)
+	}
+
+	return toPackageDependenciesOutput(groups), nil
 }
 
 func (t *Tools) overview(ctx context.Context, actor uuid.UUID, _ OverviewInput) (PackageOverviewOutput, error) {

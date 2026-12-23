@@ -11,6 +11,7 @@ import (
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 
 	"pkgsilo/core/authz"
+	"pkgsilo/core/packagefile"
 )
 
 // Package is a binary package file in the pool of a repository, as an actor sees it: every field but the ID is
@@ -62,6 +63,26 @@ type Upload struct {
 	Package Package
 	// Created is false when the repository already had the package with the same bytes.
 	Created bool
+}
+
+// DependencyGroup holds the dependencies of one kind that a package states.
+type DependencyGroup struct {
+	// Kind is the kind, one of DependencyKinds.
+	Kind string
+	// Items are the dependencies as the package's format writes them, in the package's order, without repetitions,
+	// such as `libc6 (>= 2.34)` for a deb and `hello >= 1:2.10` for an rpm.
+	Items []string
+}
+
+// DependencyKinds returns the names of the kinds of dependencies that packages of any format can state, in the order
+// that Dependencies lists them in, such as preDepends, depends and provides.
+func DependencyKinds() []string {
+	kinds := make([]string, len(packagefile.DependencyKinds))
+	for i, kind := range packagefile.DependencyKinds {
+		kinds[i] = string(kind)
+	}
+
+	return kinds
 }
 
 // Overview sums up the packages of all repositories, as an actor sees them. Every stored file counts as one package,

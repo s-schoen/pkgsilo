@@ -55,6 +55,7 @@ func (h *Handler) Routes() chi.Router {
 	r.Post("/publications", h.updatePublications)
 	r.Get("/{"+packageIDParam+"}", h.get)
 	r.Delete("/{"+packageIDParam+"}", h.delete)
+	r.Get("/{"+packageIDParam+"}/dependencies", h.dependencies)
 	r.Get("/{"+packageIDParam+"}/file", h.download)
 	r.Put("/{"+packageIDParam+"}/distributions/{"+distributionNameParam+"}", h.publish)
 	r.Delete("/{"+packageIDParam+"}/distributions/{"+distributionNameParam+"}", h.unpublish)
@@ -161,6 +162,21 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	envelope.WriteResource(w, toPackageResponse(pkg))
+}
+
+func (h *Handler) dependencies(w http.ResponseWriter, r *http.Request) {
+	repositoryID, packageID, ok := packageIDs(w, r)
+	if !ok {
+		return
+	}
+
+	groups, err := h.service.Dependencies(r.Context(), authn.Actor(r), repositoryID, packageID)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	envelope.WriteResource(w, toPackageDependenciesResponse(groups))
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {

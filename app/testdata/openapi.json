@@ -8709,6 +8709,132 @@
         }
       }
     },
+    "/api/v1/repositories/{repositoryID}/packages/{packageID}/dependencies": {
+      "get": {
+        "tags": [
+          "Packages"
+        ],
+        "summary": "Get the dependencies of a package",
+        "description": "Returns the dependencies that a package states, such as the packages that it needs and those it conflicts with, read from its file. Whoever may read the package may read them. They aren't checked against the packages of the repository.",
+        "operationId": "getPackageDependencies",
+        "parameters": [
+          {
+            "name": "repositoryID",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "packageID",
+            "in": "path",
+            "description": "The ID of the package.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The dependencies of the package.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PackageDependenciesResponse"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Package not found: `https://pkgsilo/problems/package-not-found`\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/package-not-found",
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/repositories/{repositoryID}/packages/{packageID}/distributions/{name}": {
       "delete": {
         "tags": [
@@ -11827,6 +11953,51 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PackageDependenciesResponse": {
+        "type": "object",
+        "properties": {
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "The kind, named after the deb field or the rpm tag that states it: preDepends, depends, breaks and replaces only for deb, requires, supplements and obsoletes only for rpm, the others for both.",
+                  "enum": [
+                    "preDepends",
+                    "depends",
+                    "requires",
+                    "recommends",
+                    "suggests",
+                    "supplements",
+                    "enhances",
+                    "breaks",
+                    "conflicts",
+                    "replaces",
+                    "obsoletes",
+                    "provides"
+                  ]
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The dependencies as the package's format writes them, in the package's order: such as libc6 (>= 2.34) or default-mta | mail-transport-agent, whose alternatives | separates, for deb, and hello >= 1:2.10 for rpm. Never empty."
+                }
+              },
+              "required": [
+                "kind",
+                "items"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The dependencies that the package states, grouped by kind: first what it needs, then what it doesn't go with, last what it provides. A kind that it states none of is left out, and so are an rpm's requirements on rpmlib, features of rpm itself. Empty if it states none."
           }
         },
         "additionalProperties": false

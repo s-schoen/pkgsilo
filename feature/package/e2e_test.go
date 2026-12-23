@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -343,6 +344,72 @@ func addPolicy(t *testing.T, api *apitest.Client, source string) {
 	body, err := json.Marshal(map[string]string{"name": uuid.NewV4().String(), "source": source})
 	require.NoError(t, err)
 	api.Post("/api/v1/policies", string(body)).AssertStatus(http.StatusCreated)
+}
+
+// TestPackages_Dependencies reads the dependencies of packages of both formats, over the API and the tools:
+//
+//  1. Create debs (deb) and rpms (rpm). As admin, upload hello, which states dependencies, and bare, which states
+//     none, into debs, and toolbox into rpms.
+//  2. Get the dependencies of hello: grouped by kind. Those of bare: none. Those of toolbox: grouped by kind, without
+//     those on rpmlib. package_list_dependencies returns the same.
+//  3. As ada, an identity outside the administrators group that may read debs, but no package in it, get the
+//     dependencies of hello: package-not-found, and package_not_found from the tool.
+//  4. Let ada read the packages in debs, but none of their fields, and not download them. Get the dependencies of
+//     hello: the same as admin's.
+//  5. Get the dependencies of a package that doesn't exist: package-not-found.
+func TestPackages_Dependencies(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	type dependencies = packageapi.PackageDependenciesResponse
+
+	// 1. Upload.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	debs := createRepository(api, "debs", "deb")
+	rpms := createRepository(api, "rpms", "rpm")
+	repositoryID := debs[len("/api/v1/repositories/") : len(debs)-len("/packages")]
+	helloDeb := packagetest.NewDeb("hello", "1.0", "amd64")
+	helloDeb.Fields = append(helloDeb.Fields,
+		packagetest.Field{Name: "Provides", Value: "greeter (= 1.0)"},
+		packagetest.Field{Name: "Depends", Value: "libc6 (>= 2.34),\n default-mta | mail-transport-agent"})
+	hello := upload(t, api, debs, "application/octet-stream", helloDeb.Build(t)).DecodeResource[pkg](http.StatusCreated)
+	bare := upload(t, api, debs, "application/octet-stream", packagetest.NewDeb("bare", "1.0", "all").Build(t)).
+		DecodeResource[pkg](http.StatusCreated)
+	toolboxRPM, err := os.ReadFile(filepath.Join("..", "..", "core", "packagefile", "rpm", "testdata", "toolbox.rpm"))
+	require.NoError(t, err)
+	toolbox := upload(t, api, rpms, "application/octet-stream", toolboxRPM).DecodeResource[pkg](http.StatusCreated)
+
+	// 2. Read.
+	helloPath := debs + "/" + hello.ID.String() + "/dependencies"
+	helloArgs := `{"repositoryId":"` + repositoryID + `","id":"` + hello.ID.String() + `"}`
+	want := dependencies{Dependencies: envelope.Visible([]packageapi.DependencyGroupResponse{
+		{Kind: "depends", Items: []string{"libc6 (>= 2.34)", "default-mta | mail-transport-agent"}},
+		{Kind: "provides", Items: []string{"greeter (= 1.0)"}},
+	})}
+	assert.Equal(t, want, api.Get(helloPath).DecodeResource[dependencies](http.StatusOK))
+	assert.Equal(t, want, apptest.MCP(t, api).Call("package_list_dependencies", helloArgs).Decode[dependencies]())
+	assert.Equal(t, dependencies{Dependencies: envelope.Visible([]packageapi.DependencyGroupResponse{})},
+		api.Get(debs + "/" + bare.ID.String() + "/dependencies").DecodeResource[dependencies](http.StatusOK))
+	ofToolbox := api.Get(rpms + "/" + toolbox.ID.String() + "/dependencies").
+		DecodeResource[dependencies](http.StatusOK).Dependencies.Value
+	require.NotEmpty(t, ofToolbox)
+	assert.Equal(t, packageapi.DependencyGroupResponse{Kind: "requires", Items: []string{
+		"/bin/sh", "/usr/bin/toolbox", "/usr/share/toolbox/data", "config(toolbox) = 2:3.1-2", "coreutils",
+		"greeting < 3", "grep", "hello >= 1:2.10", "shadow-utils",
+	}}, ofToolbox[0])
+
+	// 3. Hidden package.
+	adaPrincipal := `Identity::"` + ada.ID.String() + `"`
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"repository:read", resource);`)
+	asAda.Get(helloPath).AssertProblemType(packageNotFound)
+	apptest.MCP(t, asAda).Call("package_list_dependencies", helloArgs).AssertToolError(errPackageNotFound)
+
+	// 4. Reading the package is enough.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:read", `+
+		`resource in Repository::"`+repositoryID+`");`)
+	assert.Equal(t, want, asAda.Get(helloPath).DecodeResource[dependencies](http.StatusOK))
+
+	// 5. Missing package.
+	api.Get(debs + "/" + uuid.NewV4().String() + "/dependencies").AssertProblemType(packageNotFound)
 }
 
 // TestPackages_MCP lists, gets, publishes and deletes packages through the package tools, as admin:
