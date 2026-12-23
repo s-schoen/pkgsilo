@@ -38,12 +38,15 @@ var (
 	ErrUnknownCredentials error = &reasonError{reason: reasonUnknown}
 	// ErrExpiredCredentials is an ErrInvalidCredentials for a credential that has expired.
 	ErrExpiredCredentials error = &reasonError{reason: reasonExpired}
+	// ErrDisabledCredentials is an ErrInvalidCredentials for a valid credential whose identity is disabled.
+	ErrDisabledCredentials error = &reasonError{reason: reasonDisabled}
 )
 
 const (
 	reasonMalformed = "malformed"
 	reasonUnknown   = "unknown"
 	reasonExpired   = "expired"
+	reasonDisabled  = "disabled"
 	// reasonInvalid is the reason of an ErrInvalidCredentials that wraps none of the reason errors.
 	reasonInvalid = "invalid"
 )

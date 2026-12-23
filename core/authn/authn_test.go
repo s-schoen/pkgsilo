@@ -288,6 +288,7 @@ func TestRequire_NamesTheReasonOfARejection(t *testing.T) {
 		{authn.ErrMalformedCredentials, "malformed"},
 		{authn.ErrUnknownCredentials, "unknown"},
 		{fmt.Errorf("wrapped: %w", authn.ErrExpiredCredentials), "expired"},
+		{authn.ErrDisabledCredentials, "disabled"},
 		{authn.ErrInvalidCredentials, "invalid"},
 		{fmt.Errorf("%w: revoked", authn.ErrInvalidCredentials), "invalid"},
 	}
@@ -317,14 +318,18 @@ func TestRequire_NamesTheReasonOfARejection(t *testing.T) {
 func TestReasonErrors_AreInvalidCredentials(t *testing.T) {
 	t.Parallel()
 
-	for _, err := range []error{authn.ErrMalformedCredentials, authn.ErrUnknownCredentials, authn.ErrExpiredCredentials} {
+	for _, err := range []error{
+		authn.ErrMalformedCredentials, authn.ErrUnknownCredentials, authn.ErrExpiredCredentials,
+		authn.ErrDisabledCredentials,
+	} {
 		require.ErrorIs(t, err, authn.ErrInvalidCredentials)
 		require.NotErrorIs(t, err, authn.ErrNoCredentials)
 	}
 	require.NotErrorIs(t, authn.ErrMalformedCredentials, authn.ErrUnknownCredentials)
 	require.EqualError(t, authn.ErrMalformedCredentials, "malformed credentials")
 	require.EqualError(t, authn.ErrUnknownCredentials, "unknown credentials")
-	assert.EqualError(t, authn.ErrExpiredCredentials, "expired credentials")
+	require.EqualError(t, authn.ErrExpiredCredentials, "expired credentials")
+	assert.EqualError(t, authn.ErrDisabledCredentials, "disabled credentials")
 }
 
 func TestRequire_AnswersOtherErrorsWith500(t *testing.T) {

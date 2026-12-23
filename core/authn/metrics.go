@@ -29,7 +29,7 @@ const (
 )
 
 // reasons are the reasons that rejectionReason returns.
-var reasons = []string{reasonMalformed, reasonUnknown, reasonExpired, reasonInvalid}
+var reasons = []string{reasonMalformed, reasonUnknown, reasonExpired, reasonDisabled, reasonInvalid}
 
 // attempts records pkgsilo.authn.attempts, with these attributes, and sets the same on the span
 // pkgsilo.authn.authenticate:
