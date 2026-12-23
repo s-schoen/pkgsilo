@@ -21,12 +21,12 @@ type Repository interface {
 	// ListAll returns all records, ordered by creation time.
 	ListAll(ctx context.Context) ([]Record, error)
 	// Update overwrites the name, the description, the key material if update sets it, UpdatedBy and UpdatedAt
-	// of the record with update.ID and returns it as stored.
-	Update(ctx context.Context, update Update) (Record, error)
+	// of the record with update.ID and returns it as stored, with what it replaced.
+	Update(ctx context.Context, update Update) (Written, error)
 	// Patch overwrites the fields that patch sets, the key material among them, UpdatedBy and UpdatedAt of the
-	// record with patch.ID and returns it as stored. It writes no other column, so that concurrent patches of
-	// other fields are kept.
-	Patch(ctx context.Context, patch Patch) (Record, error)
+	// record with patch.ID and returns it as stored, with what it replaced. It writes no other column, so that
+	// concurrent patches of other fields are kept.
+	Patch(ctx context.Context, patch Patch) (Written, error)
 	// Delete removes the record with the given ID. It returns ErrInUse, without removing it, while a repository
 	// links it.
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -62,6 +62,21 @@ func (r row) record() Record {
 	rec.UserIDs = r.UserIDs
 
 	return rec
+}
+
+// writtenColumns are the columns that an UPDATE returns for a writtenRow.
+const writtenColumns = columns + ", old.name AS old_name, old.description AS old_description"
+
+// writtenRow is a Written as it's scanned.
+type writtenRow struct {
+	row
+
+	OldName        string `db:"old_name"`
+	OldDescription string `db:"old_description"`
+}
+
+func (r writtenRow) written() Written {
+	return Written{Record: r.record(), OldName: r.OldName, OldDescription: r.OldDescription}
 }
 
 // textArray scans a text[] column into a slice, which database/sql can't on its own.
@@ -142,9 +157,9 @@ func keyArgs(key *KeyMaterial) []any {
 }
 
 // Update overwrites the name, the description, the key material if update sets it, UpdatedBy and UpdatedAt of
-// the record with update.ID and returns it as stored.
-func (r *PostgresRepository) Update(ctx context.Context, update Update) (Record, error) {
-	var stored row
+// the record with update.ID and returns it as stored, with what it replaced.
+func (r *PostgresRepository) Update(ctx context.Context, update Update) (Written, error) {
+	var stored writtenRow
 	args := append(
 		[]any{update.ID, update.Name, update.Description, update.UpdatedBy, update.UpdatedAt}, keyArgs(update.Key)...,
 	)
@@ -152,21 +167,21 @@ func (r *PostgresRepository) Update(ctx context.Context, update Update) (Record,
 		UPDATE signing_keys
 		SET name = $2, description = $3, updated_by = $4, updated_at = $5,`+setKey+`
 		WHERE id = $1
-		RETURNING `+columns,
+		RETURNING `+writtenColumns,
 		args...,
 	)
 	if err != nil {
-		return Record{}, fmt.Errorf("update signing key: %w", translateError(err))
+		return Written{}, fmt.Errorf("update signing key: %w", translateError(err))
 	}
 
-	return stored.record(), nil
+	return stored.written(), nil
 }
 
 // Patch overwrites the fields that patch sets, the key material among them, UpdatedBy and UpdatedAt of the record
-// with patch.ID and returns it as stored. It writes no other column, so that concurrent patches of other fields
-// are kept.
-func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, error) {
-	var stored row
+// with patch.ID and returns it as stored, with what it replaced. It writes no other column, so that concurrent
+// patches of other fields are kept.
+func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Written, error) {
+	var stored writtenRow
 	// COALESCE keeps a column whose field is nil, which only works for NOT NULL columns; setKey keeps the
 	// nullable expires_at with a parameter of its own.
 	args := append(
@@ -177,14 +192,14 @@ func (r *PostgresRepository) Patch(ctx context.Context, patch Patch) (Record, er
 		SET name = COALESCE($2::text, name), description = COALESCE($3::text, description),
 			updated_by = $4, updated_at = $5,`+setKey+`
 		WHERE id = $1
-		RETURNING `+columns,
+		RETURNING `+writtenColumns,
 		args...,
 	)
 	if err != nil {
-		return Record{}, fmt.Errorf("patch signing key: %w", translateError(err))
+		return Written{}, fmt.Errorf("patch signing key: %w", translateError(err))
 	}
 
-	return stored.record(), nil
+	return stored.written(), nil
 }
 
 // Delete removes the record with the given ID. It returns ErrInUse, without removing it, while a repository links
