@@ -29,7 +29,8 @@ type Options struct {
 
 // New returns a colored, human-readable logger in development and a JSON logger otherwise.
 // Records logged with a request context automatically include its request ID and the attributes
-// added with middleware.AddLogAttrs.
+// added with middleware.AddLogAttrs, but for those whose key the record has itself, since a JSON object must not
+// name a member twice.
 //
 // A record whose context holds a recording span names its trace and span with trace_id and span_id. A
 // record at error level or above also adds an exception event to that span and sets its status to Error,
@@ -70,7 +71,7 @@ func (h contextHandler) Handle(ctx context.Context, r slog.Record) error {
 	if id := middleware.RequestIDFromContext(ctx); id != "" {
 		r.AddAttrs(slog.String("request_id", id)) //nolint:sloglint // The one place that adds the request ID.
 	}
-	r.AddAttrs(middleware.LogAttrsFromContext(ctx)...)
+	r.AddAttrs(missingAttrs(r, middleware.LogAttrsFromContext(ctx))...)
 
 	// A span that doesn't record, with tracing off, in a trace that isn't sampled or extracted from a
 	// client's traceparent, has IDs that lead nowhere.
@@ -83,6 +84,27 @@ func (h contextHandler) Handle(ctx context.Context, r slog.Record) error {
 	}
 
 	return h.Handler.Handle(ctx, r) //nolint:wrapcheck // A decorating handler passes errors through unchanged.
+}
+
+// missingAttrs returns those of attrs whose keys r has no attribute with.
+func missingAttrs(r slog.Record, attrs []slog.Attr) []slog.Attr {
+	if len(attrs) == 0 {
+		return nil
+	}
+	keys := make(map[string]bool, r.NumAttrs())
+	r.Attrs(func(a slog.Attr) bool {
+		keys[a.Key] = true
+		return true
+	})
+
+	missing := make([]slog.Attr, 0, len(attrs))
+	for _, a := range attrs {
+		if !keys[a.Key] {
+			missing = append(missing, a)
+		}
+	}
+
+	return missing
 }
 
 // recordException adds an exception event for the record to span and sets the span's status to Error,

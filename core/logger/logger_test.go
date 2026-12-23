@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -81,6 +82,28 @@ func TestLogger_AddsLogAttrsFromContext(t *testing.T) {
 	assert.Equal(t, "ada", entries[0]["identity_id"])
 	assert.Equal(t, "ada", entries[1]["identity_id"])
 	assert.NotContains(t, entries[2], "identity_id")
+}
+
+// TestLogger_RecordOverridesLogAttrsFromContext checks that an attribute of the record replaces the request's with
+// the same key, so that the JSON object holds it once.
+func TestLogger_RecordOverridesLogAttrsFromContext(t *testing.T) {
+	t.Parallel()
+	logger, buf := loggertest.NewJSON()
+	var handled *http.Request
+	h := middleware.RequestLogger(loggertest.Discard())(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		handled = r
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	ctx := handled.Context()
+	middleware.AddLogAttrs(ctx, slog.String("identity_id", "ada"), slog.String("auth_method", "api_key"))
+
+	logger.InfoContext(ctx, "changed", "identity_id", "grace")
+
+	assert.Equal(t, 1, strings.Count(buf.String(), `"identity_id"`))
+	entries := loggertest.Entries(t, buf)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "grace", entries[0]["identity_id"])
+	assert.Equal(t, "api_key", entries[0]["auth_method"])
 }
 
 // spanContext returns a context that holds a recording span of tel, which ends at the end of the test
