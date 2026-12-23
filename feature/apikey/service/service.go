@@ -254,6 +254,9 @@ func (s *apiKeyService) Authenticate(ctx context.Context, key string) (Authentic
 	if rec.ExpiresAt != nil && !now.Before(*rec.ExpiresAt) {
 		return AuthenticatedKey{}, fmt.Errorf("api key %s: %w", rec.ID, ErrExpiredKey)
 	}
+	if rec.IdentityDisabled {
+		return AuthenticatedKey{}, fmt.Errorf("api key %s of identity %s: %w", rec.ID, rec.IdentityID, ErrDisabledIdentity)
+	}
 
 	if rec.LastUsedAt == nil || now.Sub(*rec.LastUsedAt) >= lastUsedInterval {
 		if err := s.repo.UpdateLastUsed(ctx, rec.ID, now); err != nil {

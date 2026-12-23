@@ -86,6 +86,7 @@ func TestAuthenticator_Authenticate_Rejected(t *testing.T) {
 		{service.ErrMalformedKey, authn.ErrMalformedCredentials},
 		{service.ErrUnknownKey, authn.ErrUnknownCredentials},
 		{service.ErrExpiredKey, authn.ErrExpiredCredentials},
+		{service.ErrDisabledIdentity, authn.ErrDisabledCredentials},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cause.Error(), func(t *testing.T) {

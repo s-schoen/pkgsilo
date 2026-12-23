@@ -16,8 +16,9 @@ type APIKeyRepository interface {
 	Insert(ctx context.Context, rec APIKeyRecord) (APIKeyRecord, error)
 	// Get returns the record with the given ID of the given identity.
 	Get(ctx context.Context, identityID, id uuid.UUID) (APIKeyRecord, error)
-	// GetByHash returns the record with the given key hash, whatever its identity.
-	GetByHash(ctx context.Context, keyHash []byte) (APIKeyRecord, error)
+	// GetByHash returns the record with the given key hash, whatever its identity, and whether that identity
+	// is disabled.
+	GetByHash(ctx context.Context, keyHash []byte) (CredentialRecord, error)
 	// ListAll returns all records of the given identity, ordered by creation time.
 	ListAll(ctx context.Context, identityID uuid.UUID) ([]APIKeyRecord, error)
 	// UpdateLastUsed sets the last use of the record with the given ID. A record that no longer
@@ -70,12 +71,19 @@ func (r *PostgresAPIKeyRepository) Get(ctx context.Context, identityID, id uuid.
 	return rec, nil
 }
 
-// GetByHash returns the record with the given key hash, whatever its identity.
-func (r *PostgresAPIKeyRepository) GetByHash(ctx context.Context, keyHash []byte) (APIKeyRecord, error) {
-	var rec APIKeyRecord
-	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+keyColumns+` FROM api_keys WHERE key_hash = $1`, keyHash)
+// GetByHash returns the record with the given key hash, whatever its identity, and whether that identity is
+// disabled, in one query. It reads the identities table of the identity feature.
+func (r *PostgresAPIKeyRepository) GetByHash(ctx context.Context, keyHash []byte) (CredentialRecord, error) {
+	var rec CredentialRecord
+	err := r.querier(ctx).GetContext(ctx, &rec, `
+		SELECT `+keyColumns+`,
+			(SELECT i.disabled_at IS NOT NULL FROM identities i WHERE i.id = identity_id) AS identity_disabled
+		FROM api_keys
+		WHERE key_hash = $1`,
+		keyHash,
+	)
 	if err != nil {
-		return APIKeyRecord{}, fmt.Errorf("get api key by hash: %w", translateError(err))
+		return CredentialRecord{}, fmt.Errorf("get api key by hash: %w", translateError(err))
 	}
 
 	return rec, nil

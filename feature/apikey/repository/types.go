@@ -19,3 +19,11 @@ type APIKeyRecord struct {
 	CreatedBy  uuid.UUID  `db:"created_by"`
 	CreatedAt  time.Time  `db:"created_at"`
 }
+
+// CredentialRecord is what authenticating a request with an API key needs to know: the key's record, and
+// whether its identity is disabled.
+type CredentialRecord struct {
+	APIKeyRecord
+
+	IdentityDisabled bool `db:"identity_disabled"`
+}

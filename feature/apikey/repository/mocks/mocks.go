@@ -185,22 +185,22 @@ func (_c *MockAPIKeyRepository_Get_Call) RunAndReturn(run func(ctx context.Conte
 }
 
 // GetByHash provides a mock function for the type MockAPIKeyRepository
-func (_mock *MockAPIKeyRepository) GetByHash(ctx context.Context, keyHash []byte) (repository.APIKeyRecord, error) {
+func (_mock *MockAPIKeyRepository) GetByHash(ctx context.Context, keyHash []byte) (repository.CredentialRecord, error) {
 	ret := _mock.Called(ctx, keyHash)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetByHash")
 	}
 
-	var r0 repository.APIKeyRecord
+	var r0 repository.CredentialRecord
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, []byte) (repository.APIKeyRecord, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []byte) (repository.CredentialRecord, error)); ok {
 		return returnFunc(ctx, keyHash)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, []byte) repository.APIKeyRecord); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []byte) repository.CredentialRecord); ok {
 		r0 = returnFunc(ctx, keyHash)
 	} else {
-		r0 = ret.Get(0).(repository.APIKeyRecord)
+		r0 = ret.Get(0).(repository.CredentialRecord)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, []byte) error); ok {
 		r1 = returnFunc(ctx, keyHash)
@@ -240,12 +240,12 @@ func (_c *MockAPIKeyRepository_GetByHash_Call) Run(run func(ctx context.Context,
 	return _c
 }
 
-func (_c *MockAPIKeyRepository_GetByHash_Call) Return(aPIKeyRecord repository.APIKeyRecord, err error) *MockAPIKeyRepository_GetByHash_Call {
-	_c.Call.Return(aPIKeyRecord, err)
+func (_c *MockAPIKeyRepository_GetByHash_Call) Return(credentialRecord repository.CredentialRecord, err error) *MockAPIKeyRepository_GetByHash_Call {
+	_c.Call.Return(credentialRecord, err)
 	return _c
 }
 
-func (_c *MockAPIKeyRepository_GetByHash_Call) RunAndReturn(run func(ctx context.Context, keyHash []byte) (repository.APIKeyRecord, error)) *MockAPIKeyRepository_GetByHash_Call {
+func (_c *MockAPIKeyRepository_GetByHash_Call) RunAndReturn(run func(ctx context.Context, keyHash []byte) (repository.CredentialRecord, error)) *MockAPIKeyRepository_GetByHash_Call {
 	_c.Call.Return(run)
 	return _c
 }
