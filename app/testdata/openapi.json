@@ -8715,7 +8715,7 @@
           "Packages"
         ],
         "summary": "Get the dependencies of a package",
-        "description": "Returns the dependencies that a package states, such as the packages that it needs and those it conflicts with, read from its file. Whoever may read the package may read them. They aren't checked against the packages of the repository.",
+        "description": "Returns the dependencies that a package states, such as the packages that it needs and those it conflicts with, read from its file. They aren't checked against the packages of the repository. They need the action package:readDependencies, since they can reveal fields of the package that the caller may not read: an rpm provides its own name and version.",
         "operationId": "getPackageDependencies",
         "parameters": [
           {
@@ -8767,6 +8767,30 @@
                   "properties": {
                     "status": {
                       "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A problem of one of these types:\n\n- Forbidden: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 403
                     },
                     "type": {
                       "enum": [
@@ -11967,7 +11991,7 @@
               "properties": {
                 "kind": {
                   "type": "string",
-                  "description": "The kind, named after the deb field or the rpm tag that states it: preDepends, depends, breaks and replaces only for deb, requires, supplements and obsoletes only for rpm, the others for both.",
+                  "description": "The kind, named after the deb field or the rpm tag that states it: preDepends, depends, breaks and replaces only for deb, requires, supplements and obsoletes only for rpm, the others for both. An rpm's Requires(missingok), which may be missing, is in recommends.",
                   "enum": [
                     "preDepends",
                     "depends",
@@ -12213,6 +12237,7 @@
               "type": "string",
               "enum": [
                 "package:delete",
+                "package:readDependencies",
                 "package:download",
                 "package:publish",
                 "package:unpublish"

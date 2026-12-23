@@ -73,7 +73,8 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 			"that it needs, recommends or suggests, those that it conflicts with or replaces, and those that it " +
 			"provides. Use it to find out what installing a package pulls in, or why it can't be installed. " +
 			packageTerm + "The dependencies are the package's own words: they aren't checked against the packages " +
-			"of the repository, which package_list finds by name. The output holds all of them at once. " + notFound,
+			"of the repository, which package_list finds by name. The output holds all of them at once. " + notFound +
+			"Fails with forbidden if the policies allow you to read the package, but not its dependencies.",
 		Kind: mcpserver.Read,
 	}, t.listDependencies)
 	reg.Add(mcpserver.Tool{

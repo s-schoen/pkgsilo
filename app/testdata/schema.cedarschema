@@ -102,6 +102,7 @@ action "repository:update:description" in ["repository:update"] appliesTo { prin
 action "repository:update:signingKeyId" in ["repository:update"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "package:read" in ["read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:delete" appliesTo { principal: Identity, resource: Package, context: {} };
+action "package:readDependencies" in ["read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:download" in ["read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:publish" appliesTo { principal: Identity, resource: Package, context: { distribution: String } };
 action "package:unpublish" appliesTo { principal: Identity, resource: Package, context: { distribution: String } };

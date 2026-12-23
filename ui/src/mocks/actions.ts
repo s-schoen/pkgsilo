@@ -77,6 +77,7 @@ export const allActions: ReadonlyArray<string> = [
   "repository:update:signingKeyId",
   "package:read",
   "package:delete",
+  "package:readDependencies",
   "package:download",
   "package:publish",
   "package:unpublish",

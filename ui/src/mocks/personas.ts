@@ -116,8 +116,8 @@ export function repositoryActions(
 }
 
 // The allowedActions of a package with this id, as actor reads it, in a repository with
-// distributions and published into published: the admin may do everything, the others only
-// download it. As the API lists them, package:publish needs a distribution of the repository to
+// distributions and published into published: the admin may do everything, the others only read its
+// dependencies and download it. As the API lists them, package:publish needs a distribution of the repository to
 // publish into, and package:unpublish one that the package is in.
 export function packageActions(
   actor: Actor,

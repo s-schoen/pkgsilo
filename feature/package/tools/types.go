@@ -159,7 +159,7 @@ type PackageDependenciesOutput struct {
 
 // DependencyGroupOutput holds the dependencies of one kind.
 type DependencyGroupOutput struct {
-	Kind  DependencyKind `json:"kind" jsonschema:"The kind, named after the deb field or the rpm tag that states it: preDepends, depends, breaks and replaces only for deb, requires, supplements and obsoletes only for rpm, the others for both."`
+	Kind  DependencyKind `json:"kind" jsonschema:"The kind, named after the deb field or the rpm tag that states it: preDepends, depends, breaks and replaces only for deb, requires, supplements and obsoletes only for rpm, the others for both. An rpm's Requires(missingok), which may be missing, is in recommends."`
 	Items []string       `json:"items" jsonschema:"The dependencies as the package's format writes them, in the package's order: such as libc6 (>= 2.34) or default-mta | mail-transport-agent, whose alternatives | separates, for deb, and hello >= 1:2.10 for rpm. Never empty."`
 }
 

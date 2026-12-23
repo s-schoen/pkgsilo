@@ -108,7 +108,9 @@ func TestTools_AllowedActions(t *testing.T) {
 
 	mcp, _ := newTestClient(t)
 
-	enum := []any{"package:delete", "package:download", "package:publish", "package:unpublish"}
+	enum := []any{
+		"package:delete", "package:readDependencies", "package:download", "package:publish", "package:unpublish",
+	}
 	assert.Equal(t, enum, mcp.OutputSchema("package_get").Properties["allowedActions"].Items.Enum)
 	assert.Equal(t, enum,
 		mcp.OutputSchema("package_list").Properties["items"].Items.Properties["allowedActions"].Items.Enum)
@@ -463,8 +465,8 @@ func TestTools_ServiceErrors(t *testing.T) {
 			})
 		}
 	}
-	// The errors of a publication.
-	publicationErrors := map[string]struct {
+	// The errors that only some of the tools answer with.
+	toolErrors := map[string]struct {
 		err  error
 		want *mcpserver.ToolError
 	}{
@@ -476,6 +478,12 @@ func TestTools_ServiceErrors(t *testing.T) {
 		},
 		"package_unpublish not published": {
 			err: fmt.Errorf("unpublish package: %w", service.ErrPackageNotPublished), want: errPackageNotPublished,
+		},
+		"package_list_dependencies forbidden": {
+			err: fmt.Errorf("get package dependencies: %w", authz.ErrDenied), want: mcpserver.ErrForbidden,
+		},
+		"package_delete forbidden": {
+			err: fmt.Errorf("delete package: %w", authz.ErrDenied), want: mcpserver.ErrForbidden,
 		},
 		"package_publish forbidden": {
 			err: fmt.Errorf("publish package: %w", authz.ErrDenied), want: mcpserver.ErrForbidden,
@@ -493,7 +501,7 @@ func TestTools_ServiceErrors(t *testing.T) {
 			err: fmt.Errorf("update publications: %w", authz.ErrDenied), want: mcpserver.ErrForbidden,
 		},
 	}
-	for name, tt := range publicationErrors {
+	for name, tt := range toolErrors {
 		tool := strings.Fields(name)[0]
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -503,13 +511,6 @@ func TestTools_ServiceErrors(t *testing.T) {
 			mcp.Call(tool, calls[tool].args).AssertToolError(tt.want)
 		})
 	}
-	t.Run("package_delete forbidden", func(t *testing.T) {
-		t.Parallel()
-		mcp, svc := newTestClient(t)
-		calls["package_delete"].expect(svc, fmt.Errorf("delete package: %w", authz.ErrDenied))
-
-		mcp.Call("package_delete", getArgs).AssertToolError(mcpserver.ErrForbidden)
-	})
 }
 
 // keyID is the ID of an expired signing key that the service names.

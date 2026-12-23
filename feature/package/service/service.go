@@ -55,7 +55,9 @@ type PackageService interface {
 	Get(ctx context.Context, actor, repositoryID, id uuid.UUID) (Package, error)
 	// Dependencies returns the dependencies that the package with the given ID of the repository states, grouped by
 	// kind in the order of DependencyKinds, without the kinds that it has none of. It reads them from the package's
-	// file, and needs no more than reading the package: neither package:download nor an action of their own.
+	// file. It needs package:readDependencies, but not package:download, and reveals what the dependencies say
+	// about the package, such as the name and version that an rpm provides, even if the actor may not read those
+	// fields.
 	Dependencies(ctx context.Context, actor, repositoryID, id uuid.UUID) ([]DependencyGroup, error)
 	// Download opens the file of the package with the given ID of the repository. It needs package:download,
 	// and reveals the file's name and size to an actor that may download it, even if it may not read those
@@ -257,9 +259,17 @@ func (s *packageService) Dependencies(
 		return nil, fmt.Errorf("get package dependencies: %w", err)
 	}
 
-	_, format, err := s.getReadable(ctx, decider, actor, repositoryID, id)
+	rec, format, err := s.getReadable(ctx, decider, actor, repositoryID, id)
 	if err != nil {
 		return nil, fmt.Errorf("get package dependencies: %w", err)
+	}
+
+	can, err := decider.Can(actionReadDependencies, toResource(rec))
+	if err != nil {
+		return nil, fmt.Errorf("get package dependencies: check readDependencies: %w", err)
+	}
+	if !can {
+		return nil, fmt.Errorf("get package dependencies: %w", authz.ErrDenied)
 	}
 
 	file, err := s.files.Open(ctx, repositoryID, id)

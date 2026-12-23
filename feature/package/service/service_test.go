@@ -99,10 +99,11 @@ var (
 		Attributes: map[string]string{"name": "hello", "version": "1:2.10-3", "architecture": "amd64"},
 	}
 
-	createAction    = authz.NewAction("package:create")
-	downloadAction  = authz.NewAction("package:download", "read")
-	publishAction   = authz.NewAction("package:publish").WithContext("distribution")
-	unpublishAction = authz.NewAction("package:unpublish").WithContext("distribution")
+	createAction           = authz.NewAction("package:create")
+	readDependenciesAction = authz.NewAction("package:readDependencies", "read")
+	downloadAction         = authz.NewAction("package:download", "read")
+	publishAction          = authz.NewAction("package:publish").WithContext("distribution")
+	unpublishAction        = authz.NewAction("package:unpublish").WithContext("distribution")
 
 	errDB = errors.New("connection refused")
 )
@@ -718,7 +719,7 @@ func TestPackageService_Get_HiddenPublications(t *testing.T) {
 }
 
 // TestPackageService_Dependencies checks that the dependencies come from the package's file, with no decision but the
-// package's read, and that reading them doesn't count as an upload.
+// package's read and package:readDependencies, and that reading them doesn't count as an upload.
 func TestPackageService_Dependencies(t *testing.T) {
 	t.Parallel()
 	deb := packagetest.NewDeb("hello", "1.0", "amd64")
@@ -742,6 +743,7 @@ func TestPackageService_Dependencies(t *testing.T) {
 			// The mocks fail the test on any other decision.
 			svc := newTestServiceWith(t, authorizer)
 			svc.expectReadable(decider)
+			decider.EXPECT().Can(readDependenciesAction, storedResource).Return(true, nil)
 			content := newFile(tt.deb.Build(t))
 			svc.files.EXPECT().Open(mock.Anything, repositoryID, stored.ID).Return(content, nil)
 
@@ -765,6 +767,7 @@ func TestPackageService_Dependencies_Broken(t *testing.T) {
 	authorizer, decider := newDeciding(t)
 	svc := newTestServiceWith(t, authorizer)
 	svc.expectReadable(decider)
+	decider.EXPECT().Can(readDependenciesAction, storedResource).Return(true, nil)
 	content := newFile([]byte("broken"))
 	svc.files.EXPECT().Open(mock.Anything, repositoryID, stored.ID).Return(content, nil)
 
@@ -774,6 +777,20 @@ func TestPackageService_Dependencies_Broken(t *testing.T) {
 	_, invalid := errors.AsType[*InvalidPackageError](err)
 	assert.False(t, invalid)
 	assert.True(t, content.closed)
+}
+
+func TestPackageService_Dependencies_Denied(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	// The mocks fail the test if the file is opened.
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	decider.EXPECT().Can(readDependenciesAction, storedResource).Return(false, nil)
+
+	_, err := svc.Dependencies(t.Context(), actor, repositoryID, stored.ID)
+
+	require.ErrorIs(t, err, authz.ErrDenied)
+	assert.NotErrorIs(t, err, ErrPackageNotFound)
 }
 
 // TestDependencyKinds pins the names, which are part of the API.
@@ -1278,6 +1295,7 @@ func TestPackageService_TranslatesRepositoryErrors(t *testing.T) {
 	dependencies := func(t *testing.T, svc *testService, decider *authzmocks.MockDecider, repoErr error) error {
 		t.Helper()
 		svc.expectReadable(decider)
+		decider.EXPECT().Can(readDependenciesAction, storedResource).Return(true, nil)
 		svc.files.EXPECT().Open(mock.Anything, repositoryID, stored.ID).Return(nil, repoErr)
 		_, err := svc.Dependencies(t.Context(), actor, repositoryID, stored.ID)
 		return err
@@ -1423,19 +1441,23 @@ func TestPackageService_AuthorizationFails(t *testing.T) {
 		require.ErrorIs(t, err, errDecision)
 		assert.True(t, received.discarded)
 	})
-	// The download decision, after the read was allowed.
-	t.Run("download no download decision", func(t *testing.T) {
-		t.Parallel()
-		authorizer, decider := newDeciding(t)
-		svc := newTestServiceWith(t, authorizer)
-		svc.expectReadable(decider)
-		decider.EXPECT().Can(downloadAction, storedResource).Return(false, errDecision)
+	// The method's own decision, after the read was allowed.
+	for name, action := range map[string]authz.Action{
+		"dependencies": readDependenciesAction, "download": downloadAction,
+	} {
+		t.Run(name+" no decision after the read", func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectReadable(decider)
+			decider.EXPECT().Can(action, storedResource).Return(false, errDecision)
 
-		err := all["download"](svc.packageService)
+			err := all[name](svc.packageService)
 
-		require.ErrorIs(t, err, errDecision)
-		assert.NotErrorIs(t, err, authz.ErrDenied)
-	})
+			require.ErrorIs(t, err, errDecision)
+			assert.NotErrorIs(t, err, authz.ErrDenied)
+		})
+	}
 }
 
 // TestPackageService_Upload_Published checks that an upload into distributions decides package:publish on the new
