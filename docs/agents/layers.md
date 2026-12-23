@@ -94,7 +94,12 @@ err := s.tx.Run(ctx, func(ctx context.Context) error {
 
 ## Logging
 
-The handler logs, through its injected logger.
+The handler logs its unexpected errors, through its injected logger.
+The service logs every change of stored state, through its own: one line at info level per changed object, after the commit, and none for a change that was denied, failed, was rolled back or wrote nothing.
+The line names the actor as `identity_id`, and the object by its ID (such as `group_id`) and a readable name, since a deleted object leaves nothing else to look it up by; an identity that is changed rather than acting is the `target_identity_id`.
+It never holds a password, a key or a hash.
+`feature/group/service` is an example, and its `log_test.go` tests the lines; the messages are listed for operators in `docs/operators.md`, so add a new one there.
+A service that a caller runs inside its own transaction, as `app/identity.go` does, gets a discarding logger, and the caller logs after its commit.
 Shared `core` packages log nothing, except `authn.Require`, which logs rejected and failed authentications, and `core/mcpserver`, which logs the unexpected errors of tools and MCP methods.
 Bugs such as an unencodable response or a misconfigured validation rule panic, and the router's recoverer logs them with the request ID.
 
