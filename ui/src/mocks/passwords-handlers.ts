@@ -81,8 +81,8 @@ function checkSet(
 
 // The handlers of the password endpoints over passwords, for the mock API of `task ui:dev:mock`, as
 // session's actor: a password that the actor may not read answers like a missing one, and a write
-// that it may not do 403, as the API's do. Setting or deleting the password of the signed-in
-// identity signs it out, as the API ends every session of the identity. Each identity must be one
+// that it may not do 403, as the API's do. Setting or deleting a password ends every
+// session of its identity, as the API does, which signs out the signed-in one. Each identity must be one
 // of identities'; me in a path stands for the actor.
 export function createPasswordsHandlers(
   passwords: PasswordsStore,
@@ -102,13 +102,6 @@ export function createPasswordsHandlers(
     const identityId = id === "me" ? actor().id : id;
     const identity = identities.get(identityId);
     return identity.ok ? { ok: true, id: identityId } : identity;
-  };
-
-  // Ends the session if the identity with this id is the signed-in one.
-  const endSessionsOf = (identityId: string) => {
-    if (identityId === actor().id) {
-      session.signOut();
-    }
   };
 
   return [
@@ -152,7 +145,7 @@ export function createPasswordsHandlers(
       const record = passwords.set(identity.id, String(body.value.newPassword));
       // The response holds what actor may read, before its session may end.
       const response = passwordResponse(identity.id, record);
-      endSessionsOf(identity.id);
+      session.endAll(identity.id);
       return HttpResponse.json({ data: response });
     }),
 
@@ -171,7 +164,7 @@ export function createPasswordsHandlers(
         return problemResponse(forbidden);
       }
       passwords.remove(identity.id);
-      endSessionsOf(identity.id);
+      session.endAll(identity.id);
       return new HttpResponse(null, { status: 204 });
     }),
   ];
