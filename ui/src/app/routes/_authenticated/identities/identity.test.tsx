@@ -513,7 +513,94 @@ describe("/identities/$id", () => {
     expect(screen.getByRole("heading", { level: 1, name: "grace" })).toBeInTheDocument();
   });
 
-  it("doesn't offer to delete the signed-in identity", async () => {
+  it("disables the identity after asking, and enables it at once", async () => {
+    const bodies: Array<PatchIdentityRequest> = [];
+    const enabled: IdentityResponse = { ...grace, disabled: false, disabledAt: null };
+    server.use(
+      ...signedIn(),
+      listIdentities([ada, enabled]),
+      http.patch("/api/v1/identities/:id", async ({ request }) => {
+        const body = (await request.json()) as PatchIdentityRequest;
+        bodies.push(body);
+        const disabledAt =
+          body.disabled === true ? new Date(Date.now() - 2 * hour).toISOString() : null;
+        return HttpResponse.json({ data: { ...enabled, ...body, disabledAt } });
+      }),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/identities/${grace.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "grace" });
+    expect(screen.queryByText(m.identityDisabled())).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: m.identityActions() }));
+    expect(screen.queryByRole("menuitem", { name: m.identityEnable() })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("menuitem", { name: m.identityDisable() }));
+    const title = m.identityDisableTitle({ name: "grace" });
+    const dialog = await screen.findByRole("alertdialog", { name: title });
+    expect(within(dialog).getByText(m.identityDisableDescription())).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: m.identityDisableConfirm() }));
+
+    expect(await screen.findByText(m.identityDisableDone({ name: "grace" }))).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog", { name: title })).not.toBeInTheDocument();
+    });
+    expect(bodies).toEqual([{ disabled: true }]);
+    // The badge and the sidebar's row.
+    expect(within(property(m.identityDisabledAt())).getByRole("img")).toHaveTextContent(
+      "2 hours ago",
+    );
+    expect(screen.getAllByText(m.identityDisabled())).toHaveLength(2);
+
+    await user.click(screen.getByRole("button", { name: m.identityActions() }));
+    await user.click(await screen.findByRole("menuitem", { name: m.identityEnable() }));
+
+    expect(await screen.findByText(m.identityEnableDone({ name: "grace" }))).toBeInTheDocument();
+    expect(bodies).toEqual([{ disabled: true }, { disabled: false }]);
+    expect(screen.queryByText(m.identityDisabled())).not.toBeInTheDocument();
+  });
+
+  it("keeps the identity enabled and the dialog open when disabling fails", async () => {
+    server.use(
+      ...signedIn(),
+      listIdentities([ada, { ...grace, disabled: false, disabledAt: null }]),
+      patchProblem(500, "about:blank", "Internal Server Error"),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/identities/${grace.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "grace" });
+    await user.click(screen.getByRole("button", { name: m.identityActions() }));
+    await user.click(await screen.findByRole("menuitem", { name: m.identityDisable() }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: m.identityDisableTitle({ name: "grace" }),
+    });
+    await user.click(within(dialog).getByRole("button", { name: m.identityDisableConfirm() }));
+
+    expect(await screen.findByText(m.identityDisableFailed())).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
+    expect(screen.queryByText(m.identityDisabled())).not.toBeInTheDocument();
+  });
+
+  it("keeps the identity disabled when enabling is denied", async () => {
+    const disabledAt = new Date(Date.now() - 2 * hour).toISOString();
+    server.use(
+      ...signedIn(),
+      listIdentities([ada, { ...grace, disabled: true, disabledAt }]),
+      patchProblem(403, "about:blank", "Forbidden"),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/identities/${grace.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "grace" });
+    await user.click(screen.getByRole("button", { name: m.identityActions() }));
+    await user.click(await screen.findByRole("menuitem", { name: m.identityEnable() }));
+
+    expect(await screen.findByText(m.identityEnableForbidden())).toBeInTheDocument();
+    expect(screen.getAllByText(m.identityDisabled())).toHaveLength(2);
+  });
+
+  it("doesn't offer to delete or disable the signed-in identity", async () => {
     server.use(...signedIn(), listIdentities(), getPassword(ada.updatedAt ?? ""));
     const user = userEvent.setup();
     renderRoute(`/identities/${ada.id}`);
@@ -525,6 +612,8 @@ describe("/identities/$id", () => {
       await screen.findByRole("menuitem", { name: m.identityPasswordReset() }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: m.identityDelete() })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: m.identityDisable() })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: m.identityEnable() })).not.toBeInTheDocument();
   });
 
   it("resets another identity's password from its menu, and shows the new one", async () => {
