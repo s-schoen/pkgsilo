@@ -18,3 +18,11 @@ type SessionRecord struct {
 	ClientIP  *string `db:"client_ip"`
 	UserAgent string  `db:"user_agent"`
 }
+
+// CredentialRecord is what authenticating a request with a session needs to know: the session's record, and
+// whether its identity is disabled.
+type CredentialRecord struct {
+	SessionRecord
+
+	IdentityDisabled bool `db:"identity_disabled"`
+}

@@ -16,13 +16,15 @@ import (
 type SessionRepository interface {
 	// Insert stores a new record and returns it as stored, but only while the password of its identity still
 	// has the hash passwordHash, which its login verified, so that a session can't outlast a change of that
-	// password. It returns ErrPasswordChanged if the password was changed or deleted since, or the identity
-	// was deleted.
+	// password, and only while the identity is enabled. It returns ErrPasswordChanged if the password was
+	// changed or deleted since, or the identity was deleted, and ErrIdentityDisabled if only the identity was
+	// disabled since.
 	Insert(ctx context.Context, rec SessionRecord, passwordHash string) (SessionRecord, error)
 	// Get returns the record with the given ID of the given identity.
 	Get(ctx context.Context, identityID, id uuid.UUID) (SessionRecord, error)
-	// GetByHash returns the record with the given token hash, whatever its identity.
-	GetByHash(ctx context.Context, tokenHash []byte) (SessionRecord, error)
+	// GetByHash returns the record with the given token hash, whatever its identity, and whether that identity
+	// is disabled.
+	GetByHash(ctx context.Context, tokenHash []byte) (CredentialRecord, error)
 	// UpdateLastSeen sets the last use of the record with the given ID. A record that no longer exists is
 	// not an error: its session ended while it was in use.
 	UpdateLastSeen(ctx context.Context, id uuid.UUID, lastSeenAt time.Time) error
@@ -59,24 +61,28 @@ func NewPostgresSessionRepository(db database.Querier) *PostgresSessionRepositor
 }
 
 // Insert stores a new record and returns it as stored, but only while the password of its identity still has
-// the hash passwordHash, in one statement. It reads the passwords table of the password feature, and locks the
-// password's row until it's done: a change of the password that comes first leaves another hash, and one that
-// comes later waits for the session and then ends it with the identity's other sessions.
+// the hash passwordHash and the identity is enabled, in one statement. It reads the identities and passwords
+// tables of the identity and password features, and locks both rows until it's done: a change of the password or
+// a disabling that comes first is seen, and one that comes later waits for the session and then ends it with the
+// identity's other sessions. The lock that the foreign key takes on the identity isn't enough, since it lets an
+// update of disabled_at pass. The identity is locked first, as a delete of the identity does, which cascades to
+// the password, so that the two can't deadlock.
 func (r *PostgresSessionRepository) Insert(
 	ctx context.Context, rec SessionRecord, passwordHash string,
 ) (SessionRecord, error) {
 	var stored SessionRecord
 	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO sessions (`+sessionColumns+`)
-		SELECT $1, $2, $3, $4, $5, $6, $7, $8 FROM passwords
-		WHERE identity_id = $2 AND hash = $9
-		FOR SHARE
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8 FROM identities i
+		JOIN passwords p ON p.identity_id = i.id
+		WHERE i.id = $2 AND i.disabled_at IS NULL AND p.hash = $9
+		FOR SHARE OF i, p
 		RETURNING `+selectColumns,
 		rec.ID, rec.IdentityID, rec.TokenHash, rec.CreatedAt, rec.LastSeenAt, rec.ExpiresAt, rec.ClientIP,
 		rec.UserAgent, passwordHash,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return SessionRecord{}, fmt.Errorf("insert session: %w", ErrPasswordChanged)
+		return SessionRecord{}, fmt.Errorf("insert session: %w", r.insertRefusal(ctx, rec.IdentityID, passwordHash))
 	}
 	if err != nil {
 		return SessionRecord{}, fmt.Errorf("insert session: %w", err)
@@ -97,12 +103,19 @@ func (r *PostgresSessionRepository) Get(ctx context.Context, identityID, id uuid
 	return rec, nil
 }
 
-// GetByHash returns the record with the given token hash, whatever its identity.
-func (r *PostgresSessionRepository) GetByHash(ctx context.Context, tokenHash []byte) (SessionRecord, error) {
-	var rec SessionRecord
-	err := r.querier(ctx).GetContext(ctx, &rec, `SELECT `+selectColumns+` FROM sessions WHERE token_hash = $1`, tokenHash)
+// GetByHash returns the record with the given token hash, whatever its identity, and whether that identity is
+// disabled, in one query. It reads the identities table of the identity feature.
+func (r *PostgresSessionRepository) GetByHash(ctx context.Context, tokenHash []byte) (CredentialRecord, error) {
+	var rec CredentialRecord
+	err := r.querier(ctx).GetContext(ctx, &rec, `
+		SELECT `+selectColumns+`,
+			(SELECT i.disabled_at IS NOT NULL FROM identities i WHERE i.id = identity_id) AS identity_disabled
+		FROM sessions
+		WHERE token_hash = $1`,
+		tokenHash,
+	)
 	if err != nil {
-		return SessionRecord{}, fmt.Errorf("get session by hash: %w", translateError(err))
+		return CredentialRecord{}, fmt.Errorf("get session by hash: %w", translateError(err))
 	}
 
 	return rec, nil
@@ -165,6 +178,31 @@ func (r *PostgresSessionRepository) DeleteExpired(ctx context.Context, now, idle
 	}
 
 	return nil
+}
+
+// insertRefusal returns why Insert stored nothing: ErrIdentityDisabled if the password of the identity still has
+// the hash passwordHash and the identity is disabled, and ErrPasswordChanged otherwise. Only a login that loses
+// a race against a disabling or a change of the password needs this query.
+func (r *PostgresSessionRepository) insertRefusal(
+	ctx context.Context, identityID uuid.UUID, passwordHash string,
+) error {
+	var disabled bool
+	err := r.querier(ctx).GetContext(ctx, &disabled, `
+		SELECT EXISTS (
+			SELECT FROM identities i
+			JOIN passwords p ON p.identity_id = i.id
+			WHERE i.id = $1 AND i.disabled_at IS NOT NULL AND p.hash = $2
+		)`,
+		identityID, passwordHash,
+	)
+	if err != nil {
+		return fmt.Errorf("find out why nothing was stored: %w", err)
+	}
+	if disabled {
+		return ErrIdentityDisabled
+	}
+
+	return ErrPasswordChanged
 }
 
 // querier returns the transaction in ctx, or the repository's db outside one.

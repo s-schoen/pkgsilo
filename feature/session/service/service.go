@@ -37,14 +37,15 @@ const (
 // that no policy can block a logout. Get and Delete see only the actor's own sessions.
 type SessionService interface {
 	// Login checks the input's username and password and returns a new session of their identity, with its
-	// token. It first ends every expired session, and the session of the input's presented token. It returns
-	// a *RejectedError whose reason is ErrUnknownCredentials or ErrInvalidPassword if the username and
-	// password aren't accepted, which includes a password that's changed while it's checked, so that no
-	// session outlasts a change of its password. It isn't authorized, since a request has no actor before it
-	// logs in. Its errors never hold the username, the password or a token.
+	// token. It first ends every expired session, and the session of the input's presented token. It returns a
+	// *RejectedError whose reason is ErrUnknownCredentials, ErrInvalidPassword or ErrDisabledIdentity if the
+	// username and password aren't accepted, which includes a password that's changed and an identity that's
+	// disabled while they're checked, so that no session outlasts either. It isn't authorized, since a request
+	// has no actor before it logs in. Its errors never hold the username, the password or a token.
 	Login(ctx context.Context, in LoginInput) (CreatedSession, error)
 	// Authenticate returns the session that the presented token belongs to and records its use. It returns
-	// an error wrapping ErrMalformedToken, ErrUnknownToken or ErrExpiredSession if the token isn't accepted.
+	// an error wrapping ErrMalformedToken, ErrUnknownToken, ErrExpiredSession or ErrDisabledIdentity if the
+	// token isn't accepted.
 	// Its errors never hold the token. It isn't authorized, since a request has no actor before it's
 	// authenticated.
 	Authenticate(ctx context.Context, token string) (AuthenticatedSession, error)
@@ -119,6 +120,11 @@ func (s *sessionService) Login(ctx context.Context, in LoginInput) (CreatedSessi
 		return CreatedSession{}, fmt.Errorf("log in: %w",
 			&RejectedError{IdentityID: verified.IdentityID, Reason: ErrInvalidPassword})
 	}
+	if errors.Is(err, repository.ErrIdentityDisabled) {
+		// The identity was disabled since its password was verified.
+		return CreatedSession{}, fmt.Errorf("log in: %w",
+			&RejectedError{IdentityID: verified.IdentityID, Reason: ErrDisabledIdentity})
+	}
 	if err != nil {
 		return CreatedSession{}, fmt.Errorf("log in: %w", err)
 	}
@@ -166,6 +172,10 @@ func (s *sessionService) Authenticate(ctx context.Context, token string) (Authen
 	if !now.Before(rec.ExpiresAt) || !now.Before(rec.LastSeenAt.Add(s.lifetimes.IdleTimeout)) {
 		return AuthenticatedSession{}, fmt.Errorf("session %s: %w", rec.ID, ErrExpiredSession)
 	}
+	if rec.IdentityDisabled {
+		return AuthenticatedSession{}, fmt.Errorf("session %s of identity %s: %w",
+			rec.ID, rec.IdentityID, ErrDisabledIdentity)
+	}
 
 	if now.Sub(rec.LastSeenAt) >= lastSeenInterval {
 		if err := s.repo.UpdateLastSeen(ctx, rec.ID, now); err != nil {
@@ -209,8 +219,11 @@ func translateVerifyError(err error) error {
 	}
 
 	reason := ErrInvalidPassword
-	if errors.Is(rejected.Reason, passwordservice.ErrUnknownCredentials) {
+	switch {
+	case errors.Is(rejected.Reason, passwordservice.ErrUnknownCredentials):
 		reason = ErrUnknownCredentials
+	case errors.Is(rejected.Reason, passwordservice.ErrDisabledIdentity):
+		reason = ErrDisabledIdentity
 	}
 
 	return &RejectedError{IdentityID: rejected.IdentityID, Reason: reason}

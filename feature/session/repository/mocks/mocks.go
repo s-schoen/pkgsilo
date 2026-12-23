@@ -362,22 +362,22 @@ func (_c *MockSessionRepository_Get_Call) RunAndReturn(run func(ctx context.Cont
 }
 
 // GetByHash provides a mock function for the type MockSessionRepository
-func (_mock *MockSessionRepository) GetByHash(ctx context.Context, tokenHash []byte) (repository.SessionRecord, error) {
+func (_mock *MockSessionRepository) GetByHash(ctx context.Context, tokenHash []byte) (repository.CredentialRecord, error) {
 	ret := _mock.Called(ctx, tokenHash)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetByHash")
 	}
 
-	var r0 repository.SessionRecord
+	var r0 repository.CredentialRecord
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, []byte) (repository.SessionRecord, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []byte) (repository.CredentialRecord, error)); ok {
 		return returnFunc(ctx, tokenHash)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, []byte) repository.SessionRecord); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []byte) repository.CredentialRecord); ok {
 		r0 = returnFunc(ctx, tokenHash)
 	} else {
-		r0 = ret.Get(0).(repository.SessionRecord)
+		r0 = ret.Get(0).(repository.CredentialRecord)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, []byte) error); ok {
 		r1 = returnFunc(ctx, tokenHash)
@@ -417,12 +417,12 @@ func (_c *MockSessionRepository_GetByHash_Call) Run(run func(ctx context.Context
 	return _c
 }
 
-func (_c *MockSessionRepository_GetByHash_Call) Return(sessionRecord repository.SessionRecord, err error) *MockSessionRepository_GetByHash_Call {
-	_c.Call.Return(sessionRecord, err)
+func (_c *MockSessionRepository_GetByHash_Call) Return(credentialRecord repository.CredentialRecord, err error) *MockSessionRepository_GetByHash_Call {
+	_c.Call.Return(credentialRecord, err)
 	return _c
 }
 
-func (_c *MockSessionRepository_GetByHash_Call) RunAndReturn(run func(ctx context.Context, tokenHash []byte) (repository.SessionRecord, error)) *MockSessionRepository_GetByHash_Call {
+func (_c *MockSessionRepository_GetByHash_Call) RunAndReturn(run func(ctx context.Context, tokenHash []byte) (repository.CredentialRecord, error)) *MockSessionRepository_GetByHash_Call {
 	_c.Call.Return(run)
 	return _c
 }

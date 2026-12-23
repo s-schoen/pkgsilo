@@ -197,6 +197,11 @@ func TestHandler_Login_Rejected(t *testing.T) {
 			rejected: &service.RejectedError{IdentityID: apitest.Actor, Reason: service.ErrInvalidPassword},
 			reason:   "invalid",
 		},
+		{
+			name:     "disabled",
+			rejected: &service.RejectedError{IdentityID: apitest.Actor, Reason: service.ErrDisabledIdentity},
+			reason:   "disabled",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
