@@ -523,6 +523,32 @@ export const PropertyPreviewWithoutLink = meta.story({
   },
 });
 
+// The title of a row without a link has the card of its column's preview too, where there's content
+// for the row: the name of the first key, not of the others.
+export const TitlePreview = meta.story({
+  args: {
+    getRowHref: undefined,
+    columns: columns.map((column) =>
+      column.meta?.placement === "title"
+        ? {
+            ...column,
+            preview: { content: (key: ApiKey) => (key.id === "k1" ? key.name : undefined) },
+          }
+        : column,
+    ),
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const name = canvas.getByText("ci-publish");
+    await expect(canvas.getByText("backup-mirror").closest("button")).toBeNull();
+    await userEvent.click(canvasElement);
+
+    await userEvent.hover(name);
+
+    const card = await screen.findByRole("dialog", {}, { timeout: 2000 });
+    await expect(card).toHaveTextContent("ci-publish");
+  },
+});
+
 // The arrow keys reach the chips from the row; the focus opens a chip's card after the same delay
 // as the pointer, Escape closes it, and Enter on a chip without a link of its own opens the row.
 export const PropertyPreviewWithKeyboard = meta.story({

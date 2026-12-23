@@ -105,6 +105,8 @@ export type DataTableFeatures = typeof dataTableFeatures;
 // What a property's preview card shows below the column's label, and what a click on its chip does.
 // Every property chip of a column with a label has a card that names the column; without
 // preview.href or preview.onAction, a click on the chip opens the row, as a click beside it does.
+// On the title's column, the title of a row without a link has the card, such as for a text that the
+// row cuts short, as long as content returns something for the row.
 export type DataTablePreview<TData extends RowData> = {
   // More about the row's value, such as its owner's name and picture. It renders only while the
   // card is open, so it may load what it shows.
