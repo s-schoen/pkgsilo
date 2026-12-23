@@ -21,6 +21,13 @@ export type Upload = { format: RepositoryResponseFormat; size: number; sha256: s
 // that the repository had (200).
 export type Uploaded = { package: PackageRecord; created: boolean };
 
+// Which packages, by id, a distribution gets and loses in one step.
+export type PublicationChange = {
+  distribution: string;
+  publish: ReadonlyArray<string>;
+  unpublish: ReadonlyArray<string>;
+};
+
 // The packages of the repositories and their publications, as the API stores them, in the order
 // they were uploaded. Whether a repository or a distribution exists, and who may do what, the
 // handlers check (packages-handlers.ts).
@@ -49,6 +56,9 @@ export type PackagesStore = {
   publish: (repositoryId: string, id: string, distribution: string) => StoreResult<undefined>;
   // Takes the package out of the distribution, package-not-published if it isn't there.
   unpublish: (repositoryId: string, id: string, distribution: string) => StoreResult<undefined>;
+  // Publishes the packages of publish into the distribution and takes those of unpublish out of it, as
+  // publish and unpublish do for one, or changes nothing if one of them fails.
+  updatePublications: (repositoryId: string, change: PublicationChange) => StoreResult<undefined>;
   // Drops the packages of a deleted repository.
   removeRepository: (repositoryId: string) => void;
   // Drops the publications of a deleted distribution; its packages stay in the pool.
@@ -225,6 +235,26 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
       result.value.distributions = result.value.distributions.filter(
         (name) => name !== distribution,
       );
+      return { ok: true, value: undefined };
+    },
+
+    updatePublications: (repositoryId, { distribution, publish, unpublish }) => {
+      const missing = [...publish, ...unpublish].some((id) => find(repositoryId, id) === undefined);
+      if (missing) {
+        return { ok: false, problem: packageNotFound };
+      }
+      const isPublished = (id: string) =>
+        find(repositoryId, id)?.distributions.includes(distribution) === true;
+      if (!unpublish.every(isPublished)) {
+        return { ok: false, problem: packageNotPublished };
+      }
+      for (const pkg of packages) {
+        if (publish.includes(pkg.id)) {
+          pkg.distributions = merge(pkg.distributions, [distribution]);
+        } else if (unpublish.includes(pkg.id)) {
+          pkg.distributions = pkg.distributions.filter((name) => name !== distribution);
+        }
+      }
       return { ok: true, value: undefined };
     },
 
