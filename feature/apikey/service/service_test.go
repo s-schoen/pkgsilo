@@ -811,7 +811,8 @@ func TestAPIKeyService_Authenticate(t *testing.T) {
 			svc, repo := newTestService(t)
 			rec := stored
 			rec.ExpiresAt, rec.LastUsedAt = tt.expiresAt, tt.lastUsedAt
-			repo.EXPECT().GetByHash(mock.Anything, svc.hash(presentedKey)).Return(rec, nil)
+			repo.EXPECT().GetByHash(mock.Anything, svc.hash(presentedKey)).
+				Return(repository.CredentialRecord{APIKeyRecord: rec}, nil)
 			if tt.wantUpdate {
 				// The mock fails the test on an update that isn't expected.
 				repo.EXPECT().UpdateLastUsed(mock.Anything, stored.ID, now).Return(nil)
@@ -844,7 +845,7 @@ func TestAPIKeyService_Authenticate_UnknownKey(t *testing.T) {
 	t.Parallel()
 	svc, repo := newTestService(t)
 	repo.EXPECT().GetByHash(mock.Anything, svc.hash(presentedKey)).
-		Return(repository.APIKeyRecord{}, fmt.Errorf("get api key by hash: %w", repository.ErrNotFound))
+		Return(repository.CredentialRecord{}, fmt.Errorf("get api key by hash: %w", repository.ErrNotFound))
 
 	_, err := svc.Authenticate(t.Context(), presentedKey)
 
@@ -861,12 +862,43 @@ func TestAPIKeyService_Authenticate_ExpiredKey(t *testing.T) {
 			rec := stored
 			rec.ExpiresAt = &expiry
 			// An expired key's use isn't recorded: the mock fails the test on UpdateLastUsed.
-			repo.EXPECT().GetByHash(mock.Anything, svc.hash(presentedKey)).Return(rec, nil)
+			repo.EXPECT().GetByHash(mock.Anything, svc.hash(presentedKey)).
+				Return(repository.CredentialRecord{APIKeyRecord: rec}, nil)
 
 			_, err := svc.Authenticate(t.Context(), presentedKey)
 
 			require.ErrorIs(t, err, ErrExpiredKey)
 			assert.Contains(t, err.Error(), stored.ID.String(), "the logs must tell which API key expired")
+			assert.NotContains(t, err.Error(), presentedKey)
+		})
+	}
+}
+
+func TestAPIKeyService_Authenticate_DisabledIdentity(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		expiresAt *time.Time
+		want      error
+	}{
+		{name: "valid key", want: ErrDisabledIdentity},
+		{name: "expired key", expiresAt: &now, want: ErrExpiredKey},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc, repo := newTestService(t)
+			rec := stored
+			rec.ExpiresAt, rec.LastUsedAt = tt.expiresAt, nil
+			// The key's use isn't recorded: the mock fails the test on UpdateLastUsed.
+			repo.EXPECT().GetByHash(mock.Anything, svc.hash(presentedKey)).
+				Return(repository.CredentialRecord{APIKeyRecord: rec, IdentityDisabled: true}, nil)
+
+			got, err := svc.Authenticate(t.Context(), presentedKey)
+
+			assert.Equal(t, AuthenticatedKey{}, got)
+			require.ErrorIs(t, err, tt.want)
+			assert.Contains(t, err.Error(), stored.ID.String(), "the logs must tell which API key was rejected")
 			assert.NotContains(t, err.Error(), presentedKey)
 		})
 	}
@@ -878,7 +910,7 @@ func TestAPIKeyService_Authenticate_Errors(t *testing.T) {
 	t.Run("lookup fails", func(t *testing.T) {
 		t.Parallel()
 		svc, repo := newTestService(t)
-		repo.EXPECT().GetByHash(mock.Anything, mock.Anything).Return(repository.APIKeyRecord{}, errDB)
+		repo.EXPECT().GetByHash(mock.Anything, mock.Anything).Return(repository.CredentialRecord{}, errDB)
 
 		_, err := svc.Authenticate(t.Context(), presentedKey)
 
@@ -889,7 +921,8 @@ func TestAPIKeyService_Authenticate_Errors(t *testing.T) {
 		svc, repo := newTestService(t)
 		rec := stored
 		rec.LastUsedAt = nil
-		repo.EXPECT().GetByHash(mock.Anything, mock.Anything).Return(rec, nil)
+		repo.EXPECT().GetByHash(mock.Anything, mock.Anything).
+			Return(repository.CredentialRecord{APIKeyRecord: rec}, nil)
 		repo.EXPECT().UpdateLastUsed(mock.Anything, stored.ID, now).Return(errDB)
 
 		_, err := svc.Authenticate(t.Context(), presentedKey)
@@ -906,7 +939,8 @@ func TestAPIKeyService_Authenticate_NotAuthorized(t *testing.T) {
 	svc, repo := newTestServiceWith(t, authzmocks.NewMockAuthorizer(t))
 	rec := stored
 	rec.ExpiresAt, rec.LastUsedAt = nil, &now
-	repo.EXPECT().GetByHash(mock.Anything, svc.hash(presentedKey)).Return(rec, nil)
+	repo.EXPECT().GetByHash(mock.Anything, svc.hash(presentedKey)).
+		Return(repository.CredentialRecord{APIKeyRecord: rec}, nil)
 
 	_, err := svc.Authenticate(t.Context(), presentedKey)
 

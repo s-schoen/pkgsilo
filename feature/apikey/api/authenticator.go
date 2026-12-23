@@ -64,6 +64,8 @@ func authenticateKey(r *http.Request, svc service.APIKeyService, presented strin
 		return authn.Principal{}, fmt.Errorf("%w: %w", authn.ErrUnknownCredentials, err)
 	case errors.Is(err, service.ErrExpiredKey):
 		return authn.Principal{}, fmt.Errorf("%w: %w", authn.ErrExpiredCredentials, err)
+	case errors.Is(err, service.ErrDisabledIdentity):
+		return authn.Principal{}, fmt.Errorf("%w: %w", authn.ErrDisabledCredentials, err)
 	default:
 		return authn.Principal{}, fmt.Errorf("authenticate api key: %w", err)
 	}

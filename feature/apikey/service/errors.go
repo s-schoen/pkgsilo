@@ -20,6 +20,8 @@ var (
 	ErrUnknownKey = errors.New("unknown key")
 	// ErrExpiredKey is returned when a presented key belongs to an API key that has expired.
 	ErrExpiredKey = errors.New("expired key")
+	// ErrDisabledIdentity is returned when a presented key belongs to an API key whose identity is disabled.
+	ErrDisabledIdentity = errors.New("disabled identity")
 )
 
 // translateError replaces the errors of the repository and of the owner loader with their domain errors.

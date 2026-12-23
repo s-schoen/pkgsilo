@@ -148,7 +148,24 @@ func TestPostgresAPIKeyRepository_GetByHash(t *testing.T) {
 	got, err := repo.GetByHash(t.Context(), rec.KeyHash)
 	require.NoError(t, err)
 
-	assert.Equal(t, rec, got)
+	assert.Equal(t, CredentialRecord{APIKeyRecord: rec}, got)
+}
+
+func TestPostgresAPIKeyRepository_GetByHash_DisabledIdentity(t *testing.T) {
+	t.Parallel()
+	repo, db := newTestRepo(t)
+	rec := insertRecord(t, repo, insertIdentity(t, db))
+	other := insertRecord(t, repo, insertIdentity(t, db))
+	_, err := db.ExecContext(t.Context(), `UPDATE identities SET disabled_at = $2 WHERE id = $1`, rec.IdentityID, baseTime)
+	require.NoError(t, err)
+
+	got, err := repo.GetByHash(t.Context(), rec.KeyHash)
+	require.NoError(t, err)
+	assert.Equal(t, CredentialRecord{APIKeyRecord: rec, IdentityDisabled: true}, got)
+
+	enabled, err := repo.GetByHash(t.Context(), other.KeyHash)
+	require.NoError(t, err)
+	assert.False(t, enabled.IdentityDisabled, "another identity stays enabled")
 }
 
 func TestPostgresAPIKeyRepository_GetByHash_NotFound(t *testing.T) {
