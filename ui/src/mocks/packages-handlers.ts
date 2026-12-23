@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 
 import { packageOverviewOf } from "@/mocks/package-overview.ts";
+import { fixedDependencies } from "@/mocks/packages-data.ts";
 import { createPackagesStore, packageNotFound } from "@/mocks/packages-store.ts";
 import { isAllowed, packageActions } from "@/mocks/personas.ts";
 import { forbiddenWith, invalidBody, memberPointer, problemResponse } from "@/mocks/problems.ts";
@@ -20,6 +21,7 @@ const overviewPath = "*/api/v1/packages/overview";
 const collectionPath = "*/api/v1/repositories/:id/packages";
 const publicationsPath = `${collectionPath}/publications`;
 const resourcePath = `${collectionPath}/:packageId`;
+const dependenciesPath = `${resourcePath}/dependencies`;
 const filePath = `${resourcePath}/file`;
 const distributionPath = `${resourcePath}/distributions/:name`;
 
@@ -307,6 +309,14 @@ export function createPackagesHandlers(
       }
       const result = packages.remove(params.id, params.packageId);
       return result.ok ? new HttpResponse(null, { status: 204 }) : problemResponse(result.problem);
+    }),
+
+    // Reading the package is enough, as in the API: its dependencies have no action of their own.
+    http.get<PackageParams>(dependenciesPath, ({ params }) => {
+      const pkg = readPackage(params);
+      return pkg.ok
+        ? HttpResponse.json({ data: { dependencies: fixedDependencies.get(pkg.value.id) ?? [] } })
+        : problemResponse(pkg.problem);
     }),
 
     http.get<PackageParams>(filePath, ({ params }) => {

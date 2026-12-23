@@ -1,6 +1,7 @@
 import { adminId, idOf } from "@/mocks/identities-data.ts";
 import { fixedRepositories } from "@/mocks/repositories-data.ts";
 
+import type { PackageDependenciesResponseDependenciesItem } from "@/api/gen/client/model/packageDependenciesResponseDependenciesItem.ts";
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
 import type { RepositoryResponseFormat } from "@/api/gen/client/model/repositoryResponseFormat.ts";
 
@@ -228,6 +229,55 @@ export const fixedPackages: ReadonlyArray<PackageRecord> = [
     createdAt: "2026-10-20T16:10:00Z",
   }),
 ];
+
+// The dependencies that the fixed packages state, by package id, grouped as the API groups them: of
+// both formats, a kind with more than the page shows at once (openssl-tools), and none for a
+// package that's missing here, as an uploaded one is.
+export const fixedDependencies: ReadonlyMap<
+  string,
+  Array<PackageDependenciesResponseDependenciesItem>
+> = new Map([
+  ["00000000-0000-4000-8000-000000000501", [{ kind: "depends", items: ["libc6 (>= 2.34)"] }]],
+  [
+    "00000000-0000-4000-8000-000000000502",
+    [
+      { kind: "preDepends", items: ["dpkg (>= 1.19.0)"] },
+      { kind: "depends", items: ["libc6 (>= 2.34)", "default-mta | mail-transport-agent"] },
+      { kind: "suggests", items: ["hello-doc"] },
+      { kind: "breaks", items: ["hello-traditional (<< 2.9)"] },
+      { kind: "replaces", items: ["hello-traditional"] },
+      { kind: "provides", items: ["greeter (= 2.10)"] },
+    ],
+  ],
+  [
+    "00000000-0000-4000-8000-000000000507",
+    [
+      {
+        kind: "requires",
+        items: [
+          "/usr/bin/bash",
+          "ca-certificates",
+          "coreutils",
+          "libc.so.6(GLIBC_2.34)(64bit)",
+          "libcrypto.so.3()(64bit)",
+          "libcrypto.so.3(OPENSSL_3.0.0)(64bit)",
+          "libssl.so.3()(64bit)",
+          "libssl.so.3(OPENSSL_3.0.0)(64bit)",
+          "openssl-libs >= 1:3.0.7",
+          "p11-kit-trust",
+          "rtld(GNU_HASH)",
+          "sed",
+        ],
+      },
+      { kind: "recommends", items: ["(gnutls-utils if gnutls)"] },
+      { kind: "obsoletes", items: ["cert-tools < 3"] },
+      {
+        kind: "provides",
+        items: ["openssl-tools = 3.0.7-27.el9", "openssl-tools(x86-64) = 3.0.7-27.el9"],
+      },
+    ],
+  ],
+]);
 
 // The parts of a version: its epoch, and the rest, compared piece by piece.
 function splitEpoch(version: string): [number, string] {
