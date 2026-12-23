@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ActionMenu } from "@/components/ui/menu";
 import { repositoryPackagesCollection } from "@/features/packages/api/repository-packages-collection.ts";
+import { PackageDependencies } from "@/features/packages/components/package-dependencies.tsx";
 import { PackageDistributions } from "@/features/packages/components/package-distributions.tsx";
 import { PackageProperties } from "@/features/packages/components/package-properties.tsx";
 import { useDeletePackages } from "@/features/packages/hooks/use-delete-packages.ts";
@@ -34,8 +35,8 @@ const route = getRouteApi("/_authenticated/repositories/$id_/packages/$packageId
 
 // A package's page, at /repositories/<id>/packages/<packageId>, from repositoriesCollection and
 // repositoryPackagesCollection, which the route's loader has loaded: its name and version as the
-// title, its summary and description below it, its distributions, and its properties in the
-// sidebar. A package or a repository that isn't there, since it doesn't exist or the actor can't
+// title, its summary and description below it, its distributions, its dependencies, and its
+// properties in the sidebar. A package or a repository that isn't there, since it doesn't exist or the actor can't
 // read it, is a page that doesn't exist. The breadcrumbs lead to the repositories, where the actor
 // may list them, and to the repository's page, which opens on its Packages tab.
 export function PackagePage() {
@@ -76,13 +77,15 @@ type PackageDetailsProps = {
   onDeletingChange: (pkg: PackageResponse | undefined) => void;
 };
 
-// The page of a package that's there: its header, title, description, distributions and sidebar.
+// The page of a package that's there: its header, title, description, distributions,
+// dependencies and sidebar.
 function PackageDetails({ repository, pkg, onDeletingChange }: PackageDetailsProps) {
   const repositoryPermissions = useRepositoryPermissions();
   const { canReadDistributions } = repositoryPermissions.of(repository);
   const { canDelete, canDownload, canPublish, canUnpublish } = usePackagePermissions().of(pkg);
   const descriptionId = useId();
   const distributionsId = useId();
+  const dependenciesId = useId();
   const label = packageLabel(pkg);
   const { distributions } = pkg;
   const hasDescription =
@@ -155,6 +158,12 @@ function PackageDetails({ repository, pkg, onDeletingChange }: PackageDetailsPro
             />
           </section>
         )}
+        <section className={styles.section} aria-labelledby={dependenciesId}>
+          <h2 id={dependenciesId} className={styles.heading}>
+            {m.packageDependencies()}
+          </h2>
+          <PackageDependencies repositoryId={repository.id} packageId={pkg.id} />
+        </section>
       </DetailLayout>
     </>
   );

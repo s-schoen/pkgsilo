@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { PackageResponseAllowedActionsItem } from "@/api/gen/client/model/packageResponseAllowedActionsItem.ts";
 import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
+import { getGetPackageDependenciesMockHandler } from "@/api/gen/client/packages/packages.msw.ts";
 import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/repositories.msw.ts";
 import { getListSigningKeysMockHandler } from "@/api/gen/client/signing-keys/signing-keys.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
@@ -66,6 +67,8 @@ let stored: Array<PackageResponse> = [];
 // The names of the repository's distributions that the API has.
 let distributionNames: Array<string> = [];
 
+const dependenciesPath = "/api/v1/repositories/:id/packages/:packageId/dependencies";
+
 // Answers with a problem of this status and type.
 function problem(status: number, type = "about:blank") {
   return HttpResponse.json(
@@ -74,8 +77,8 @@ function problem(status: number, type = "about:blank") {
   );
 }
 
-// The API's lists: the repository, the identities, its distributions (distributionNames), and its
-// packages (stored), whose requests it records.
+// The API's lists: the repository, the identities, its distributions (distributionNames), the
+// dependencies of every package, and its packages (stored), whose requests it records.
 function lists(requests: Array<string> = []) {
   return [
     getListRepositoriesMockHandler({
@@ -96,6 +99,9 @@ function lists(requests: Array<string> = []) {
         pagination: { offset: 0, limit: 100, nextOffset: null },
       }),
     ),
+    getGetPackageDependenciesMockHandler({
+      data: { dependencies: [{ kind: "depends", items: ["libc6 (>= 2.34)"] }] },
+    }),
     http.get("/api/v1/repositories/:id/packages", ({ request }) => {
       requests.push(request.url);
       return HttpResponse.json({
@@ -249,6 +255,61 @@ describe("/repositories/$id/packages/$packageId", () => {
     expect(stable).toHaveTextContent("2 days ago");
     expect(testing).not.toHaveTextContent(testIdentity.displayName);
     expect(screen.getByRole("button", { name: m.packageActions() })).toBeInTheDocument();
+  });
+
+  it("shows the package's dependencies, which it requests once", async () => {
+    const requested: Array<string> = [];
+    server.use(...signedIn(), ...lists());
+    server.use(
+      http.get(dependenciesPath, ({ request }) => {
+        requested.push(new URL(request.url).pathname);
+        return HttpResponse.json({
+          data: {
+            dependencies: [
+              { kind: "depends", items: ["libc6 (>= 2.34)", "zlib1g"] },
+              { kind: "provides", items: ["greeter"] },
+            ],
+          },
+        });
+      }),
+    );
+    renderRoute(path);
+
+    await findTitle();
+    const section = within(screen.getByRole("region", { name: m.packageDependencies() }));
+    const depends = await section.findByRole("list", { name: m.packageDependenciesDepends() });
+    expect(
+      within(depends)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["libc6 (>= 2.34)", "zlib1g"]);
+    expect(section.getByRole("list", { name: m.packageDependenciesProvides() })).toHaveTextContent(
+      "greeter",
+    );
+    expect(requested).toEqual([`/api/v1${path}/dependencies`]);
+  });
+
+  it("shows the page while the dependencies still load, and when they fail to", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(...signedIn(), ...lists());
+    server.use(
+      http.get(dependenciesPath, async () => {
+        await answered;
+        return problem(500);
+      }),
+    );
+    renderRoute(path);
+
+    await findTitle();
+    const section = within(screen.getByRole("region", { name: m.packageDependencies() }));
+    expect(section.getByRole("progressbar", { name: m.loading() })).toBeInTheDocument();
+
+    answer();
+    expect(await section.findByRole("alert")).toHaveTextContent(m.packageDependenciesFailed());
+    expect(await findDistributions()).toEqual(["stable", "testing"]);
   });
 
   it("links the breadcrumbs to the repositories and to the repository", async () => {
