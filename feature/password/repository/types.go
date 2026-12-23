@@ -21,4 +21,6 @@ type CredentialsRecord struct {
 	IdentityID uuid.UUID `db:"identity_id"`
 	// Hash is the hash of the identity's password, nil for an identity without a password.
 	Hash *string `db:"hash"`
+	// Disabled tells that the identity is disabled, so that it can't log in even with the right password.
+	Disabled bool `db:"disabled"`
 }

@@ -31,6 +31,12 @@ func expectCredentials(repo *mocks.MockPasswordRepository, hash *string) {
 		Return(repository.CredentialsRecord{IdentityID: identityID, Hash: hash}, nil)
 }
 
+// expectDisabledCredentials is like expectCredentials for a disabled identity.
+func expectDisabledCredentials(repo *mocks.MockPasswordRepository, hash *string) {
+	repo.EXPECT().GetCredentials(mock.Anything, "ada").
+		Return(repository.CredentialsRecord{IdentityID: identityID, Hash: hash, Disabled: true}, nil)
+}
+
 func TestVerifier_Verify(t *testing.T) {
 	t.Parallel()
 	// The mock fails the test on a rehash, which a current hash doesn't need.
@@ -80,6 +86,32 @@ func TestVerifier_Verify_Rejected(t *testing.T) {
 			password: "",
 			want:     RejectedError{IdentityID: identityID, Reason: ErrInvalidPassword},
 		},
+		{
+			name:     "disabled identity",
+			expect:   func(repo *mocks.MockPasswordRepository) { expectDisabledCredentials(repo, new(storedHash)) },
+			password: currentPassword,
+			want:     RejectedError{IdentityID: identityID, Reason: ErrDisabledIdentity},
+		},
+		{
+			name: "disabled identity with an outdated hash",
+			expect: func(repo *mocks.MockPasswordRepository) {
+				expectDisabledCredentials(repo, new(hashWith(outdatedParams)))
+			},
+			password: currentPassword,
+			want:     RejectedError{IdentityID: identityID, Reason: ErrDisabledIdentity},
+		},
+		{
+			name:     "wrong password of a disabled identity",
+			expect:   func(repo *mocks.MockPasswordRepository) { expectDisabledCredentials(repo, new(storedHash)) },
+			password: "wrong",
+			want:     RejectedError{IdentityID: identityID, Reason: ErrInvalidPassword},
+		},
+		{
+			name:     "no password of a disabled identity",
+			expect:   func(repo *mocks.MockPasswordRepository) { expectDisabledCredentials(repo, nil) },
+			password: currentPassword,
+			want:     RejectedError{IdentityID: identityID, Reason: ErrUnknownCredentials},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,10 +133,10 @@ func TestVerifier_Verify_Rejected(t *testing.T) {
 	}
 }
 
-// TestVerifier_Verify_UnknownStillHashes checks that a username without a password is checked with a hash too,
-// so that it takes as long as a wrong password: a canceled request fails before it hashes, instead of being
-// rejected.
-func TestVerifier_Verify_UnknownStillHashes(t *testing.T) {
+// TestVerifier_Verify_RejectedStillHashes checks that a username without a password, and one of a disabled
+// identity, is checked with a hash too, so that it takes as long as a wrong password: a canceled request fails
+// before it hashes, instead of being rejected.
+func TestVerifier_Verify_RejectedStillHashes(t *testing.T) {
 	t.Parallel()
 	tests := map[string]func(repo *mocks.MockPasswordRepository){
 		"unknown identity": func(repo *mocks.MockPasswordRepository) {
@@ -112,6 +144,9 @@ func TestVerifier_Verify_UnknownStillHashes(t *testing.T) {
 				fmt.Errorf("get credentials: %w", repository.ErrIdentityNotFound))
 		},
 		"no password": func(repo *mocks.MockPasswordRepository) { expectCredentials(repo, nil) },
+		"disabled identity": func(repo *mocks.MockPasswordRepository) {
+			expectDisabledCredentials(repo, new(storedHash))
+		},
 	}
 	for name, expect := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -125,6 +160,7 @@ func TestVerifier_Verify_UnknownStillHashes(t *testing.T) {
 
 			require.ErrorIs(t, err, context.Canceled)
 			require.NotErrorIs(t, err, ErrUnknownCredentials)
+			require.NotErrorIs(t, err, ErrDisabledIdentity)
 		})
 	}
 }

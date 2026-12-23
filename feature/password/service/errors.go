@@ -25,6 +25,9 @@ var (
 	ErrUnknownCredentials = errors.New("unknown credentials")
 	// ErrInvalidPassword is the reason of a rejection when the password doesn't match the identity's.
 	ErrInvalidPassword = errors.New("invalid password")
+	// ErrDisabledIdentity is the reason of a rejection when the password matches the identity's, but the
+	// identity is disabled.
+	ErrDisabledIdentity = errors.New("disabled identity")
 )
 
 // RejectedError reports that a username and password aren't accepted. It matches its Reason.
@@ -32,7 +35,7 @@ type RejectedError struct {
 	// IdentityID is the identity with the username, or the nil UUID if no identity has it. It's for the
 	// logs only: the request isn't authenticated as it.
 	IdentityID uuid.UUID
-	// Reason is ErrUnknownCredentials or ErrInvalidPassword.
+	// Reason is ErrUnknownCredentials, ErrInvalidPassword or ErrDisabledIdentity.
 	Reason error
 }
 

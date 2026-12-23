@@ -249,6 +249,11 @@ func TestPostgresPasswordRepository_GetCredentials(t *testing.T) {
 	ada, grace := insertIdentity(t, db, "ada"), insertIdentity(t, db, "grace")
 	setRecord(t, repo, ada, "$argon2id$ada")
 	hash := "$argon2id$ada"
+	alan, edsger := insertIdentity(t, db, "alan"), insertIdentity(t, db, "edsger")
+	setRecord(t, repo, alan, hash)
+	_, err := db.ExecContext(t.Context(),
+		`UPDATE identities SET disabled_at = now() WHERE username IN ('alan', 'edsger')`)
+	require.NoError(t, err)
 
 	tests := []struct {
 		name     string
@@ -257,6 +262,14 @@ func TestPostgresPasswordRepository_GetCredentials(t *testing.T) {
 	}{
 		{name: "with a password", username: "ada", want: CredentialsRecord{IdentityID: ada, Hash: &hash}},
 		{name: "without a password", username: "grace", want: CredentialsRecord{IdentityID: grace}},
+		{
+			name: "disabled", username: "alan",
+			want: CredentialsRecord{IdentityID: alan, Hash: &hash, Disabled: true},
+		},
+		{
+			name: "disabled without a password", username: "edsger",
+			want: CredentialsRecord{IdentityID: edsger, Disabled: true},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

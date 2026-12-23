@@ -28,8 +28,8 @@ type PasswordRepository interface {
 	UpdateHash(ctx context.Context, identityID uuid.UUID, oldHash, newHash string) (bool, error)
 	// Delete removes the identity's password.
 	Delete(ctx context.Context, identityID uuid.UUID) error
-	// GetCredentials returns the identity with the given username and the hash of its password, if it has
-	// one. It returns ErrIdentityNotFound if no identity has the username.
+	// GetCredentials returns the identity with the given username, the hash of its password, if it has one,
+	// and whether the identity is disabled. It returns ErrIdentityNotFound if no identity has the username.
 	GetCredentials(ctx context.Context, username string) (CredentialsRecord, error)
 }
 
@@ -134,12 +134,12 @@ func (r *PostgresPasswordRepository) Delete(ctx context.Context, identityID uuid
 	return nil
 }
 
-// GetCredentials returns the identity with the given username and the hash of its password, if it has one.
-// One query tells both, so that the password can't change between them.
+// GetCredentials returns the identity with the given username, the hash of its password, if it has one, and
+// whether the identity is disabled. One query tells them all, so that none can change between them.
 func (r *PostgresPasswordRepository) GetCredentials(ctx context.Context, username string) (CredentialsRecord, error) {
 	var rec CredentialsRecord
 	err := r.querier(ctx).GetContext(ctx, &rec, `
-		SELECT i.id AS identity_id, p.hash FROM identities i
+		SELECT i.id AS identity_id, p.hash, i.disabled_at IS NOT NULL AS disabled FROM identities i
 		LEFT JOIN passwords p ON p.identity_id = i.id
 		WHERE i.username = $1`,
 		username,

@@ -12,13 +12,14 @@ import (
 // Verifier checks a username and password, as a login does. It's separate from PasswordService, since it
 // needs only the repository: the password service ends sessions, and the sessions need the verifier.
 type Verifier interface {
-	// Verify returns the identity with the username, and the hash of its password, if password is its
-	// password. Otherwise, it returns a *RejectedError whose reason is ErrUnknownCredentials, for no identity
-	// with the username or an identity without a password, or ErrInvalidPassword, for a wrong password. It
-	// takes about as long in every case, so that the response time doesn't reveal which usernames exist. A
-	// password whose hash has outdated parameters is rehashed once it's verified; a rehash that fails doesn't
-	// fail Verify. It isn't authorized, since a request has no actor before it's authenticated. Its errors
-	// never hold the username or the password.
+	// Verify returns the identity with the username, and the hash of its password, if password is its password.
+	// Otherwise, it returns a *RejectedError whose reason is ErrUnknownCredentials, for no identity with the
+	// username or an identity without a password, ErrInvalidPassword, for a wrong password, or
+	// ErrDisabledIdentity, for the right password of a disabled identity. It takes about as long in every case,
+	// so that the response time doesn't reveal which usernames exist. A password whose hash has outdated
+	// parameters is rehashed once it's verified; a rehash that fails doesn't fail Verify. It isn't authorized,
+	// since a request has no actor before it's authenticated. Its errors never hold the username or the
+	// password.
 	Verify(ctx context.Context, username, password string) (Verified, error)
 }
 
@@ -52,6 +53,9 @@ func (v *verifier) Verify(ctx context.Context, username, password string) (Verif
 	}
 	if !match {
 		return Verified{}, &RejectedError{IdentityID: creds.IdentityID, Reason: ErrInvalidPassword}
+	}
+	if creds.Disabled {
+		return Verified{}, &RejectedError{IdentityID: creds.IdentityID, Reason: ErrDisabledIdentity}
 	}
 
 	verified := Verified{IdentityID: creds.IdentityID, PasswordHash: *creds.Hash}
