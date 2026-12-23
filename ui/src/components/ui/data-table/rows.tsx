@@ -272,7 +272,8 @@ function TreeRow<TData extends RowData>(props: RowProps<TData>) {
 // the properties that have a value. A
 // chip of a column with a label previews it on hover or focus (property-preview.tsx); Right and
 // Left move to it from the row, in the Tree's rows too, since a row without children of the tree
-// leaves those keys to its own focusable elements.
+// leaves those keys to its own focusable elements. A title that isn't a link previews its column in
+// the same way, where the preview has content for the row.
 function RowContent<TData extends RowData>({
   row,
   href,
@@ -286,6 +287,8 @@ function RowContent<TData extends RowData>({
   const title = titleCell
     ? flexRender(titleCell.column.columnDef.cell, titleCell.getContext())
     : null;
+  const titleColumn: DataTableColumnDef<TData> | undefined = titleCell?.column.columnDef;
+  const titlePreview = titleColumn?.preview;
   // A property whose value is missing, as a field that the API leaves out, shows no chip: an empty
   // one would still take the focus. A column without an accessor renders what its cell says.
   const properties = cellsAt("property").filter(
@@ -309,6 +312,14 @@ function RowContent<TData extends RowData>({
           <TitleLink href={href} onPlainClick={onRowAction && (() => onRowAction(row.original))}>
             {title}
           </TitleLink>
+        ) : titlePreview?.content?.(row.original) ? (
+          <PropertyPreview
+            label={titleColumn?.meta?.label?.() ?? ""}
+            preview={titlePreview}
+            row={row.original}
+          >
+            {title}
+          </PropertyPreview>
         ) : (
           title
         )}
