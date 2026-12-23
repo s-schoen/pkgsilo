@@ -43,7 +43,7 @@ const { canDelete, canEdit } = of(identity); // canEdit.username, canEdit.displa
 ```
 
 - It returns named booleans, and is the only place that holds the resource's action strings: `can` for what has no object, `allows` for an object's.
-- It folds in the UI's own business rules, so that the JSX reads `canDelete` whatever the reason: the signed-in identity can't delete or disable itself.
+- It folds in the UI's own business rules, so that the JSX reads `canDelete` whatever the reason: the signed-in identity can't delete or disable itself, and the current session can't be ended in the list.
 - "May create" means every required create field is allowed; an optional create field without its action hides its input.
 - It exports the create actions as a constant too, for the route guard of the "new" page, so that the route and the page agree.
 - Unit tests cover each boolean, a row without `allowedActions` and each business rule.
