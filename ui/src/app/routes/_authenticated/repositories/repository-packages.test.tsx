@@ -160,6 +160,25 @@ async function deleteSelected(
   await user.click(within(dialog).getByRole("button", { name: m.packageDelete() }));
 }
 
+// Opens the publish dialog for this package and chooses the distribution in it.
+async function choosePublish(
+  user: ReturnType<typeof userEvent.setup>,
+  row: PackageResponse,
+  distribution: string,
+) {
+  await findPackages();
+  await user.click(within(rowOf(row)).getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: m.packagesPublishTo() }));
+  const dialog = await screen.findByRole("dialog", { name: m.packagesPublishTitle({ count: 1 }) });
+  await user.click(publishDistributionSelect(dialog));
+  await user.click(await screen.findByRole("option", { name: distribution }));
+  return dialog;
+}
+
+function publishDistributionSelect(dialog: HTMLElement) {
+  return within(dialog).getByRole("button", { name: new RegExp(m.packagesPublishDistribution()) });
+}
+
 function rowIds(rows: Array<HTMLElement>) {
   return rows.map((row) => row.dataset.rowId);
 }
@@ -279,6 +298,56 @@ describe("/repositories/$id's packages", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(screen.getByText(m.dataTableSelected({ count: 2 }))).toBeInTheDocument();
+  });
+
+  it("loads the packages again after a publish", async () => {
+    distributionNames = ["trixie"];
+    const requests: Array<string> = [];
+    server.use(
+      ...signedIn(),
+      ...lists(requests),
+      http.post(
+        "/api/v1/repositories/:id/packages/publications",
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    const dialog = await choosePublish(user, curl, "trixie");
+    const loads = requests.length;
+    await user.click(within(dialog).getByRole("button", { name: m.packagePublish() }));
+
+    await waitFor(() => {
+      expect(requests.length).toBeGreaterThan(loads);
+    });
+  });
+
+  it("no longer offers a distribution to publish into that's gone", async () => {
+    distributionNames = ["bookworm", "trixie"];
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      http.post("/api/v1/repositories/:id/packages/publications", () =>
+        problem(404, "https://pkgsilo/problems/distribution-not-found"),
+      ),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    const dialog = await choosePublish(user, curl, "trixie");
+    distributionNames = ["bookworm"];
+    await user.click(within(dialog).getByRole("button", { name: m.packagePublish() }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      m.packagePublishDistributionMissing({ distribution: "trixie" }),
+    );
+    await user.click(publishDistributionSelect(dialog));
+    await waitFor(() => {
+      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+        "bookworm",
+      ]);
+    });
   });
 
   it.each([

@@ -52,6 +52,14 @@ function updatePublications(status = 204, type = "about:blank") {
   });
 }
 
+// Never answers the changes.
+function pendingPublications() {
+  return http.post("/api/v1/repositories/:id/packages/publications", async () => {
+    await delay("infinite");
+    return new HttpResponse(null, { status: 500 });
+  });
+}
+
 // The dialog, open at first, and a button that opens it again, as the list's action does.
 function OpenDialog(props: Omit<ComponentProps<typeof PublishPackagesDialog>, "isOpen">) {
   const [isOpen, setOpen] = useState(true);
@@ -195,15 +203,26 @@ export const Required = meta.story({
   },
 });
 
+// Cancel closes the dialog without a publish; opened again, no distribution is chosen.
+export const Cancel = meta.story({
+  play: async ({ args, canvas, userEvent }) => {
+    await shownDialog();
+    await choose(userEvent, "stable");
+    await userEvent.click(screen.getByRole("button", { name: m.cancel() }));
+    await expectClosed();
+    await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+    await expect(received).toEqual([]);
+
+    await userEvent.click(canvas.getByRole("button", { name: text.open }));
+    await shownDialog();
+    await expect(distributionSelect()).toHaveTextContent(m.packagesPublishDistributionChoose());
+  },
+});
+
 // While the packages are published, the button shows a spinner, and nothing closes the dialog.
 export const Publishing = meta.story({
   beforeEach: ({ msw }) => {
-    msw.use(
-      http.post("/api/v1/repositories/:id/packages/publications", async () => {
-        await delay("infinite");
-        return new HttpResponse(null, { status: 500 });
-      }),
-    );
+    msw.use(pendingPublications());
   },
   play: async ({ userEvent }) => {
     await publishInto(userEvent, "stable");
@@ -299,6 +318,45 @@ export const Failed = meta.story({
     await expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       m.packagesPublishFailed({ distribution: "stable" }),
     );
+  },
+});
+
+// The failure of the last publish is gone while the next one runs.
+export const Retry = meta.story({
+  beforeEach: ({ msw }) => {
+    msw.use(updatePublications(500));
+  },
+  play: async ({ msw, userEvent }) => {
+    await publishInto(userEvent, "stable");
+    const dialog = await shownDialog();
+    await expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+
+    msw.use(pendingPublications());
+    await userEvent.click(submitButton());
+    await waitFor(async () => {
+      await expect(submitButton()).toHaveAttribute("data-pending");
+    });
+    await expect(within(dialog).queryByRole("alert")).toBeNull();
+  },
+});
+
+// A session that has ended (401) shows nothing here, since the app leads to the sign-in page.
+export const Unauthorized = meta.story({
+  beforeEach: ({ msw }) => {
+    msw.use(updatePublications(401));
+  },
+  play: async ({ userEvent }) => {
+    await publishInto(userEvent, "stable");
+
+    await waitFor(async () => {
+      await expect(received).toEqual([publishBody("stable")]);
+      await expect(screen.getByRole("button", { name: m.cancel() })).toBeEnabled();
+    });
+    const dialog = await shownDialog();
+    await expect(within(dialog).queryByRole("alert")).toBeNull();
+    await expect(
+      screen.queryByText(m.packagesPublished({ count: 2, distribution: "stable" })),
+    ).toBeNull();
   },
 });
 
