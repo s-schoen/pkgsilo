@@ -4,6 +4,7 @@ import {
   deletePackage,
   getDownloadPackageUrl,
   getPackage,
+  getPackageDependencies,
   getUploadPackageUrl,
   listPackages,
   publishPackage,
@@ -88,6 +89,24 @@ const everyPackageAction = [
 describe("createPackagesHandlers", () => {
   beforeEach(() => {
     serveAs(admin);
+  });
+
+  it("answers a package's dependencies to whoever may read it, none for one that states none", async () => {
+    serveAs(reader);
+
+    const stated = await getPackageDependencies(internal.id, hello.id);
+    expect(stated.data.data.dependencies?.map(({ kind }) => kind)).toEqual([
+      "preDepends",
+      "depends",
+      "suggests",
+      "breaks",
+      "replaces",
+      "provides",
+    ]);
+    const none = await getPackageDependencies(internal.id, helloRc.id);
+    expect(none.data.data).toEqual({ dependencies: [] });
+    const { status } = await errorOf(getPackageDependencies(internal.id, unknownId));
+    expect(status).toBe(404);
   });
 
   it("lists a repository's packages in the API's order, with the actions that the admin may do", async () => {
