@@ -4,6 +4,7 @@
 package identity_test
 
 import (
+	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -954,4 +955,96 @@ func TestIdentities_MCP(t *testing.T) {
 
 	// 5. Create another ada.
 	mcp.Call("identity_create", `{"username":"ada","displayName":"Another Ada"}`).AssertToolError(errUsernameTaken)
+}
+
+// TestIdentities_DisabledCannotAuthenticate disables ada and tries every way to authenticate as her. A new
+// authentication method belongs in this test too:
+//
+//  1. Create ada with an API key, a password and a session, last seen five minutes ago. Each way in works: the key
+//     on the API, on MCP and on /repos, as X-API-Key and with Basic authentication, the session, and a login.
+//  2. Disable her in the database, and forget the last use of her key.
+//  3. Try each way again: 401.
+//  4. Read the key and the session in the database: neither use was recorded.
+//  5. Log in with a wrong password: the same 401 as with the right one.
+//  6. Enable her again: each way in works.
+func TestIdentities_DisabledCannotAuthenticate(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+	const (
+		password = "correct horse"
+		ping     = `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+		// missingFile answers 404 to every identity, and 401 only without a valid credential.
+		missingFile = "/repos/missing/key.asc"
+	)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := db.ExecContext(t.Context(), query, args...)
+		require.NoError(t, err)
+	}
+
+	// 1. Create ada.
+	ada, withKey := apptest.NewIdentity(api, "ada")
+	apptest.SetPassword(api, ada.ID, password)
+	session, withSession := apptest.LogIn(t, api, "ada", password)
+	lastSeenAt := time.Now().Add(-5 * time.Minute).Truncate(time.Microsecond)
+	basic := base64.StdEncoding.EncodeToString([]byte("token:" + withKey.Header().Get("X-Api-Key")))
+	withBasic := api.Anonymous().WithHeader("Authorization", "Basic "+basic)
+	logIn := func(password string) *apitest.Response {
+		return api.Anonymous().Post("/api/v1/sessions", `{"username":"ada","password":"`+password+`"}`)
+	}
+	ways := []struct {
+		name string
+		try  func() *apitest.Response
+		// status is the answer to an enabled identity.
+		status int
+	}{
+		{"key on the API", func() *apitest.Response { return withKey.Get(identitiesPath) }, http.StatusOK},
+		{"key on MCP", func() *apitest.Response {
+			return withKey.WithHeader("Accept", "application/json, text/event-stream").Post("/mcp", ping)
+		}, http.StatusOK},
+		{"key on /repos", func() *apitest.Response { return withKey.Get(missingFile) }, http.StatusNotFound},
+		{"Basic on /repos", func() *apitest.Response { return withBasic.Get(missingFile) }, http.StatusNotFound},
+		{"session", func() *apitest.Response { return withSession.Get(identitiesPath) }, http.StatusOK},
+		{"login", func() *apitest.Response { return logIn(password) }, http.StatusCreated},
+	}
+	assertAllWork := func() {
+		t.Helper()
+		for _, way := range ways {
+			assert.Equal(t, way.status, way.try().Code, way.name)
+		}
+	}
+	assertAllWork()
+
+	// 2. Disable her.
+	exec(`UPDATE identities SET disabled_at = now() WHERE id = $1`, ada.ID)
+	exec(`UPDATE api_keys SET last_used_at = NULL WHERE identity_id = $1`, ada.ID)
+	exec(`UPDATE sessions SET last_seen_at = $2 WHERE id = $1`, session.ID, lastSeenAt)
+
+	// 3. Try each way.
+	unauthorized := envelope.UnauthorizedProblem.New(envelope.Occurrence{})
+	for _, way := range ways {
+		t.Log(way.name)
+		way.try().AssertProblem(unauthorized)
+	}
+
+	// 4. Read the last uses.
+	var used bool
+	require.NoError(t, db.GetContext(t.Context(), &used,
+		`SELECT EXISTS (SELECT FROM api_keys WHERE identity_id = $1 AND last_used_at IS NOT NULL)`, ada.ID))
+	assert.False(t, used, "a rejected key isn't used")
+	var seenAt time.Time
+	require.NoError(t, db.GetContext(t.Context(), &seenAt, `SELECT last_seen_at FROM sessions WHERE id = $1`, session.ID))
+	assert.WithinDuration(t, lastSeenAt, seenAt, 0, "a rejected session isn't seen")
+
+	// 5. Log in with a wrong password.
+	right, wrong := logIn(password), logIn("wrong")
+	wrong.AssertProblem(unauthorized)
+	right.Header().Del("X-Request-ID")
+	wrong.Header().Del("X-Request-ID")
+	assert.Equal(t, right.Header(), wrong.Header())
+	assert.Equal(t, right.Body.String(), wrong.Body.String())
+
+	// 6. Enable her.
+	exec(`UPDATE identities SET disabled_at = NULL WHERE id = $1`, ada.ID)
+	assertAllWork()
 }
