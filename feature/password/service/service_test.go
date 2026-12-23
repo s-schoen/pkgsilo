@@ -17,6 +17,7 @@ import (
 	authzmocks "pkgsilo/core/authz/mocks"
 	"pkgsilo/feature/password/repository"
 	"pkgsilo/feature/password/repository/mocks"
+	"pkgsilo/test/loggertest"
 	"pkgsilo/test/servicetest"
 )
 
@@ -77,7 +78,10 @@ func newTestServiceWith(
 	owners.EXPECT().ReadableOwner(mock.Anything, mock.Anything, identityID).
 		Return(&authz.Owner{ID: identityID, Groups: identityGroups}, nil).Maybe()
 
-	return newPasswordService(repo, authorizer, owners, terminator, func() time.Time { return now }), repo, terminator
+	svc := newPasswordService(repo, authorizer, owners, terminator, loggertest.Discard(),
+		func() time.Time { return now })
+
+	return svc, repo, terminator
 }
 
 // failOwner makes the service's owner loader fail with err.

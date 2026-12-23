@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 	"uuid"
@@ -59,17 +60,23 @@ type GroupService interface {
 type groupService struct {
 	repo       repository.GroupRepository
 	authorizer authz.Authorizer
+	logger     *slog.Logger
 	now        func() time.Time
 }
 
 // NewGroupService returns a GroupService that stores groups and their members in repo and asks authorizer
-// what an actor may do.
-func NewGroupService(repo repository.GroupRepository, authorizer authz.Authorizer) GroupService {
-	return newGroupService(repo, authorizer, time.Now)
+// what an actor may do. It logs created, changed and deleted groups, and added and removed members, to logger,
+// with the actor.
+func NewGroupService(
+	repo repository.GroupRepository, authorizer authz.Authorizer, logger *slog.Logger,
+) GroupService {
+	return newGroupService(repo, authorizer, logger, time.Now)
 }
 
-func newGroupService(repo repository.GroupRepository, authorizer authz.Authorizer, now func() time.Time) *groupService {
-	return &groupService{repo: repo, authorizer: authorizer, now: now}
+func newGroupService(
+	repo repository.GroupRepository, authorizer authz.Authorizer, logger *slog.Logger, now func() time.Time,
+) *groupService {
+	return &groupService{repo: repo, authorizer: authorizer, logger: logger, now: now}
 }
 
 func (s *groupService) Create(ctx context.Context, actor uuid.UUID, in GroupInput) (Group, error) {
@@ -101,6 +108,7 @@ func (s *groupService) Create(ctx context.Context, actor uuid.UUID, in GroupInpu
 	if err != nil {
 		return Group{}, fmt.Errorf("create group: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "created group", logAttrs(actor, rec)...)
 
 	return toGroup.Map(rec, access), nil
 }
@@ -181,6 +189,7 @@ func (s *groupService) Replace(ctx context.Context, actor, id uuid.UUID, in Grou
 	if err != nil {
 		return Group{}, fmt.Errorf("replace group: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "changed group", logAttrs(actor, rec)...)
 
 	return toGroup.Map(rec, access), nil
 }
@@ -220,6 +229,7 @@ func (s *groupService) Patch(ctx context.Context, actor, id uuid.UUID, patch Gro
 	if err != nil {
 		return Group{}, fmt.Errorf("patch group: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "changed group", logAttrs(actor, rec)...)
 
 	return toGroup.Map(rec, access), nil
 }
@@ -230,13 +240,15 @@ func (s *groupService) Delete(ctx context.Context, actor, id uuid.UUID) error {
 		return fmt.Errorf("delete group: %w", err)
 	}
 
-	if err := s.checkAction(ctx, decider, id, actions.Delete()); err != nil {
+	rec, err := s.checkAction(ctx, decider, id, actions.Delete())
+	if err != nil {
 		return fmt.Errorf("delete group: %w", err)
 	}
 
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return fmt.Errorf("delete group: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "deleted group", logAttrs(actor, rec)...)
 
 	return nil
 }
@@ -249,7 +261,8 @@ func (s *groupService) AddMember(ctx context.Context, actor, groupID, identityID
 
 	// The action on the group comes before the identity, so that an actor who may not add members learns
 	// nothing about the identity.
-	if err := s.checkAction(ctx, decider, groupID, actionAddMember); err != nil {
+	group, err := s.checkAction(ctx, decider, groupID, actionAddMember)
+	if err != nil {
 		return fmt.Errorf("add group member: %w", err)
 	}
 
@@ -257,7 +270,7 @@ func (s *groupService) AddMember(ctx context.Context, actor, groupID, identityID
 		return fmt.Errorf("add group member: %w", err)
 	}
 
-	err = s.repo.InsertMember(ctx, repository.MemberRecord{
+	added, err := s.repo.InsertMember(ctx, repository.MemberRecord{
 		GroupID:    groupID,
 		IdentityID: identityID,
 		CreatedBy:  actor,
@@ -265,6 +278,10 @@ func (s *groupService) AddMember(ctx context.Context, actor, groupID, identityID
 	})
 	if err != nil {
 		return fmt.Errorf("add group member: %w", translateError(err))
+	}
+	if added {
+		s.logger.InfoContext(ctx, "added group member",
+			append(logAttrs(actor, group), "target_identity_id", identityID.String())...)
 	}
 
 	return nil
@@ -278,7 +295,7 @@ func (s *groupService) ListMembers(
 		return pagination.Page[Member]{}, fmt.Errorf("list group members: %w", err)
 	}
 
-	if err := s.checkAction(ctx, decider, groupID, actionReadMembers); err != nil {
+	if _, err := s.checkAction(ctx, decider, groupID, actionReadMembers); err != nil {
 		return pagination.Page[Member]{}, fmt.Errorf("list group members: %w", err)
 	}
 
@@ -304,7 +321,8 @@ func (s *groupService) RemoveMember(ctx context.Context, actor, groupID, identit
 	}
 
 	// Like adding, the action on the group comes before the identity.
-	if err := s.checkAction(ctx, decider, groupID, actionRemoveMember); err != nil {
+	group, err := s.checkAction(ctx, decider, groupID, actionRemoveMember)
+	if err != nil {
 		return fmt.Errorf("remove group member: %w", err)
 	}
 
@@ -316,8 +334,16 @@ func (s *groupService) RemoveMember(ctx context.Context, actor, groupID, identit
 	if err := s.repo.DeleteMember(ctx, groupID, identityID); err != nil {
 		return fmt.Errorf("remove group member: %w", translateError(err))
 	}
+	s.logger.InfoContext(ctx, "removed group member",
+		append(logAttrs(actor, group), "target_identity_id", identityID.String())...)
 
 	return nil
+}
+
+// logAttrs returns the attributes of a log line about the group of rec that the actor changed: the name tells
+// which group it was even after it's gone or renamed, which the request log can't.
+func logAttrs(actor uuid.UUID, rec repository.GroupRecord) []any {
+	return []any{"identity_id", actor.String(), "group_id", rec.ID.String(), "name", rec.Name}
 }
 
 // getReadable returns the record of the group with the given ID. It reports a group that the decider
@@ -341,25 +367,26 @@ func (s *groupService) getReadable(
 	return rec, nil
 }
 
-// checkAction checks that the decider allows the action on the group with the given ID, after reading it:
-// a group that it doesn't allow to read is reported like a missing one, and a denied action with
+// checkAction checks that the decider allows the action on the group with the given ID, after reading it, and
+// returns its record: a group that it doesn't allow to read is reported like a missing one, and a denied action with
 // authz.ErrDenied.
 func (s *groupService) checkAction(
 	ctx context.Context, decider authz.Decider, id uuid.UUID, action authz.Action,
-) error {
-	if _, err := s.getReadable(ctx, decider, id); err != nil {
-		return err
+) (repository.GroupRecord, error) {
+	rec, err := s.getReadable(ctx, decider, id)
+	if err != nil {
+		return repository.GroupRecord{}, err
 	}
 
 	can, err := decider.Can(action, toResource(id))
 	if err != nil {
-		return fmt.Errorf("check action: %w", err)
+		return repository.GroupRecord{}, fmt.Errorf("check action: %w", err)
 	}
 	if !can {
-		return authz.ErrDenied
+		return repository.GroupRecord{}, authz.ErrDenied
 	}
 
-	return nil
+	return rec, nil
 }
 
 // checkIdentityReadable checks that the decider allows reading the identity with the given ID, with its

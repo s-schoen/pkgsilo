@@ -87,7 +87,7 @@ type signingKeyService struct {
 
 // NewSigningKeyService returns a SigningKeyService that stores signing keys in repo, generates, parses and changes
 // them with keys, seals their private keys with box, and asks authorizer what an actor may do. It logs generated,
-// imported, exported and deleted keys, and changed expiries, to logger, with the actor and the fingerprint.
+// imported, exported, changed and deleted keys to logger, with the actor and the fingerprint.
 func NewSigningKeyService(
 	repo repository.Repository, keys Keys, box SecretBox, authorizer authz.Authorizer, logger *slog.Logger,
 ) SigningKeyService {
@@ -290,6 +290,7 @@ func (s *signingKeyService) Replace(
 		}
 	}
 
+	old := rec
 	rec, err = s.repo.Update(ctx, repository.Update{
 		ID:          id,
 		Name:        in.Name,
@@ -301,6 +302,7 @@ func (s *signingKeyService) Replace(
 	if err != nil {
 		return SigningKey{}, fmt.Errorf("replace signing key: %w", translateError(err))
 	}
+	s.logChange(ctx, actor, old, rec)
 	s.logExpiryChange(ctx, actor, rec, key)
 
 	return toSigningKey.Map(rec, access), nil
@@ -341,6 +343,7 @@ func (s *signingKeyService) Patch(
 		}
 	}
 
+	old := rec
 	rec, err = s.repo.Patch(ctx, repository.Patch{
 		ID:          id,
 		Name:        patch.Name,
@@ -352,6 +355,7 @@ func (s *signingKeyService) Patch(
 	if err != nil {
 		return SigningKey{}, fmt.Errorf("patch signing key: %w", translateError(err))
 	}
+	s.logChange(ctx, actor, old, rec)
 	s.logExpiryChange(ctx, actor, rec, key)
 
 	return toSigningKey.Map(rec, access), nil
@@ -581,6 +585,15 @@ func logAttrs(actor uuid.UUID, rec repository.Record) []any {
 	return []any{
 		"identity_id", actor.String(), "signing_key_id", rec.ID.String(), "fingerprint", rec.Fingerprint,
 	}
+}
+
+// logChange logs that the actor changed the key of rec, if its name or description differs from that of old, the
+// record before the change. A changed expiry has a line of its own.
+func (s *signingKeyService) logChange(ctx context.Context, actor uuid.UUID, old, rec repository.Record) {
+	if old.Name == rec.Name && old.Description == rec.Description {
+		return
+	}
+	s.logger.InfoContext(ctx, "changed signing key", append(logAttrs(actor, rec), "name", rec.Name)...)
 }
 
 // logExpiryChange logs that the actor changed the expiry of the key of rec to that of rec, in RFC 3339 or never,

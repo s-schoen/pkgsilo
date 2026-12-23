@@ -1114,10 +1114,11 @@ func TestRepositoryService_Delete_RemoveFilesFails(t *testing.T) {
 	m.tx.commit(t.Context())
 
 	entries := loggertest.Entries(t, logs)
-	require.Len(t, entries, 1)
-	assert.Equal(t, "ERROR", entries[0]["level"])
-	assert.Equal(t, stored.ID.String(), entries[0]["repository_id"])
-	assert.Equal(t, errDisk.Error(), entries[0]["error"])
+	require.Len(t, entries, 2)
+	assert.Equal(t, "deleted repository", entries[0]["msg"])
+	assert.Equal(t, "ERROR", entries[1]["level"])
+	assert.Equal(t, stored.ID.String(), entries[1]["repository_id"])
+	assert.Equal(t, errDisk.Error(), entries[1]["error"])
 }
 
 // TestRepositoryService_Delete_Fails checks that nothing is deleted when a lock fails, and that the files stay when

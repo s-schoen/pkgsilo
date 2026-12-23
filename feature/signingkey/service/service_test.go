@@ -1039,6 +1039,56 @@ func TestSigningKeyService_Patch(t *testing.T) {
 	}
 }
 
+// TestSigningKeyService_LogsChanges checks that a changed name or description logs one line, and a write that changes
+// neither logs none.
+func TestSigningKeyService_LogsChanges(t *testing.T) {
+	t.Parallel()
+	renamed, described := stored, stored
+	renamed.Name = "nightly"
+	described.Description = "Signs\nnightlies"
+	tests := []struct {
+		name     string
+		written  repository.Record
+		writeErr error
+		wantName string
+	}{
+		{name: "name", written: renamed, wantName: "nightly"},
+		{name: "description", written: described, wantName: "public"},
+		{name: "unchanged", written: stored},
+		{name: "fails", written: renamed, writeErr: errDB},
+	}
+	for _, tt := range tests {
+		for _, method := range []string{"replace", "patch"} {
+			t.Run(method+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				svc := newTestService(t)
+				logger, logs := loggertest.NewJSON()
+				svc.logger = logger
+				svc.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+
+				var err error
+				if method == "replace" {
+					svc.repo.EXPECT().Update(mock.Anything, mock.Anything).Return(tt.written, tt.writeErr)
+					_, err = svc.Replace(t.Context(), actor, stored.ID, replacement)
+				} else {
+					svc.repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(tt.written, tt.writeErr)
+					_, err = svc.Patch(t.Context(), actor, stored.ID, patch)
+				}
+				require.ErrorIs(t, err, tt.writeErr)
+
+				if tt.wantName == "" {
+					assert.Empty(t, logs.String())
+					return
+				}
+				assert.Equal(t, []map[string]any{{
+					"level": "INFO", "msg": "changed signing key", "identity_id": actor.String(),
+					"signing_key_id": stored.ID.String(), "fingerprint": stored.Fingerprint, "name": tt.wantName,
+				}}, loggertest.Untimed(t, logs))
+			})
+		}
+	}
+}
+
 // TestSigningKeyService_Patch_Empty checks that a patch that sets no field writes nothing and returns the key.
 func TestSigningKeyService_Patch_Empty(t *testing.T) {
 	t.Parallel()

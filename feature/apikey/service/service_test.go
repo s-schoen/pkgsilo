@@ -19,6 +19,7 @@ import (
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/apikey/repository"
 	"pkgsilo/feature/apikey/repository/mocks"
+	"pkgsilo/test/loggertest"
 	"pkgsilo/test/servicetest"
 )
 
@@ -80,7 +81,7 @@ func newTestServiceWith(t *testing.T, authorizer authz.Authorizer) (*apiKeyServi
 	owners := authzmocks.NewMockOwnerLoader(t)
 	owners.EXPECT().ReadableOwner(mock.Anything, mock.Anything, identityID).Return(owner, nil).Maybe()
 
-	return newAPIKeyService(repo, authorizer, owners, pepper, func() time.Time { return now }), repo
+	return newAPIKeyService(repo, authorizer, owners, pepper, loggertest.Discard(), func() time.Time { return now }), repo
 }
 
 // failOwner makes the service's owner loader fail with err.
@@ -784,7 +785,7 @@ func TestAPIKeyService_Hash(t *testing.T) {
 	)
 
 	other := newAPIKeyService(mocks.NewMockAPIKeyRepository(t), authz.AllowAll(), authzmocks.NewMockOwnerLoader(t),
-		[]byte("another-pepper-of-at-least-32-chars"), time.Now)
+		[]byte("another-pepper-of-at-least-32-chars"), loggertest.Discard(), time.Now)
 	assert.NotEqual(t, svc.hash("psk_TESTKEY"), other.hash("psk_TESTKEY"), "the hash must depend on the pepper")
 }
 

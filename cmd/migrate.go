@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"text/tabwriter"
 	"time"
 
@@ -116,26 +117,28 @@ func printStatuses(w io.Writer, statuses []migration.Status) error {
 // withMigrator calls fn with a migrator of pkgsilo's migrations, on the database that the environment configures,
 // which logs to cmd's stderr.
 func withMigrator(cmd *cobra.Command, fn func(m *migration.Migrator) error) error {
-	return withDatabase(cmd, func(_ *sqlx.DB, m *migration.Migrator) error {
+	return withDatabase(cmd, func(_ *sqlx.DB, m *migration.Migrator, _ *slog.Logger) error {
 		return fn(m)
 	})
 }
 
-// withMigratedDatabase calls fn with the database that the environment configures. It fails without calling fn if
-// migrations are pending or the database is newer than pkgsilo, and never migrates.
-func withMigratedDatabase(cmd *cobra.Command, fn func(db *sqlx.DB) error) error {
-	return withDatabase(cmd, func(db *sqlx.DB, m *migration.Migrator) error {
+// withMigratedDatabase calls fn with the database that the environment configures, and a logger to cmd's stderr. It
+// fails without calling fn if migrations are pending or the database is newer than pkgsilo, and never migrates.
+func withMigratedDatabase(cmd *cobra.Command, fn func(db *sqlx.DB, log *slog.Logger) error) error {
+	return withDatabase(cmd, func(db *sqlx.DB, m *migration.Migrator, log *slog.Logger) error {
 		if err := m.CheckNonePending(cmd.Context()); err != nil {
 			return fmt.Errorf("check migrations: %w", err)
 		}
 
-		return fn(db)
+		return fn(db, log)
 	})
 }
 
 // withDatabase calls fn with the database that the environment configures and a migrator of pkgsilo's migrations on
-// it, which logs to cmd's stderr. Of the environment, it reads only config.Base.
-func withDatabase(cmd *cobra.Command, fn func(db *sqlx.DB, m *migration.Migrator) error) error {
+// it, and the logger to cmd's stderr that both log to. Of the environment, it reads only config.Base.
+func withDatabase(
+	cmd *cobra.Command, fn func(db *sqlx.DB, m *migration.Migrator, log *slog.Logger) error,
+) error {
 	cfg, err := config.LoadBase()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -154,5 +157,5 @@ func withDatabase(cmd *cobra.Command, fn func(db *sqlx.DB, m *migration.Migrator
 		return fmt.Errorf("load migrations: %w", err)
 	}
 
-	return fn(db, m)
+	return fn(db, m, log)
 }

@@ -19,6 +19,7 @@ import (
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/policy/repository"
 	"pkgsilo/feature/policy/repository/mocks"
+	"pkgsilo/test/loggertest"
 	"pkgsilo/test/servicetest"
 )
 
@@ -93,7 +94,9 @@ func newTestServiceWith(
 	repo := mocks.NewMockPolicyRepository(t)
 	writer := mocks.NewMockPolicyWriter(t)
 
-	return newPolicyService(repo, authorizer, testSchema, func() time.Time { return now }), repo, writer
+	svc := newPolicyService(repo, authorizer, testSchema, loggertest.Discard(), func() time.Time { return now })
+
+	return svc, repo, writer
 }
 
 // expectWrite makes the repository run a write with writer, as a transaction would, and return its error.
@@ -176,7 +179,8 @@ func TestNewPolicyService_InvalidSchema(t *testing.T) {
 			t.Parallel()
 
 			assert.Panics(t, func() {
-				NewPolicyService(mocks.NewMockPolicyRepository(t), authz.AllowAll(), schema)
+				NewPolicyService(mocks.NewMockPolicyRepository(t), authz.AllowAll(), schema,
+					loggertest.Discard())
 			})
 		})
 	}

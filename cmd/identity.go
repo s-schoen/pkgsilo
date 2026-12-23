@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"unicode"
 
@@ -90,7 +91,7 @@ func createIdentity(cmd *cobra.Command, in identityservice.IdentityInput, opts a
 		return fmt.Errorf("invalid display name: %w", err)
 	}
 
-	return withMigratedDatabase(cmd, func(db *sqlx.DB) error {
+	return withMigratedDatabase(cmd, func(db *sqlx.DB, log *slog.Logger) error {
 		if err := checkCreatable(cmd, db, in.Username, opts); err != nil {
 			return err
 		}
@@ -100,9 +101,9 @@ func createIdentity(cmd *cobra.Command, in identityservice.IdentityInput, opts a
 			return err
 		}
 		if opts.admin {
-			return createAdministrator(cmd, db, in, password, opts.replacePolicy)
+			return createAdministrator(cmd, db, in, password, opts.replacePolicy, log)
 		}
-		if err := app.CreateIdentity(cmd.Context(), db, in, password); err != nil {
+		if err := app.CreateIdentity(cmd.Context(), db, in, password, log); err != nil {
 			return fmt.Errorf("create identity %s: %w", in.Username, err)
 		}
 
@@ -135,8 +136,9 @@ func checkCreatable(cmd *cobra.Command, db *sqlx.DB, username string, opts admin
 // since policies have no history.
 func createAdministrator(
 	cmd *cobra.Command, db *sqlx.DB, in identityservice.IdentityInput, password string, replacePolicy bool,
+	log *slog.Logger,
 ) error {
-	created, err := app.CreateAdministrator(cmd.Context(), db, in, password, replacePolicy)
+	created, err := app.CreateAdministrator(cmd.Context(), db, in, password, replacePolicy, log)
 	if err != nil {
 		return createAdministratorError(in.Username, err)
 	}
@@ -212,7 +214,7 @@ func newIdentitySetPasswordCommand() *cobra.Command {
 // setPassword sets the password of the identity with the username to the one that cmd reads, and prints that it did.
 // It looks up the identity before it asks for the password.
 func setPassword(cmd *cobra.Command, username string, passwordStdin bool) error {
-	return withMigratedDatabase(cmd, func(db *sqlx.DB) error {
+	return withMigratedDatabase(cmd, func(db *sqlx.DB, log *slog.Logger) error {
 		identityID, err := app.FindIdentity(cmd.Context(), db, username)
 		if err != nil {
 			return fmt.Errorf("set password of identity %s: %w", username, err)
@@ -222,7 +224,7 @@ func setPassword(cmd *cobra.Command, username string, passwordStdin bool) error 
 		if err != nil {
 			return err
 		}
-		if err := app.SetPassword(cmd.Context(), db, identityID, password); err != nil {
+		if err := app.SetPassword(cmd.Context(), db, identityID, password, log); err != nil {
 			return fmt.Errorf("set password of identity %s: %w", username, err)
 		}
 

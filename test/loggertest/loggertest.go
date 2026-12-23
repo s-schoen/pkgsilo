@@ -39,3 +39,15 @@ func Entries(t *testing.T, buf *bytes.Buffer) []map[string]any {
 
 	return entries
 }
+
+// Untimed decodes the logged lines like Entries, without the time of each, so that a test can compare them whole.
+func Untimed(t *testing.T, buf *bytes.Buffer) []map[string]any {
+	t.Helper()
+
+	entries := Entries(t, buf)
+	for _, entry := range entries {
+		delete(entry, "time")
+	}
+
+	return entries
+}

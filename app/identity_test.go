@@ -9,11 +9,11 @@ import (
 
 	"pkgsilo/core/audit"
 	"pkgsilo/core/authz"
-	identityrepo "pkgsilo/feature/identity/repository"
 	identityservice "pkgsilo/feature/identity/service"
 	passwordrepo "pkgsilo/feature/password/repository"
 	passwordservice "pkgsilo/feature/password/service"
 	"pkgsilo/test/databasetest"
+	"pkgsilo/test/loggertest"
 )
 
 var ada = identityservice.IdentityInput{Username: "ada", DisplayName: "Ada Lovelace"}
@@ -26,7 +26,7 @@ func TestHasIdentities(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, has)
 
-	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse", loggertest.Discard()))
 	has, err = HasIdentities(t.Context(), db)
 	require.NoError(t, err)
 	assert.True(t, has)
@@ -37,10 +37,10 @@ func TestCreateIdentity(t *testing.T) {
 	db := databasetest.New(t)
 	require.NoError(t, CheckUsernameFree(t.Context(), db, "ada"))
 
-	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse", loggertest.Discard()))
 
 	require.ErrorIs(t, CheckUsernameFree(t.Context(), db, "ada"), identityservice.ErrUsernameTaken)
-	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authz.AllowAll())
+	identities := newSystemIdentityService(db)
 	identity, err := identities.GetByUsername(t.Context(), audit.SystemActor(), "ada")
 	require.NoError(t, err)
 	assert.Equal(t, authz.Visible("Ada Lovelace"), identity.DisplayName)
@@ -57,9 +57,9 @@ func TestCreateIdentity(t *testing.T) {
 func TestCreateIdentity_UsernameTaken(t *testing.T) {
 	t.Parallel()
 	db := databasetest.New(t)
-	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse", loggertest.Discard()))
 
-	err := CreateIdentity(t.Context(), db, ada, "battery staple")
+	err := CreateIdentity(t.Context(), db, ada, "battery staple", loggertest.Discard())
 
 	require.ErrorIs(t, err, identityservice.ErrUsernameTaken)
 	assert.Equal(t, 1, countRows(t, db, "identities"))
@@ -76,7 +76,7 @@ func TestCreateIdentity_FailureLeavesNothingBehind(t *testing.T) {
 	_, err := db.ExecContext(t.Context(), "DROP TABLE passwords")
 	require.NoError(t, err)
 
-	require.Error(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+	require.Error(t, CreateIdentity(t.Context(), db, ada, "correct horse", loggertest.Discard()))
 
 	assert.Equal(t, 0, countRows(t, db, "identities"), "the identity must not survive without its password")
 }
@@ -89,21 +89,21 @@ func TestSetPassword_UnknownIdentity(t *testing.T) {
 	require.ErrorIs(t, err, identityservice.ErrIdentityNotFound)
 
 	// As if the identity was deleted after it was found.
-	err = SetPassword(t.Context(), db, uuid.New(), "correct horse")
+	err = SetPassword(t.Context(), db, uuid.New(), "correct horse", loggertest.Discard())
 	require.ErrorIs(t, err, passwordservice.ErrIdentityNotFound)
 }
 
 func TestSetPassword_FailureChangesNothing(t *testing.T) {
 	t.Parallel()
 	db := databasetest.New(t)
-	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse"))
+	require.NoError(t, CreateIdentity(t.Context(), db, ada, "correct horse", loggertest.Discard()))
 	id, err := FindIdentity(t.Context(), db, "ada")
 	require.NoError(t, err)
 	// Ending the sessions fails, after the password was set.
 	_, err = db.ExecContext(t.Context(), "DROP TABLE sessions")
 	require.NoError(t, err)
 
-	require.Error(t, SetPassword(t.Context(), db, id, "battery staple"))
+	require.Error(t, SetPassword(t.Context(), db, id, "battery staple", loggertest.Discard()))
 
 	verifier := passwordservice.NewVerifier(passwordrepo.NewPostgresPasswordRepository(db))
 	_, err = verifier.Verify(t.Context(), "ada", "correct horse")

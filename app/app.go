@@ -123,17 +123,17 @@ func NewHandler(
 	authorizer := authz.New(db, meterProvider, tracerProvider)
 	owners := authz.NewOwners(db, identityservice.Actions().Read())
 	health := newHealthService(db, storage)
-	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authorizer)
-	groups := groupservice.NewGroupService(grouprepo.NewPostgresGroupRepository(db), authorizer)
+	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authorizer, logger)
+	groups := groupservice.NewGroupService(grouprepo.NewPostgresGroupRepository(db), authorizer, logger)
 	apiKeys := apikeyservice.NewAPIKeyService(apikeyrepo.NewPostgresAPIKeyRepository(db), authorizer, owners,
-		secrets.APIKeyPepper)
+		secrets.APIKeyPepper, logger)
 	passwordRepo := passwordrepo.NewPostgresPasswordRepository(db)
 	sessions := sessionservice.NewSessionService(sessionrepo.NewPostgresSessionRepository(db),
 		passwordservice.NewVerifier(passwordRepo), sessionLifetimes)
 	// The verifier, then the sessions, then the passwords, which end the sessions of an identity whose password
 	// changes.
-	passwords := passwordservice.NewPasswordService(passwordRepo, authorizer, owners, sessions)
-	policies := policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authorizer, schema())
+	passwords := passwordservice.NewPasswordService(passwordRepo, authorizer, owners, sessions, logger)
+	policies := policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authorizer, schema(), logger)
 	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),
 		openpgp.NewKeys(tracerProvider), secrets.SigningKeys, authorizer, logger)
 	// The signing keys before the repositories, which check the keys that they link.
