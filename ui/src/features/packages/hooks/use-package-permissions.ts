@@ -15,11 +15,21 @@ export const packageReadAction = "package:read" satisfies Action;
 // that the file describes, so the list errs toward yes.
 const packageCreateAction = "package:create" satisfies Action;
 
+// Reading a package's dependencies, from its allowedActions: whether its page lists them.
+const readDependenciesAction = "package:readDependencies" satisfies Action;
+
+// Whether the signed-in identity may read the package's dependencies, for the route's loader, which
+// loads them only then (prefetchPackageDependencies); the JSX takes of(package).canReadDependencies.
+export function canReadPackageDependencies(pkg: PackageResponse): boolean {
+  return allows(pkg, readDependenciesAction);
+}
+
 // What the signed-in identity may do to one package. A package never changes, so there's nothing to
 // edit; publish and unpublish are allowed for at least one distribution, which the API still
 // decides per distribution.
 export type PackagePermissions = {
   canDelete: boolean;
+  canReadDependencies: boolean;
   canDownload: boolean;
   canPublish: boolean;
   canUnpublish: boolean;
@@ -36,6 +46,7 @@ export function usePackagePermissions() {
   const of = useCallback(
     (pkg: PackageResponse): PackagePermissions => ({
       canDelete: allows(pkg, "package:delete"),
+      canReadDependencies: canReadPackageDependencies(pkg),
       canDownload: allows(pkg, "package:download"),
       canPublish: allows(pkg, "package:publish"),
       canUnpublish: allows(pkg, "package:unpublish"),

@@ -312,6 +312,31 @@ describe("/repositories/$id/packages/$packageId", () => {
     expect(await findDistributions()).toEqual(["stable", "testing"]);
   });
 
+  it("neither shows nor requests the dependencies without package:readDependencies", async () => {
+    stored = [
+      {
+        ...hello,
+        allowedActions: hello.allowedActions?.filter(
+          (action) => action !== "package:readDependencies",
+        ),
+      },
+    ];
+    const requested: Array<string> = [];
+    server.use(...signedIn(), ...lists());
+    server.use(
+      http.get(dependenciesPath, ({ request }) => {
+        requested.push(new URL(request.url).pathname);
+        return problem(403);
+      }),
+    );
+    renderRoute(path);
+
+    await findTitle();
+    expect(await findDistributions()).toEqual(["stable", "testing"]);
+    expect(screen.queryByRole("region", { name: m.packageDependencies() })).not.toBeInTheDocument();
+    expect(requested).toEqual([]);
+  });
+
   it("links the breadcrumbs to the repositories and to the repository", async () => {
     server.use(...signedIn(), ...lists());
     renderRoute(path);
@@ -351,6 +376,7 @@ describe("/repositories/$id/packages/$packageId", () => {
     expect(
       screen.queryByRole("region", { name: m.packageDistributions() }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: m.packageDependencies() })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: m.packageActions() })).not.toBeInTheDocument();
   });
 
