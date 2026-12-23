@@ -3,22 +3,22 @@ import { http, HttpResponse } from "msw";
 import { permissionsOf } from "@/mocks/personas.ts";
 import { forbidden, problemResponse, unauthorized } from "@/mocks/problems.ts";
 
+import type { CurrentSessionResponse } from "@/api/gen/client/model/currentSessionResponse.ts";
 import type { IdentitiesStore } from "@/mocks/identities-store.ts";
 import type { Actor } from "@/mocks/personas.ts";
 import type { MockSession } from "@/mocks/session.ts";
+import type { SessionRecord } from "@/mocks/sessions-data.ts";
+import type { SessionsStore } from "@/mocks/sessions-store.ts";
 
-// The session's id, which the mock API never changes.
-const sessionId = "00000000-0000-4000-8000-000000000001";
-
-// The session of actor, which ends a year from now, so that it never expires during a dev session.
-function sessionOf(actor: Actor) {
-  const now = new Date();
-  return {
-    id: sessionId,
-    identityId: actor.id,
-    createdAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString(),
-  };
+// The response of the current session: fewer fields than an identity's sessions have
+// (identity-sessions-handlers.ts).
+function currentSessionResponse({
+  id,
+  identityId,
+  createdAt,
+  expiresAt,
+}: SessionRecord): CurrentSessionResponse {
+  return { id, identityId, createdAt, expiresAt };
 }
 
 // The signed-in actor, which the guard of createSessionHandlers makes sure of for every handler
@@ -37,24 +37,34 @@ export function requireActor(session: MockSession): Actor {
 // - Signed out, every request but the sign-in answers 401.
 // - A sign-in's username picks the persona (personas.ts), whatever the password; any other username
 //   answers 401, as wrong credentials do, and so does a persona whose identity is disabled.
-// - Disabling the signed-in identity signs it out.
+// - Disabling or deleting an identity ends its sessions in sessions, which signs out the signed-in one.
+// - Each request counts as a use of the current session.
 // - GET /identities/{id}/permissions lists the persona's permissions, for the actor's own id or me
 //   only, as the API does; another readable identity answers 403. Its owner, an id or me, must be
 //   one of store's identities.
-export function createSessionHandlers(session: MockSession, store: IdentitiesStore) {
+export function createSessionHandlers(
+  session: MockSession,
+  store: IdentitiesStore,
+  sessions: SessionsStore,
+) {
   const actor = () => requireActor(session);
-  // Signs out an identity that's disabled.
-  const endDisabledSession = () => {
-    const signedIn = session.actor();
-    const identity = signedIn && store.get(signedIn.id);
-    if (identity?.ok === true && identity.value.disabled === true) {
-      session.signOut();
+  // Ends the sessions of the identities that are disabled or gone.
+  const endDisabledSessions = () => {
+    for (const id of sessions.identityIds()) {
+      const identity = store.get(id);
+      if (!identity.ok || identity.value.disabled === true) {
+        session.endAll(id);
+      }
     }
   };
 
   return [
     http.all("*/api/v1/*", ({ request }) => {
-      endDisabledSession();
+      endDisabledSessions();
+      const current = session.current();
+      if (current !== undefined) {
+        sessions.touch(current.id);
+      }
       const isSignIn =
         request.method === "POST" && new URL(request.url).pathname === "/api/v1/sessions";
       if (session.actor() === undefined && !isSignIn) {
@@ -70,15 +80,20 @@ export function createSessionHandlers(session: MockSession, store: IdentitiesSto
         typeof body === "object" && body !== null && "username" in body ? body.username : undefined;
       if (typeof username === "string") {
         session.signIn(username);
-        endDisabledSession();
+        endDisabledSessions();
       }
-      const signedIn = typeof username === "string" ? session.actor() : undefined;
+      const signedIn = typeof username === "string" ? session.current() : undefined;
       return signedIn === undefined
         ? problemResponse(unauthorized)
-        : HttpResponse.json({ data: sessionOf(signedIn) }, { status: 201 });
+        : HttpResponse.json({ data: currentSessionResponse(signedIn) }, { status: 201 });
     }),
 
-    http.get("*/api/v1/sessions/current", () => HttpResponse.json({ data: sessionOf(actor()) })),
+    http.get("*/api/v1/sessions/current", () => {
+      const current = session.current();
+      return current === undefined
+        ? problemResponse(unauthorized)
+        : HttpResponse.json({ data: currentSessionResponse(current) });
+    }),
 
     http.delete("*/api/v1/sessions/current", () => {
       session.signOut();

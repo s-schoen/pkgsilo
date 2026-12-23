@@ -7,6 +7,10 @@ import {
   listIdentities,
   patchIdentity,
 } from "@/api/gen/client/identities/identities.ts";
+import {
+  deleteSession,
+  listSessions,
+} from "@/api/gen/client/identity-sessions/identity-sessions.ts";
 import { getPackageOverview } from "@/api/gen/client/package-overview/package-overview.ts";
 import {
   deletePackage,
@@ -158,6 +162,31 @@ describe("createHandlers", () => {
 
     expect((await errorOf(getCurrentSession())).status).toBe(401);
     expect((await createSession({ username: "self", password: "new" })).status).toBe(201);
+  });
+
+  it("lists the current session among each persona's, and signs out once it's ended", async () => {
+    for (const persona of ["admin", "reader", "self"]) {
+      await createSession({ username: persona, password: "x" });
+      const { id } = (await getCurrentSession()).data.data;
+      const sessions = (await listSessions("me")).data.data;
+
+      expect(sessions.length).toBeGreaterThan(1);
+      expect(sessions.map((session) => session.id)).toContain(id);
+    }
+    const { id } = (await getCurrentSession()).data.data;
+    await deleteSession("me", id);
+
+    expect((await errorOf(getCurrentSession())).status).toBe(401);
+  });
+
+  it("ends the sessions of an identity that's disabled or gets a new password", async () => {
+    expect((await listSessions(selfId)).data.data).not.toEqual([]);
+    await patchIdentity(selfId, { disabled: true });
+    expect((await listSessions(selfId)).data.data).toEqual([]);
+
+    expect((await listSessions(readerId)).data.data).not.toEqual([]);
+    await setPassword(readerId, { newPassword: "new" });
+    expect((await listSessions(readerId)).data.data).toEqual([]);
   });
 
   it("serves the fixed groups, and drops a deleted identity's memberships", async () => {

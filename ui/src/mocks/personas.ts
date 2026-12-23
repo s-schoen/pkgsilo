@@ -5,6 +5,7 @@ import { PackageResponseAllowedActionsItem } from "@/api/gen/client/model/packag
 import { PasswordResponseAllowedActionsItem } from "@/api/gen/client/model/passwordResponseAllowedActionsItem.ts";
 import { PolicyResponseAllowedActionsItem } from "@/api/gen/client/model/policyResponseAllowedActionsItem.ts";
 import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
+import { SessionResponseAllowedActionsItem } from "@/api/gen/client/model/sessionResponseAllowedActionsItem.ts";
 import { SigningKeyResponseAllowedActionsItem } from "@/api/gen/client/model/signingKeyResponseAllowedActionsItem.ts";
 import { allActions, isOwnedAction } from "@/mocks/actions.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
@@ -158,6 +159,16 @@ export function passwordActions(
 // The allowedActions of an API key of the identity with this id, as actor reads it.
 export function apiKeyActions(actor: Actor, ownerId: string): Array<KeyResponseAllowedActionsItem> {
   return Object.values(KeyResponseAllowedActionsItem).filter((action) =>
+    isAllowed(actor, action, ownerId),
+  );
+}
+
+// The allowedActions of a session of the identity with this id, as actor reads it.
+export function sessionActions(
+  actor: Actor,
+  ownerId: string,
+): Array<SessionResponseAllowedActionsItem> {
+  return Object.values(SessionResponseAllowedActionsItem).filter((action) =>
     isAllowed(actor, action, ownerId),
   );
 }
