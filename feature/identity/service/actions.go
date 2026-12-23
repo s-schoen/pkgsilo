@@ -7,14 +7,14 @@ import (
 )
 
 // The actions on identities: identity:read, identity:delete, and an action for each field and kind of
-// access, named after the authz tags of Identity and IdentityInput, such as identity:read:username and
-// identity:update:username, so that policies can limit access to some fields. Creating has actions of its
-// own, so that an actor who may rename itself can't create identities.
+// access, named after the authz tags of Identity, IdentityInput and IdentityReplacement, such as
+// identity:read:username and identity:update:username, so that policies can limit access to some fields. Creating
+// has actions of its own, so that an actor who may rename itself can't create identities.
 var actions = authz.DeclareType(authz.TypeSpec{
 	Type:   authz.IdentityType,
 	Model:  reflect.TypeFor[Identity](),
 	Create: reflect.TypeFor[IdentityInput](),
-	Update: reflect.TypeFor[IdentityInput](),
+	Update: reflect.TypeFor[IdentityReplacement](),
 	Patch:  reflect.TypeFor[IdentityPatch](),
 })
 

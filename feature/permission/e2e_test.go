@@ -39,10 +39,11 @@ var (
 	// types and of their actions.
 	allActions = []string{
 		"identity:read", "identity:delete",
-		"identity:read:username", "identity:read:displayName", "identity:read:createdBy", "identity:read:updatedBy",
+		"identity:read:username", "identity:read:displayName", "identity:read:disabled", "identity:read:disabledAt",
+		"identity:read:createdBy", "identity:read:updatedBy",
 		"identity:read:createdAt", "identity:read:updatedAt",
 		"identity:create:username", "identity:create:displayName",
-		"identity:update:username", "identity:update:displayName",
+		"identity:update:username", "identity:update:displayName", "identity:update:disabled",
 		"group:read", "group:delete", "group:readMembers", "group:addMember", "group:removeMember",
 		"group:read:name", "group:read:createdBy", "group:read:updatedBy", "group:read:createdAt",
 		"group:read:updatedAt",
@@ -90,7 +91,8 @@ var (
 	// and changing its own password.
 	selfServiceActions = []string{
 		"identity:read",
-		"identity:read:username", "identity:read:displayName", "identity:read:createdBy", "identity:read:updatedBy",
+		"identity:read:username", "identity:read:displayName", "identity:read:disabled", "identity:read:disabledAt",
+		"identity:read:createdBy", "identity:read:updatedBy",
 		"identity:read:createdAt", "identity:read:updatedAt",
 		"apikey:read", "apikey:delete",
 		"apikey:read:identityId", "apikey:read:name", "apikey:read:keySuffix", "apikey:read:expiresAt",
@@ -197,7 +199,8 @@ func TestPermissions_Restricted(t *testing.T) {
 	}
 	assertPermissions(t, asAda, permissionsPathOf("me"), ada.ID, []string{
 		"identity:read", "identity:delete",
-		"identity:read:username", "identity:read:displayName", "identity:read:createdBy", "identity:read:updatedBy",
+		"identity:read:username", "identity:read:displayName", "identity:read:disabled", "identity:read:disabledAt",
+		"identity:read:createdBy", "identity:read:updatedBy",
 		"identity:read:createdAt", "identity:read:updatedAt",
 		"group:create:name",
 		"apikey:read", "apikey:delete",

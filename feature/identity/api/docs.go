@@ -34,7 +34,7 @@ func Docs() openapi.Section {
 			},
 			{
 				Method: http.MethodPost, Pattern: "/", ID: "createIdentity", Summary: "Create an identity",
-				Description: "Creates an identity without API keys or groups.",
+				Description: "Creates an enabled identity without API keys or groups.",
 				Body:        openapi.JSONBody[CreateIdentityRequest]("The new identity."),
 				Responses:   []openapi.Response{openapi.Created[IdentityResponse]("The new identity.")},
 				Problems:    []envelope.ProblemType{envelope.ForbiddenProblem, request.FieldsDeniedType, usernameTakenType},
@@ -48,19 +48,22 @@ func Docs() openapi.Section {
 			},
 			{
 				Method: http.MethodPut, Pattern: "/{id}", ID: "replaceIdentity", Summary: "Replace an identity",
-				Description: "Sets every settable field of an identity.",
-				Parameters:  []openapi.Parameter{id},
-				Body:        openapi.JSONBody[ReplaceIdentityRequest]("The fields of the identity."),
-				Responses:   []openapi.Response{openapi.Resource[IdentityResponse]("The changed identity.")},
-				Problems:    writeProblems,
+				Description: "Sets every settable field of an identity, whether it's disabled included. Disabling it " +
+					"ends its sessions, as patching it does.",
+				Parameters: []openapi.Parameter{id},
+				Body:       openapi.JSONBody[ReplaceIdentityRequest]("The fields of the identity."),
+				Responses:  []openapi.Response{openapi.Resource[IdentityResponse]("The changed identity.")},
+				Problems:   writeProblems,
 			},
 			{
 				Method: http.MethodPatch, Pattern: "/{id}", ID: "patchIdentity", Summary: "Change an identity",
-				Description: "Changes the fields of an identity that the JSON Merge Patch sets, and keeps the others.",
-				Parameters:  []openapi.Parameter{id},
-				Body:        openapi.MergePatchBody[PatchIdentityRequest]("The fields to change."),
-				Responses:   []openapi.Response{openapi.Resource[IdentityResponse]("The changed identity.")},
-				Problems:    writeProblems,
+				Description: "Changes the fields of an identity that the JSON Merge Patch sets, and keeps the others. " +
+					"An identity whose disabled is set to true can't authenticate in any way, and its sessions end for " +
+					"good. Its password, API keys and groups stay, and work again once it's enabled.",
+				Parameters: []openapi.Parameter{id},
+				Body:       openapi.MergePatchBody[PatchIdentityRequest]("The fields to change."),
+				Responses:  []openapi.Response{openapi.Resource[IdentityResponse]("The changed identity.")},
+				Problems:   writeProblems,
 			},
 			{
 				Method: http.MethodDelete, Pattern: "/{id}", ID: "deleteIdentity", Summary: "Delete an identity",

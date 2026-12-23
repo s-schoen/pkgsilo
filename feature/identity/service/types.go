@@ -50,6 +50,10 @@ type Identity struct {
 	ID          uuid.UUID
 	Username    authz.Field[string] `authz:"username"`
 	DisplayName authz.Field[string] `authz:"displayName"`
+	// Disabled reports whether the identity is disabled, so that it can't authenticate in any way, and
+	// DisabledAt is since when, nil while it's enabled.
+	Disabled   authz.Field[bool]       `authz:"disabled"`
+	DisabledAt authz.Field[*time.Time] `authz:"disabledAt"`
 	// CreatedBy and UpdatedBy are the identities, or audit.SystemActor, that made the changes.
 	CreatedBy authz.Field[uuid.UUID] `authz:"createdBy"`
 	UpdatedBy authz.Field[uuid.UUID] `authz:"updatedBy"`
@@ -59,18 +63,27 @@ type Identity struct {
 	AllowedActions authz.AllowedActions
 }
 
-// IdentityInput holds the identity fields set by callers when creating or replacing an identity. The authz
-// tag of a field names its actions, such as identity:create:username and identity:update:username.
+// IdentityInput holds the identity fields set by callers when creating an identity, which is enabled. The authz
+// tag of a field names its action, such as identity:create:username.
 type IdentityInput struct {
 	Username    string `authz:"username"`
 	DisplayName string `authz:"displayName"`
 }
 
+// IdentityReplacement holds the identity fields set by callers when replacing an identity. The authz tag of a
+// field names its action, such as identity:update:username.
+type IdentityReplacement struct {
+	Username    string `authz:"username"`
+	DisplayName string `authz:"displayName"`
+	Disabled    bool   `authz:"disabled"`
+}
+
 // IdentityPatch holds the identity fields that a caller changes when patching an identity. A nil field
-// stays as it is. Its members are tagged like those of IdentityInput.
+// stays as it is. Its members are tagged like those of IdentityReplacement.
 type IdentityPatch struct {
 	Username    *string `authz:"username"`
 	DisplayName *string `authz:"displayName"`
+	Disabled    *bool   `authz:"disabled"`
 }
 
 // ListFilter narrows the identities that List returns. Its zero value lists every identity that the actor may

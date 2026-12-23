@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"pkgsilo/core/authz"
 	authzmocks "pkgsilo/core/authz/mocks"
+	dbmocks "pkgsilo/core/database/mocks"
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/identity/repository"
 	"pkgsilo/feature/identity/repository/mocks"
@@ -26,13 +28,16 @@ var (
 	now   = time.Date(2026, time.October, 24, 12, 0, 0, 0, time.UTC)
 	actor = uuid.MustParse("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
 	input = IdentityInput{Username: "ada", DisplayName: "Ada Lovelace"}
-	patch = IdentityPatch{Username: new("ada"), DisplayName: new("Ada Lovelace")}
+	// replacement keeps the identity enabled.
+	replacement = IdentityReplacement{Username: "ada", DisplayName: "Ada Lovelace"}
+	patch       = IdentityPatch{Username: new("ada"), DisplayName: new("Ada Lovelace")}
 
 	// stored is a record as the repository returns it, with a distinct value in every field.
 	stored = repository.IdentityRecord{
 		ID:          uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4"),
 		Username:    "grace",
 		DisplayName: "Grace Hopper",
+		DisabledAt:  new(now.Add(-time.Second)),
 		CreatedBy:   uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
 		UpdatedBy:   uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"),
 		CreatedAt:   now.Add(-time.Hour),
@@ -43,6 +48,8 @@ var (
 		ID:             stored.ID,
 		Username:       authz.Visible("grace"),
 		DisplayName:    authz.Visible("Grace Hopper"),
+		Disabled:       authz.Visible(true),
+		DisabledAt:     authz.Visible(stored.DisabledAt),
 		CreatedBy:      authz.Visible(stored.CreatedBy),
 		UpdatedBy:      authz.Visible(stored.UpdatedBy),
 		CreatedAt:      authz.Visible(stored.CreatedAt),
@@ -75,9 +82,57 @@ func newTestServiceWith(
 ) (*identityService, *mocks.MockIdentityRepository) {
 	t.Helper()
 
-	repo := mocks.NewMockIdentityRepository(t)
+	svc, m := newTestServiceWithMocks(t, authorizer)
 
-	return newIdentityService(repo, authorizer, loggertest.Discard(), func() time.Time { return now }), repo
+	return svc, m.repo
+}
+
+// txKey is the context key that marks the context of the mock transaction.
+type txKey struct{}
+
+// inTx matches a context of the mock transaction.
+var inTx = mock.MatchedBy(func(ctx context.Context) bool { return ctx.Value(txKey{}) != nil })
+
+// serviceMocks are the dependencies of a service of newTestServiceWithMocks.
+type serviceMocks struct {
+	repo       *mocks.MockIdentityRepository
+	terminator *MockSessionTerminator
+	// commitErr is what the transaction fails to commit with, nil if it commits.
+	commitErr error
+	// logs are what the service logged.
+	logs *bytes.Buffer
+}
+
+// newTestServiceWithMocks returns a service that asks authorizer, on mocks, whose transaction runs its hooks once
+// it's committed.
+func newTestServiceWithMocks(t *testing.T, authorizer authz.Authorizer) (*identityService, *serviceMocks) {
+	t.Helper()
+
+	logger, logs := loggertest.NewJSON()
+	m := &serviceMocks{
+		repo: mocks.NewMockIdentityRepository(t), terminator: NewMockSessionTerminator(t), logs: logs,
+	}
+	var hooks []func(context.Context)
+	tx := dbmocks.NewMockTransactor(t)
+	tx.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, fn func(context.Context) error) error {
+			if err := fn(context.WithValue(ctx, txKey{}, true)); err != nil {
+				return err
+			}
+			assert.Empty(t, logs.String(), "nothing may be logged before the commit")
+			if m.commitErr != nil {
+				return m.commitErr
+			}
+			for _, hook := range hooks {
+				hook(ctx)
+			}
+			return nil
+		}).Maybe()
+	tx.EXPECT().AfterCommit(inTx, mock.Anything).Run(func(_ context.Context, fn func(context.Context)) {
+		hooks = append(hooks, fn)
+	}).Maybe()
+
+	return newIdentityService(m.repo, tx, m.terminator, authorizer, logger, func() time.Time { return now }), m
 }
 
 // newDeciding returns an authorizer that answers actor's requests with a mock decider.
@@ -648,21 +703,21 @@ func TestIdentityService_Replace(t *testing.T) {
 	authorizer, decider := newDeciding(t)
 	svc, repo := newTestServiceWith(t, authorizer)
 	expectReadable(repo, decider)
-	for _, field := range []string{"username", "displayName"} {
+	for _, field := range []string{"username", "displayName", "disabled"} {
 		decider.EXPECT().Can(authz.NewAction("identity:update:"+field, "identity:update"), storedResource).
 			Return(true, nil).Once()
 	}
 	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "username")
 	servicetest.ExpectAllowedActions(decider, actions, storedResource, "identity:delete")
-	repo.EXPECT().Update(mock.Anything, repository.IdentityRecord{
+	repo.EXPECT().Update(inTx, repository.IdentityRecord{
 		ID:          stored.ID,
 		Username:    "ada",
 		DisplayName: "Ada Lovelace",
 		UpdatedBy:   actor,
 		UpdatedAt:   now,
-	}).Return(stored, nil)
+	}).Return(stored, false, nil)
 
-	got, err := svc.Replace(t.Context(), actor, stored.ID, input)
+	got, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
 	require.NoError(t, err)
 
 	// The response to a write is masked like a read, with the actions as they were before it.
@@ -683,13 +738,15 @@ func TestIdentityService_Replace_FieldsDenied(t *testing.T) {
 		Return(false, nil)
 	decider.EXPECT().Can(authz.NewAction("identity:update:displayName", "identity:update"), storedResource).
 		Return(true, nil)
-	unchanged := IdentityInput{Username: stored.Username, DisplayName: "Rear Admiral Hopper"}
+	decider.EXPECT().Can(authz.NewAction("identity:update:disabled", "identity:update"), storedResource).
+		Return(false, nil)
+	unchanged := IdentityReplacement{Username: stored.Username, DisplayName: "Rear Admiral Hopper", Disabled: true}
 
 	_, err := svc.Replace(t.Context(), actor, stored.ID, unchanged)
 
 	var denied *authz.FieldsDeniedError
 	require.ErrorAs(t, err, &denied)
-	assert.Equal(t, []string{"username"}, denied.Fields)
+	assert.Equal(t, []string{"username", "disabled"}, denied.Fields)
 }
 
 func TestIdentityService_Patch(t *testing.T) {
@@ -699,7 +756,17 @@ func TestIdentityService_Patch(t *testing.T) {
 		patch IdentityPatch
 		// fields are the fields that the patch sets, each of which must be checked.
 		fields []string
+		// disabledAt is what the patch sets in the repository.
+		disabledAt **time.Time
 	}{
+		{
+			name: "disable", patch: IdentityPatch{Disabled: new(true)}, fields: []string{"disabled"},
+			disabledAt: new(new(now)),
+		},
+		{
+			name: "enable", patch: IdentityPatch{Disabled: new(false)}, fields: []string{"disabled"},
+			disabledAt: new((*time.Time)(nil)),
+		},
 		{name: "username", patch: IdentityPatch{Username: new("ada")}, fields: []string{"username"}},
 		{name: "display name", patch: IdentityPatch{DisplayName: new("Ada")}, fields: []string{"displayName"}},
 		{name: "both", patch: patch, fields: []string{"username", "displayName"}},
@@ -717,13 +784,14 @@ func TestIdentityService_Patch(t *testing.T) {
 			}
 			servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, "username")
 			servicetest.ExpectAllowedActions(decider, actions, storedResource, "identity:delete")
-			repo.EXPECT().Patch(mock.Anything, repository.IdentityPatch{
+			repo.EXPECT().Patch(inTx, repository.IdentityPatch{
 				ID:          stored.ID,
 				Username:    tt.patch.Username,
 				DisplayName: tt.patch.DisplayName,
+				DisabledAt:  tt.disabledAt,
 				UpdatedBy:   actor,
 				UpdatedAt:   now,
-			}).Return(stored, nil)
+			}).Return(stored, false, nil)
 
 			got, err := svc.Patch(t.Context(), actor, stored.ID, tt.patch)
 			require.NoError(t, err)
@@ -732,6 +800,106 @@ func TestIdentityService_Patch(t *testing.T) {
 			assert.Equal(t, Identity{
 				ID: stored.ID, Username: authz.Visible("grace"), AllowedActions: authz.AllowedActions{"identity:delete"},
 			}, got)
+		})
+	}
+}
+
+// TestIdentityService_Disable checks that a write that disabled the identity ends its sessions in the write's
+// transaction, that one that enabled it doesn't, that both are logged once committed, in a line besides that of the
+// change, and that a write that left the state as it was logs only the change.
+func TestIdentityService_Disable(t *testing.T) {
+	t.Parallel()
+	disabled, enabled := stored, stored
+	enabled.DisabledAt = nil
+	tests := []struct {
+		name    string
+		rec     repository.IdentityRecord
+		changed bool
+		// wantLogs are the messages of the lines that the write logs.
+		wantLogs []string
+	}{
+		{
+			name: "disabled", rec: disabled, changed: true,
+			wantLogs: []string{"changed identity", "disabled identity"},
+		},
+		{
+			name: "enabled", rec: enabled, changed: true,
+			wantLogs: []string{"changed identity", "enabled identity"},
+		},
+		{name: "still disabled", rec: disabled, wantLogs: []string{"changed identity"}},
+		{name: "still enabled", rec: enabled, wantLogs: []string{"changed identity"}},
+	}
+	for _, tt := range tests {
+		isDisabled := tt.rec.DisabledAt != nil
+		writes := map[string]func(*identityService, *serviceMocks) (Identity, error){
+			"replace": func(svc *identityService, m *serviceMocks) (Identity, error) {
+				var update repository.IdentityRecord
+				m.repo.EXPECT().Update(inTx, servicetest.Capture(&update)).Return(tt.rec, tt.changed, nil)
+				got, err := svc.Replace(t.Context(), actor, stored.ID,
+					IdentityReplacement{Username: "ada", DisplayName: "Ada", Disabled: isDisabled})
+				assert.Equal(t, disabledAt(isDisabled, now), update.DisabledAt)
+				return got, err
+			},
+			"patch": func(svc *identityService, m *serviceMocks) (Identity, error) {
+				m.repo.EXPECT().Patch(inTx, mock.Anything).Return(tt.rec, tt.changed, nil)
+				return svc.Patch(t.Context(), actor, stored.ID, IdentityPatch{Disabled: &isDisabled})
+			},
+		}
+		for name, write := range writes {
+			t.Run(name+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				svc, m := newTestServiceWithMocks(t, authz.AllowAll())
+				m.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+				m.repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil)
+				// The mock fails the test if sessions are ended in any other case.
+				if tt.changed && isDisabled {
+					m.terminator.EXPECT().EndSessions(inTx, stored.ID).Return(nil).Once()
+				}
+
+				got, err := write(svc, m)
+				require.NoError(t, err)
+
+				assert.Equal(t, authz.Visible(isDisabled), got.Disabled)
+				assert.Equal(t, authz.Visible(tt.rec.DisabledAt), got.DisabledAt)
+				wantLogs := make([]map[string]any, len(tt.wantLogs))
+				for i, msg := range tt.wantLogs {
+					wantLogs[i] = map[string]any{
+						"level": "INFO", "msg": msg, "identity_id": actor.String(),
+						"target_identity_id": stored.ID.String(), "username": stored.Username,
+					}
+				}
+				assert.Equal(t, wantLogs, loggertest.Untimed(t, m.logs))
+			})
+		}
+	}
+}
+
+// TestIdentityService_Disable_Fails checks that disabling fails, and logs nothing, if the sessions can't be ended
+// or the transaction can't be committed. That the first rolls back is up to the transaction, which gets the error.
+func TestIdentityService_Disable_Fails(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name              string
+		endErr, commitErr error
+	}{
+		{name: "end sessions", endErr: errDB},
+		{name: "commit", commitErr: errDB},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc, m := newTestServiceWithMocks(t, authz.AllowAll())
+			m.commitErr = tt.commitErr
+			m.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+			m.repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil)
+			m.repo.EXPECT().Patch(inTx, mock.Anything).Return(stored, true, nil)
+			m.terminator.EXPECT().EndSessions(inTx, stored.ID).Return(tt.endErr)
+
+			got, err := svc.Patch(t.Context(), actor, stored.ID, IdentityPatch{Disabled: new(true)})
+
+			require.ErrorIs(t, err, errDB)
+			assert.Equal(t, Identity{}, got)
+			assert.Empty(t, m.logs.String())
 		})
 	}
 }
@@ -804,7 +972,7 @@ func TestIdentityService_Writes_Hidden(t *testing.T) {
 	t.Parallel()
 	calls := map[string]func(*identityService) error{
 		"replace": func(svc *identityService) error {
-			_, err := svc.Replace(t.Context(), actor, stored.ID, input)
+			_, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
 			return err
 		},
 		"patch": func(svc *identityService) error {
@@ -879,14 +1047,14 @@ func TestIdentityService_TranslatesRepositoryErrors(t *testing.T) {
 		ctx context.Context, svc *identityService, repo *mocks.MockIdentityRepository, repoErr error,
 	) error {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.IdentityRecord{}, repoErr)
-		_, err := svc.Replace(ctx, actor, stored.ID, input)
+		_, err := svc.Replace(ctx, actor, stored.ID, replacement)
 		return err
 	}
 	replace := func(ctx context.Context, svc *identityService, repo *mocks.MockIdentityRepository, repoErr error) error {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
 		repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil)
-		repo.EXPECT().Update(mock.Anything, mock.Anything).Return(repository.IdentityRecord{}, repoErr)
-		_, err := svc.Replace(ctx, actor, stored.ID, input)
+		repo.EXPECT().Update(mock.Anything, mock.Anything).Return(repository.IdentityRecord{}, false, repoErr)
+		_, err := svc.Replace(ctx, actor, stored.ID, replacement)
 		return err
 	}
 	patchGet := func(
@@ -901,7 +1069,7 @@ func TestIdentityService_TranslatesRepositoryErrors(t *testing.T) {
 	) error {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
 		repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil)
-		repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(repository.IdentityRecord{}, repoErr)
+		repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(repository.IdentityRecord{}, false, repoErr)
 		_, err := svc.Patch(ctx, actor, stored.ID, patch)
 		return err
 	}
@@ -985,7 +1153,7 @@ func TestIdentityService_AuthorizationFails(t *testing.T) {
 			return err
 		},
 		"replace": func(svc *identityService) error {
-			_, err := svc.Replace(t.Context(), actor, stored.ID, input)
+			_, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
 			return err
 		},
 		"patch": func(svc *identityService) error {

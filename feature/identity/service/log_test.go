@@ -44,8 +44,8 @@ func TestIdentityService_LogsChanges(t *testing.T) {
 			change: func(t *testing.T, svc *identityService, repo *mocks.MockIdentityRepository, repoErr error) error {
 				t.Helper()
 				expectGet(repo)
-				repo.EXPECT().Update(mock.Anything, mock.Anything).Return(stored, repoErr)
-				_, err := svc.Replace(t.Context(), actor, stored.ID, input)
+				repo.EXPECT().Update(mock.Anything, mock.Anything).Return(stored, false, repoErr)
+				_, err := svc.Replace(t.Context(), actor, stored.ID, replacement)
 				return err
 			},
 			want: line("changed identity"),
@@ -55,7 +55,7 @@ func TestIdentityService_LogsChanges(t *testing.T) {
 			change: func(t *testing.T, svc *identityService, repo *mocks.MockIdentityRepository, repoErr error) error {
 				t.Helper()
 				expectGet(repo)
-				repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(stored, repoErr)
+				repo.EXPECT().Patch(mock.Anything, mock.Anything).Return(stored, false, repoErr)
 				_, err := svc.Patch(t.Context(), actor, stored.ID, patch)
 				return err
 			},

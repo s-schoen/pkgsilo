@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"time"
 	"uuid"
 
 	"pkgsilo/core/database"
@@ -21,17 +22,21 @@ type IdentityRepository interface {
 	ListAll(ctx context.Context) ([]IdentityRecord, error)
 	// ListMemberships returns the group memberships of the identities with the given IDs, in one query.
 	ListMemberships(ctx context.Context, identityIDs []uuid.UUID) ([]MembershipRecord, error)
-	// Update overwrites the username, display name, UpdatedBy and UpdatedAt of the record with
-	// rec.ID and returns it as stored. CreatedBy and CreatedAt are immutable and ignored.
-	Update(ctx context.Context, rec IdentityRecord) (IdentityRecord, error)
+	// Update overwrites the username, display name, DisabledAt, UpdatedBy and UpdatedAt of the record with
+	// rec.ID and returns it as stored, and whether that disabled or enabled the identity. A record that is
+	// disabled already keeps its DisabledAt unless rec's is nil. CreatedBy and CreatedAt are immutable and
+	// ignored.
+	Update(ctx context.Context, rec IdentityRecord) (IdentityRecord, bool, error)
 	// Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and
-	// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept.
-	Patch(ctx context.Context, patch IdentityPatch) (IdentityRecord, error)
+	// returns it as stored, and whether that disabled or enabled the identity. A record that is disabled
+	// already keeps its DisabledAt unless the patch clears it. It writes no other column, so that concurrent
+	// patches of other fields are kept.
+	Patch(ctx context.Context, patch IdentityPatch) (IdentityRecord, bool, error)
 	// Delete removes the record with the given ID.
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
-const identityColumns = "id, username, display_name, created_by, updated_by, created_at, updated_at"
+const identityColumns = "id, username, display_name, disabled_at, created_by, updated_by, created_at, updated_at"
 
 // PostgresIdentityRepository stores identity records in the identities table of PostgreSQL.
 type PostgresIdentityRepository struct {
@@ -50,9 +55,10 @@ func (r *PostgresIdentityRepository) Insert(ctx context.Context, rec IdentityRec
 	var stored IdentityRecord
 	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO identities (`+identityColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING `+identityColumns,
-		rec.ID, rec.Username, rec.DisplayName, rec.CreatedBy, rec.UpdatedBy, rec.CreatedAt, rec.UpdatedAt,
+		rec.ID, rec.Username, rec.DisplayName, rec.DisabledAt, rec.CreatedBy, rec.UpdatedBy, rec.CreatedAt,
+		rec.UpdatedAt,
 	)
 	if err != nil {
 		return IdentityRecord{}, fmt.Errorf("insert identity: %w", translateError(err))
@@ -112,44 +118,69 @@ func (r *PostgresIdentityRepository) ListMemberships(
 	return recs, nil
 }
 
-// Update overwrites the username, display name, UpdatedBy and UpdatedAt of the record with
-// rec.ID and returns it as stored. CreatedBy and CreatedAt are immutable and ignored.
-func (r *PostgresIdentityRepository) Update(ctx context.Context, rec IdentityRecord) (IdentityRecord, error) {
-	var stored IdentityRecord
+// Update overwrites the username, display name, DisabledAt, UpdatedBy and UpdatedAt of the record with rec.ID
+// and returns it as stored, and whether that disabled or enabled the identity. A record that is disabled already
+// keeps its DisabledAt unless rec's is nil. CreatedBy and CreatedAt are immutable and ignored.
+func (r *PostgresIdentityRepository) Update(ctx context.Context, rec IdentityRecord) (IdentityRecord, bool, error) {
+	var stored updatedRow
 	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE identities
-		SET username = $2, display_name = $3, updated_by = $4, updated_at = $5
+		SET username = $2, display_name = $3, updated_by = $4, updated_at = $5,
+			disabled_at = CASE WHEN $6::timestamptz IS NOT NULL THEN COALESCE(disabled_at, $6) END
 		WHERE id = $1
-		RETURNING `+identityColumns,
-		rec.ID, rec.Username, rec.DisplayName, rec.UpdatedBy, rec.UpdatedAt,
+		RETURNING `+updatedColumns,
+		rec.ID, rec.Username, rec.DisplayName, rec.UpdatedBy, rec.UpdatedAt, rec.DisabledAt,
 	)
 	if err != nil {
-		return IdentityRecord{}, fmt.Errorf("update identity: %w", translateError(err))
+		return IdentityRecord{}, false, fmt.Errorf("update identity: %w", translateError(err))
 	}
 
-	return stored, nil
+	return stored.IdentityRecord, stored.DisabledChanged, nil
 }
 
-// Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and
-// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept.
-func (r *PostgresIdentityRepository) Patch(ctx context.Context, patch IdentityPatch) (IdentityRecord, error) {
-	var stored IdentityRecord
-	// COALESCE keeps a column whose field is nil, which only works while the columns are NOT NULL: a
-	// nullable one needs to tell "unchanged" from "set to NULL" with a parameter of its own.
+// Patch overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the record with patch.ID and returns it
+// as stored, and whether that disabled or enabled the identity. A record that is disabled already keeps its
+// DisabledAt unless the patch clears it. It writes no other column, so that concurrent patches of other fields are
+// kept.
+func (r *PostgresIdentityRepository) Patch(ctx context.Context, patch IdentityPatch) (IdentityRecord, bool, error) {
+	var stored updatedRow
+	// COALESCE keeps a column whose field is nil, which only works for NOT NULL columns: the nullable
+	// disabled_at tells "unchanged" from "set to NULL" with the parameter $6 of its own.
+	var setDisabledAt bool
+	var disabledAt *time.Time
+	if patch.DisabledAt != nil {
+		setDisabledAt, disabledAt = true, *patch.DisabledAt
+	}
 	err := r.querier(ctx).GetContext(ctx, &stored, `
 		UPDATE identities
 		SET username = COALESCE($2::text, username),
 			display_name = COALESCE($3::text, display_name),
-			updated_by = $4, updated_at = $5
+			updated_by = $4, updated_at = $5,
+			disabled_at = CASE
+				WHEN NOT $6::boolean THEN disabled_at
+				WHEN $7::timestamptz IS NOT NULL THEN COALESCE(disabled_at, $7)
+			END
 		WHERE id = $1
-		RETURNING `+identityColumns,
-		patch.ID, patch.Username, patch.DisplayName, patch.UpdatedBy, patch.UpdatedAt,
+		RETURNING `+updatedColumns,
+		patch.ID, patch.Username, patch.DisplayName, patch.UpdatedBy, patch.UpdatedAt, setDisabledAt, disabledAt,
 	)
 	if err != nil {
-		return IdentityRecord{}, fmt.Errorf("patch identity: %w", translateError(err))
+		return IdentityRecord{}, false, fmt.Errorf("patch identity: %w", translateError(err))
 	}
 
-	return stored, nil
+	return stored.IdentityRecord, stored.DisabledChanged, nil
+}
+
+// updatedColumns are the columns of an update's RETURNING: the record, and whether the update disabled or enabled
+// the identity, compared with the row that it overwrote, which the update locked. So of two updates that disable an
+// identity at the same time, only one says that it did.
+const updatedColumns = identityColumns + ", old.disabled_at IS DISTINCT FROM new.disabled_at AS disabled_changed"
+
+// updatedRow is a record as an update returns it, with whether the update disabled or enabled the identity.
+type updatedRow struct {
+	IdentityRecord
+
+	DisabledChanged bool `db:"disabled_changed"`
 }
 
 // Delete removes the record with the given ID.

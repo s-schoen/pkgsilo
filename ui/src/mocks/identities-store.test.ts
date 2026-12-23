@@ -14,6 +14,8 @@ const ada: IdentityResponse = {
   id: "00000000-0000-4000-8000-000000000001",
   username: "ada",
   displayName: "Ada Lovelace",
+  disabled: false,
+  disabledAt: null,
   createdBy: pkgsiloId,
   updatedBy: pkgsiloId,
   createdAt: "2026-01-01T00:00:00Z",
@@ -129,6 +131,8 @@ describe("createIdentitiesStore", () => {
         id: newId,
         username: "linus",
         displayName: "Linus",
+        disabled: false,
+        disabledAt: null,
         createdBy: actorId,
         updatedBy: actorId,
         createdAt: at.toISOString(),
@@ -177,36 +181,49 @@ describe("createIdentitiesStore", () => {
   });
 
   describe("replace", () => {
-    it("sets both fields, as the actor", () => {
+    it("sets every field, as the actor", () => {
       const store = storeOf();
 
-      const replaced = valueOf(store.replace(ada.id, { username: "ada2", displayName: "Ada" }));
+      const replaced = valueOf(
+        store.replace(ada.id, { username: "ada2", displayName: "Ada", disabled: true }),
+      );
 
       expect(replaced).toEqual({
         ...ada,
         username: "ada2",
         displayName: "Ada",
+        disabled: true,
+        disabledAt: at.toISOString(),
         updatedBy: actorId,
         updatedAt: at.toISOString(),
       });
       expect(valueOf(store.get(ada.id))).toEqual(replaced);
     });
 
-    it("requires both fields", () => {
-      expect(problemOf(storeOf().replace(ada.id, { username: "ada" })).status).toBe(422);
+    it("requires every field", () => {
+      const problem = problemOf(storeOf().replace(ada.id, { username: "ada" }));
+
+      expect(problem.status).toBe(422);
+      expect(problem.errors).toEqual([
+        { pointer: "#/disabled", detail: "is required" },
+        { pointer: "#/displayName", detail: "cannot be blank" },
+      ]);
     });
 
     it("keeps an identity's own username, and rejects another's", () => {
       const store = storeOf();
 
-      expect(store.replace(ada.id, { username: "ada", displayName: "A" }).ok).toBe(true);
-      expect(problemOf(store.replace(ada.id, { username: "grace", displayName: "A" })).status).toBe(
-        409,
-      );
+      const fields = { displayName: "A", disabled: false };
+      expect(store.replace(ada.id, { ...fields, username: "ada" }).ok).toBe(true);
+      expect(problemOf(store.replace(ada.id, { ...fields, username: "grace" })).status).toBe(409);
     });
 
     it("answers an unknown id with 404", () => {
-      const result = storeOf().replace(newId, { username: "new", displayName: "New" });
+      const result = storeOf().replace(newId, {
+        username: "new",
+        displayName: "New",
+        disabled: false,
+      });
 
       expect(problemOf(result).status).toBe(404);
     });
@@ -224,6 +241,30 @@ describe("createIdentitiesStore", () => {
         updatedBy: actorId,
         updatedAt: at.toISOString(),
       });
+    });
+
+    it("keeps the time of a disabled identity, and clears it when it's enabled", () => {
+      const disabledAt = "2026-06-01T00:00:00Z";
+      const store = storeOf([{ ...ada, disabled: true, disabledAt }]);
+
+      expect(valueOf(store.patch(ada.id, { displayName: "Ada" }))).toMatchObject({
+        disabled: true,
+        disabledAt,
+      });
+      expect(valueOf(store.patch(ada.id, { disabled: true })).disabledAt).toBe(disabledAt);
+      expect(valueOf(store.patch(ada.id, { disabled: false }))).toMatchObject({
+        disabled: false,
+        disabledAt: null,
+      });
+    });
+
+    it.each([
+      [null, "cannot be null"],
+      ["yes", "must be a boolean"],
+    ])("rejects %s as disabled", (disabled, detail) => {
+      expect(problemOf(storeOf().patch(ada.id, { disabled })).errors).toEqual([
+        { pointer: "#/disabled", detail },
+      ]);
     });
 
     it("rejects a null, which would remove a field", () => {

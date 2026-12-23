@@ -112,6 +112,7 @@ describe("createHandlers", () => {
           reads.includes(action) ||
           action === "identity:update:username" ||
           action === "identity:update:displayName" ||
+          action === "identity:update:disabled" ||
           action === "password:change" ||
           action === "apikey:create:name" ||
           action === "apikey:create:expiresAt" ||
@@ -130,8 +131,21 @@ describe("createHandlers", () => {
     expect(identities.find(({ id }) => id === selfId)?.allowedActions).toEqual([
       "identity:update:username",
       "identity:update:displayName",
+      "identity:update:disabled",
     ]);
     expect(identities.find(({ id }) => id === adminId)?.allowedActions).toEqual([]);
+  });
+
+  it("signs out a disabled identity, which can't sign in until it's enabled", async () => {
+    await signInAs("self");
+    await patchIdentity("me", { disabled: true });
+
+    expect((await errorOf(getCurrentSession())).status).toBe(401);
+    expect((await errorOf(createSession({ username: "self", password: "x" }))).status).toBe(401);
+
+    await createSession({ username: "admin", password: "x" });
+    await patchIdentity(selfId, { disabled: false });
+    expect((await signInAs("self")).status).toBe(201);
   });
 
   it("serves the credentials, and signs out when the signed-in identity's password is set", async () => {

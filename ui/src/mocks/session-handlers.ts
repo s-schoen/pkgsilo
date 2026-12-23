@@ -36,15 +36,25 @@ export function requireActor(session: MockSession): Actor {
 //
 // - Signed out, every request but the sign-in answers 401.
 // - A sign-in's username picks the persona (personas.ts), whatever the password; any other username
-//   answers 401, as wrong credentials do.
+//   answers 401, as wrong credentials do, and so does a persona whose identity is disabled.
+// - Disabling the signed-in identity signs it out.
 // - GET /identities/{id}/permissions lists the persona's permissions, for the actor's own id or me
 //   only, as the API does; another readable identity answers 403. Its owner, an id or me, must be
 //   one of store's identities.
 export function createSessionHandlers(session: MockSession, store: IdentitiesStore) {
   const actor = () => requireActor(session);
+  // Signs out an identity that's disabled.
+  const endDisabledSession = () => {
+    const signedIn = session.actor();
+    const identity = signedIn && store.get(signedIn.id);
+    if (identity?.ok === true && identity.value.disabled === true) {
+      session.signOut();
+    }
+  };
 
   return [
     http.all("*/api/v1/*", ({ request }) => {
+      endDisabledSession();
       const isSignIn =
         request.method === "POST" && new URL(request.url).pathname === "/api/v1/sessions";
       if (session.actor() === undefined && !isSignIn) {
@@ -58,7 +68,11 @@ export function createSessionHandlers(session: MockSession, store: IdentitiesSto
       const body: unknown = await request.json().catch(() => undefined);
       const username =
         typeof body === "object" && body !== null && "username" in body ? body.username : undefined;
-      const signedIn = typeof username === "string" ? session.signIn(username) : undefined;
+      if (typeof username === "string") {
+        session.signIn(username);
+        endDisabledSession();
+      }
+      const signedIn = typeof username === "string" ? session.actor() : undefined;
       return signedIn === undefined
         ? problemResponse(unauthorized)
         : HttpResponse.json({ data: sessionOf(signedIn) }, { status: 201 });

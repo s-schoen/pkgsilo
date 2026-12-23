@@ -12,8 +12,11 @@ import type { StoreResult } from "@/mocks/problems.ts";
 const collectionPath = "*/api/v1/identities";
 const resourcePath = `${collectionPath}/:id`;
 
-// The fields of an identity that a request's body may set.
-const writableFields = ["username", "displayName"] as const;
+// The fields of an identity that the body of a create and of an update may set.
+const writableFields = {
+  create: ["username", "displayName"],
+  update: ["username", "displayName", "disabled"],
+} as const;
 
 // The fields of body that actor may not set on the identity with this id, or on a new one: each
 // needs its own create or update action.
@@ -23,7 +26,7 @@ function deniedFields(
   body: Record<string, unknown>,
   id?: string,
 ): Array<string> {
-  return writableFields.filter(
+  return writableFields[verb].filter(
     (field) => body[field] !== undefined && !isAllowed(actor, `identity:${verb}:${field}`, id),
   );
 }

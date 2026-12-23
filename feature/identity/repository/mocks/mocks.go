@@ -434,7 +434,7 @@ func (_c *MockIdentityRepository_ListMemberships_Call) RunAndReturn(run func(ctx
 }
 
 // Patch provides a mock function for the type MockIdentityRepository
-func (_mock *MockIdentityRepository) Patch(ctx context.Context, patch repository.IdentityPatch) (repository.IdentityRecord, error) {
+func (_mock *MockIdentityRepository) Patch(ctx context.Context, patch repository.IdentityPatch) (repository.IdentityRecord, bool, error) {
 	ret := _mock.Called(ctx, patch)
 
 	if len(ret) == 0 {
@@ -442,8 +442,9 @@ func (_mock *MockIdentityRepository) Patch(ctx context.Context, patch repository
 	}
 
 	var r0 repository.IdentityRecord
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.IdentityPatch) (repository.IdentityRecord, error)); ok {
+	var r1 bool
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.IdentityPatch) (repository.IdentityRecord, bool, error)); ok {
 		return returnFunc(ctx, patch)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.IdentityPatch) repository.IdentityRecord); ok {
@@ -451,12 +452,17 @@ func (_mock *MockIdentityRepository) Patch(ctx context.Context, patch repository
 	} else {
 		r0 = ret.Get(0).(repository.IdentityRecord)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.IdentityPatch) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.IdentityPatch) bool); ok {
 		r1 = returnFunc(ctx, patch)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(bool)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, repository.IdentityPatch) error); ok {
+		r2 = returnFunc(ctx, patch)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // MockIdentityRepository_Patch_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Patch'
@@ -489,18 +495,18 @@ func (_c *MockIdentityRepository_Patch_Call) Run(run func(ctx context.Context, p
 	return _c
 }
 
-func (_c *MockIdentityRepository_Patch_Call) Return(identityRecord repository.IdentityRecord, err error) *MockIdentityRepository_Patch_Call {
-	_c.Call.Return(identityRecord, err)
+func (_c *MockIdentityRepository_Patch_Call) Return(identityRecord repository.IdentityRecord, b bool, err error) *MockIdentityRepository_Patch_Call {
+	_c.Call.Return(identityRecord, b, err)
 	return _c
 }
 
-func (_c *MockIdentityRepository_Patch_Call) RunAndReturn(run func(ctx context.Context, patch repository.IdentityPatch) (repository.IdentityRecord, error)) *MockIdentityRepository_Patch_Call {
+func (_c *MockIdentityRepository_Patch_Call) RunAndReturn(run func(ctx context.Context, patch repository.IdentityPatch) (repository.IdentityRecord, bool, error)) *MockIdentityRepository_Patch_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Update provides a mock function for the type MockIdentityRepository
-func (_mock *MockIdentityRepository) Update(ctx context.Context, rec repository.IdentityRecord) (repository.IdentityRecord, error) {
+func (_mock *MockIdentityRepository) Update(ctx context.Context, rec repository.IdentityRecord) (repository.IdentityRecord, bool, error) {
 	ret := _mock.Called(ctx, rec)
 
 	if len(ret) == 0 {
@@ -508,8 +514,9 @@ func (_mock *MockIdentityRepository) Update(ctx context.Context, rec repository.
 	}
 
 	var r0 repository.IdentityRecord
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.IdentityRecord) (repository.IdentityRecord, error)); ok {
+	var r1 bool
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.IdentityRecord) (repository.IdentityRecord, bool, error)); ok {
 		return returnFunc(ctx, rec)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.IdentityRecord) repository.IdentityRecord); ok {
@@ -517,12 +524,17 @@ func (_mock *MockIdentityRepository) Update(ctx context.Context, rec repository.
 	} else {
 		r0 = ret.Get(0).(repository.IdentityRecord)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.IdentityRecord) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.IdentityRecord) bool); ok {
 		r1 = returnFunc(ctx, rec)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(bool)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, repository.IdentityRecord) error); ok {
+		r2 = returnFunc(ctx, rec)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // MockIdentityRepository_Update_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Update'
@@ -555,12 +567,12 @@ func (_c *MockIdentityRepository_Update_Call) Run(run func(ctx context.Context, 
 	return _c
 }
 
-func (_c *MockIdentityRepository_Update_Call) Return(identityRecord repository.IdentityRecord, err error) *MockIdentityRepository_Update_Call {
-	_c.Call.Return(identityRecord, err)
+func (_c *MockIdentityRepository_Update_Call) Return(identityRecord repository.IdentityRecord, b bool, err error) *MockIdentityRepository_Update_Call {
+	_c.Call.Return(identityRecord, b, err)
 	return _c
 }
 
-func (_c *MockIdentityRepository_Update_Call) RunAndReturn(run func(ctx context.Context, rec repository.IdentityRecord) (repository.IdentityRecord, error)) *MockIdentityRepository_Update_Call {
+func (_c *MockIdentityRepository_Update_Call) RunAndReturn(run func(ctx context.Context, rec repository.IdentityRecord) (repository.IdentityRecord, bool, error)) *MockIdentityRepository_Update_Call {
 	_c.Call.Return(run)
 	return _c
 }

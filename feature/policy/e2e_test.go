@@ -518,7 +518,7 @@ func TestPolicies_IdentitiesButNotOtherTypes(t *testing.T) {
 	carol := asAda.Post(identitiesPath, `{"username":"carol","displayName":"Carol"}`).
 		DecodeResource[identity](http.StatusCreated)
 	carolPath := identitiesPath + "/" + carol.ID.String()
-	asAda.Put(carolPath, `{"username":"carol","displayName":"Carol Shaw"}`).AssertStatus(http.StatusOK)
+	asAda.Put(carolPath, `{"username":"carol","displayName":"Carol Shaw","disabled":false}`).AssertStatus(http.StatusOK)
 	asAda.Delete(carolPath).AssertNoContent()
 
 	// 4. Policies.
@@ -571,8 +571,8 @@ func TestPolicies_ReadOnlyAudit(t *testing.T) {
 	assertFieldsDenied(t, asAda.Post(identitiesPath, `{"username":"carol","displayName":"Carol"}`),
 		"#/username", "#/displayName")
 	assertFieldsDenied(t, asAda.Post(policiesPath, policyBody(t, "more", audit.Source.Value)), "#/name", "#/source")
-	assertFieldsDenied(t, asAda.Put(gracePath, `{"username":"grace","displayName":"Grace"}`),
-		"#/username", "#/displayName")
+	assertFieldsDenied(t, asAda.Put(gracePath, `{"username":"grace","displayName":"Grace","disabled":false}`),
+		"#/username", "#/displayName", "#/disabled")
 	assertFieldsDenied(t, asAda.Put(auditPath, policyBody(t, "auditors", audit.Source.Value)), "#/name", "#/source")
 	asAda.Delete(gracePath).AssertProblemType(forbidden)
 	asAda.Delete(auditPath).AssertProblemType(forbidden)
@@ -589,9 +589,10 @@ func TestPolicies_ReadOnlyAudit(t *testing.T) {
 //  2. Add a policy that lets display-name-editors read identities and update their displayName alone,
 //     and one of two statements that lets editors read and update identities but forbids them to update
 //     usernames: 201 for both.
-//  3. With ada in display-name-editors, replace grace: 403 fields-denied pointing to username alone, and
-//     grace is unchanged.
-//  4. With ada in editors instead, replace grace: the same 403, since the forbid overrides the grant.
+//  3. With ada in display-name-editors, replace grace: 403 fields-denied pointing to username and
+//     disabled, and grace is unchanged.
+//  4. With ada in editors instead, replace grace: 403 fields-denied pointing to username alone, since the
+//     forbid overrides the grant.
 //  5. Delete the second policy's forbid: 200. Replace grace: 200 without her username, since the policy
 //     doesn't let ada read it. As admin, get grace: her new username.
 func TestPolicies_FieldDenials(t *testing.T) {
@@ -620,8 +621,8 @@ func TestPolicies_FieldDenials(t *testing.T) {
 		forbid (principal in Group::"`+editors+`", action == Action::"identity:update:username", resource);`)
 
 	// 3. Replace as a display name editor.
-	const body = `{"username":"grace-hopper","displayName":"Grace Hopper"}`
-	assertFieldsDenied(t, asAda.Put(gracePath, body), "#/username")
+	const body = `{"username":"grace-hopper","displayName":"Grace Hopper","disabled":false}`
+	assertFieldsDenied(t, asAda.Put(gracePath, body), "#/username", "#/disabled")
 	assert.Equal(t, grace, api.Get(gracePath).DecodeResource[identity](http.StatusOK))
 
 	// 4. Replace as an editor.
@@ -633,8 +634,8 @@ func TestPolicies_FieldDenials(t *testing.T) {
 	// 5. Without the forbid.
 	api.Put(policiesPath+"/"+editorsPolicy.ID.String(), policyBody(t, "editors", grant)).AssertStatus(http.StatusOK)
 	replaced := asAda.Put(gracePath, body).DecodeResource[identity](http.StatusOK)
-	assert.Equal(t, withActions(identity{ID: grace.ID}, "identity:update:username", "identity:update:displayName"),
-		replaced, "the response to a write is masked like a read")
+	assert.Equal(t, withActions(identity{ID: grace.ID}, "identity:update:username", "identity:update:displayName",
+		"identity:update:disabled"), replaced, "the response to a write is masked like a read")
 	assert.Equal(t, envelope.Visible("grace-hopper"),
 		api.Get(gracePath).DecodeResource[identity](http.StatusOK).Username)
 }

@@ -42,6 +42,7 @@ func TestPostgresIdentityRepository_InsertAndGet(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)
 	rec := newRecord("ada", baseTime)
+	rec.DisabledAt = new(baseTime.Add(time.Minute))
 
 	stored, err := repo.Insert(t.Context(), rec)
 	require.NoError(t, err)
@@ -213,8 +214,9 @@ func TestPostgresIdentityRepository_Update(t *testing.T) {
 	want := update
 	want.CreatedBy, want.CreatedAt = rec.CreatedBy, rec.CreatedAt
 
-	stored, err := repo.Update(t.Context(), update)
+	stored, changed, err := repo.Update(t.Context(), update)
 	require.NoError(t, err)
+	assert.False(t, changed, "the identity stays enabled")
 	assert.Equal(t, want, stored)
 
 	got, err := repo.Get(t.Context(), rec.ID)
@@ -226,7 +228,7 @@ func TestPostgresIdentityRepository_Update_NotFound(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)
 
-	_, err := repo.Update(t.Context(), newRecord("ada", baseTime))
+	_, _, err := repo.Update(t.Context(), newRecord("ada", baseTime))
 
 	assert.ErrorIs(t, err, ErrNotFound)
 }
@@ -241,7 +243,7 @@ func TestPostgresIdentityRepository_Update_DuplicateUsername(t *testing.T) {
 	require.NoError(t, err)
 
 	grace.Username = "ada"
-	_, err = repo.Update(t.Context(), grace)
+	_, _, err = repo.Update(t.Context(), grace)
 
 	assert.ErrorIs(t, err, ErrDuplicateUsername)
 }
@@ -286,8 +288,9 @@ func TestPostgresIdentityRepository_Patch(t *testing.T) {
 			want.UpdatedBy, want.UpdatedAt = patch.UpdatedBy, patch.UpdatedAt
 			tt.want(&want)
 
-			stored, err := repo.Patch(t.Context(), patch)
+			stored, changed, err := repo.Patch(t.Context(), patch)
 			require.NoError(t, err)
+			assert.False(t, changed, "the identity stays enabled")
 			assert.Equal(t, want, stored)
 
 			got, err := repo.Get(t.Context(), rec.ID)
@@ -295,6 +298,100 @@ func TestPostgresIdentityRepository_Patch(t *testing.T) {
 			assert.Equal(t, want, got)
 		})
 	}
+}
+
+// TestPostgresIdentityRepository_Disable checks what an update and a patch do to DisabledAt, and that they report
+// whether they disabled or enabled the identity: disabling a disabled one keeps its time.
+func TestPostgresIdentityRepository_Disable(t *testing.T) {
+	t.Parallel()
+	earlier, later := new(baseTime.Add(time.Minute)), new(baseTime.Add(time.Hour))
+	tests := []struct {
+		name        string
+		before      *time.Time
+		set         *time.Time
+		want        *time.Time
+		wantChanged bool
+	}{
+		{name: "disable", set: later, want: later, wantChanged: true},
+		{name: "disable a disabled one", before: earlier, set: later, want: earlier},
+		{name: "enable", before: earlier, wantChanged: true},
+		{name: "enable an enabled one"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newTestRepo(t)
+			updated, patched := newRecord("updated", baseTime), newRecord("patched", baseTime)
+			for _, rec := range []*IdentityRecord{&updated, &patched} {
+				rec.DisabledAt = tt.before
+				_, err := repo.Insert(t.Context(), *rec)
+				require.NoError(t, err)
+			}
+
+			updated.DisabledAt = tt.set
+			got, changed, err := repo.Update(t.Context(), updated)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.DisabledAt, "update")
+			assert.Equal(t, tt.wantChanged, changed, "update")
+
+			got, changed, err = repo.Patch(t.Context(), IdentityPatch{ID: patched.ID, DisabledAt: &tt.set})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.DisabledAt, "patch")
+			assert.Equal(t, tt.wantChanged, changed, "patch")
+		})
+	}
+}
+
+// TestPostgresIdentityRepository_Patch_KeepsDisabledAt checks that a patch of another field neither enables a
+// disabled identity nor reports a change.
+func TestPostgresIdentityRepository_Patch_KeepsDisabledAt(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	rec := newRecord("ada", baseTime)
+	rec.DisabledAt = new(baseTime)
+	_, err := repo.Insert(t.Context(), rec)
+	require.NoError(t, err)
+
+	got, changed, err := repo.Patch(t.Context(), IdentityPatch{ID: rec.ID, DisplayName: new("Ada")})
+	require.NoError(t, err)
+
+	assert.Equal(t, rec.DisabledAt, got.DisabledAt)
+	assert.False(t, changed)
+}
+
+// TestPostgresIdentityRepository_Disable_Concurrent checks that of several patches that disable an identity at the
+// same time, exactly one reports that it did, and that all return its time.
+func TestPostgresIdentityRepository_Disable_Concurrent(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	rec := newRecord("ada", baseTime)
+	_, err := repo.Insert(t.Context(), rec)
+	require.NoError(t, err)
+
+	const patches = 5
+	var (
+		wg      sync.WaitGroup
+		stored  [patches]IdentityRecord
+		changed [patches]bool
+		errs    [patches]error
+	)
+	for i := range patches {
+		at := new(baseTime.Add(time.Duration(i) * time.Minute))
+		wg.Go(func() {
+			stored[i], changed[i], errs[i] = repo.Patch(t.Context(), IdentityPatch{ID: rec.ID, DisabledAt: &at})
+		})
+	}
+	wg.Wait()
+
+	disablings := 0
+	for i := range patches {
+		require.NoError(t, errs[i])
+		assert.Equal(t, stored[0].DisabledAt, stored[i].DisabledAt)
+		if changed[i] {
+			disablings++
+		}
+	}
+	assert.Equal(t, 1, disablings)
 }
 
 // TestPostgresIdentityRepository_Patch_Concurrent checks that concurrent patches of different fields both
@@ -313,7 +410,7 @@ func TestPostgresIdentityRepository_Patch_Concurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, len(patches))
 	for i, patch := range patches {
-		wg.Go(func() { _, errs[i] = repo.Patch(t.Context(), patch) })
+		wg.Go(func() { _, _, errs[i] = repo.Patch(t.Context(), patch) })
 	}
 	wg.Wait()
 	for _, err := range errs {
@@ -330,7 +427,7 @@ func TestPostgresIdentityRepository_Patch_NotFound(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)
 
-	_, err := repo.Patch(t.Context(), IdentityPatch{ID: uuid.NewV4(), DisplayName: new("Ada")})
+	_, _, err := repo.Patch(t.Context(), IdentityPatch{ID: uuid.NewV4(), DisplayName: new("Ada")})
 
 	assert.ErrorIs(t, err, ErrNotFound)
 }
@@ -344,7 +441,7 @@ func TestPostgresIdentityRepository_Patch_DuplicateUsername(t *testing.T) {
 	_, err = repo.Insert(t.Context(), grace)
 	require.NoError(t, err)
 
-	_, err = repo.Patch(t.Context(), IdentityPatch{ID: grace.ID, Username: new("ada")})
+	_, _, err = repo.Patch(t.Context(), IdentityPatch{ID: grace.ID, Username: new("ada")})
 
 	assert.ErrorIs(t, err, ErrDuplicateUsername)
 }

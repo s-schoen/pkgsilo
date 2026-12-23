@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"pkgsilo/core/authz"
+	"pkgsilo/core/database"
 	"pkgsilo/core/pagination"
 	"pkgsilo/feature/identity/repository"
 )
@@ -16,6 +17,10 @@ import (
 // IdentityService manages identities. Changes are attributed to the given actor.
 //
 // Every identity that it returns holds only the fields that the actor may read, and the ID.
+//
+// Replace and Patch disable and enable an identity. Disabling ends every session of the identity in the same
+// transaction, so that if that fails, the identity stays enabled. Its password, API keys and groups stay, and work
+// again once it's enabled. Disabling a disabled identity keeps the time that it was disabled at.
 type IdentityService interface {
 	// Create stores a new identity with the given input. It returns an *authz.FieldsDeniedError, without
 	// storing anything, if the actor may not set any of its fields. A new identity that the actor may not
@@ -39,7 +44,7 @@ type IdentityService interface {
 	// Replace overwrites all caller-set fields of the identity with the given ID. An identity that the
 	// actor may not read is reported like a missing one. It returns an *authz.FieldsDeniedError, without
 	// writing anything, if the actor may not set any of the fields, even to their current values.
-	Replace(ctx context.Context, actor, id uuid.UUID, in IdentityInput) (Identity, error)
+	Replace(ctx context.Context, actor, id uuid.UUID, in IdentityReplacement) (Identity, error)
 	// Patch overwrites the fields that the patch sets of the identity with the given ID, and keeps the
 	// others, even if they change concurrently. An identity that the actor may not read is reported like a
 	// missing one. It returns an *authz.FieldsDeniedError, without writing anything, if the actor may not
@@ -51,25 +56,39 @@ type IdentityService interface {
 	Delete(ctx context.Context, actor, id uuid.UUID) error
 }
 
+// SessionTerminator ends the sessions of identities. The identity service owns it, so that it doesn't depend on
+// the session feature, which implements it.
+type SessionTerminator interface {
+	// EndSessions ends every session of the identity. An identity without sessions is not an error.
+	EndSessions(ctx context.Context, identityID uuid.UUID) error
+}
+
 type identityService struct {
 	repo       repository.IdentityRepository
+	tx         database.Transactor
+	terminator SessionTerminator
 	authorizer authz.Authorizer
 	logger     *slog.Logger
 	now        func() time.Time
 }
 
-// NewIdentityService returns an IdentityService that stores identities in repo and asks authorizer what
-// an actor may do. It logs created, changed and deleted identities to logger, with the actor.
+// NewIdentityService returns an IdentityService that stores identities in repo, ends the sessions of an identity
+// that's disabled with terminator, in one transaction of tx, and asks authorizer what an actor may do. It logs
+// created, changed, disabled, enabled and deleted identities to logger, with the actor.
 func NewIdentityService(
-	repo repository.IdentityRepository, authorizer authz.Authorizer, logger *slog.Logger,
+	repo repository.IdentityRepository, tx database.Transactor, terminator SessionTerminator,
+	authorizer authz.Authorizer, logger *slog.Logger,
 ) IdentityService {
-	return newIdentityService(repo, authorizer, logger, time.Now)
+	return newIdentityService(repo, tx, terminator, authorizer, logger, time.Now)
 }
 
 func newIdentityService(
-	repo repository.IdentityRepository, authorizer authz.Authorizer, logger *slog.Logger, now func() time.Time,
+	repo repository.IdentityRepository, tx database.Transactor, terminator SessionTerminator,
+	authorizer authz.Authorizer, logger *slog.Logger, now func() time.Time,
 ) *identityService {
-	return &identityService{repo: repo, authorizer: authorizer, logger: logger, now: now}
+	return &identityService{
+		repo: repo, tx: tx, terminator: terminator, authorizer: authorizer, logger: logger, now: now,
+	}
 }
 
 func (s *identityService) Create(ctx context.Context, actor uuid.UUID, in IdentityInput) (Identity, error) {
@@ -106,7 +125,7 @@ func (s *identityService) Create(ctx context.Context, actor uuid.UUID, in Identi
 	}
 	s.logger.InfoContext(ctx, "created identity", logAttrs(actor, rec)...)
 
-	return toIdentity.Map(rec, access), nil
+	return toIdentity(rec, access), nil
 }
 
 func (s *identityService) Get(ctx context.Context, actor, id uuid.UUID) (Identity, error) {
@@ -125,7 +144,7 @@ func (s *identityService) Get(ctx context.Context, actor, id uuid.UUID) (Identit
 		return Identity{}, fmt.Errorf("get identity: %w", err)
 	}
 
-	return toIdentity.Map(rec, access), nil
+	return toIdentity(rec, access), nil
 }
 
 func (s *identityService) GetByUsername(ctx context.Context, actor uuid.UUID, username string) (Identity, error) {
@@ -149,7 +168,7 @@ func (s *identityService) GetByUsername(ctx context.Context, actor uuid.UUID, us
 		return Identity{}, fmt.Errorf("get identity by username: %w", err)
 	}
 
-	identity := toIdentity.Map(rec, access)
+	identity := toIdentity(rec, access)
 	// Finding the identity would otherwise reveal the username that the actor may not read.
 	if _, visible := identity.Username.Get(); !visible {
 		return Identity{}, fmt.Errorf("get identity by username: %w", ErrIdentityNotFound)
@@ -179,13 +198,15 @@ func (s *identityService) List(
 		if err != nil {
 			return pagination.Page[Identity]{}, fmt.Errorf("list identities: %w", err)
 		}
-		identities[i] = toIdentity.Map(rec, access)
+		identities[i] = toIdentity(rec, access)
 	}
 
 	return pagination.Page[Identity]{Items: identities, HasMore: page.HasMore}, nil
 }
 
-func (s *identityService) Replace(ctx context.Context, actor, id uuid.UUID, in IdentityInput) (Identity, error) {
+func (s *identityService) Replace(
+	ctx context.Context, actor, id uuid.UUID, in IdentityReplacement,
+) (Identity, error) {
 	decider, err := s.authorizer.For(ctx, actor)
 	if err != nil {
 		return Identity{}, fmt.Errorf("replace identity: %w", err)
@@ -207,19 +228,22 @@ func (s *identityService) Replace(ctx context.Context, actor, id uuid.UUID, in I
 		return Identity{}, fmt.Errorf("replace identity: %w", err)
 	}
 
-	rec, err := s.repo.Update(ctx, repository.IdentityRecord{
-		ID:          id,
-		Username:    in.Username,
-		DisplayName: in.DisplayName,
-		UpdatedBy:   actor,
-		UpdatedAt:   s.now(),
+	now := s.now()
+	rec, err := s.write(ctx, actor, func(ctx context.Context) (repository.IdentityRecord, bool, error) {
+		return s.repo.Update(ctx, repository.IdentityRecord{
+			ID:          id,
+			Username:    in.Username,
+			DisplayName: in.DisplayName,
+			DisabledAt:  disabledAt(in.Disabled, now),
+			UpdatedBy:   actor,
+			UpdatedAt:   now,
+		})
 	})
 	if err != nil {
-		return Identity{}, fmt.Errorf("replace identity: %w", translateError(err))
+		return Identity{}, fmt.Errorf("replace identity: %w", err)
 	}
-	s.logger.InfoContext(ctx, "changed identity", logAttrs(actor, rec)...)
 
-	return toIdentity.Map(rec, access), nil
+	return toIdentity(rec, access), nil
 }
 
 func (s *identityService) Patch(ctx context.Context, actor, id uuid.UUID, patch IdentityPatch) (Identity, error) {
@@ -245,22 +269,28 @@ func (s *identityService) Patch(ctx context.Context, actor, id uuid.UUID, patch 
 	}
 
 	if len(authz.SetFields(patch)) == 0 {
-		return toIdentity.Map(rec, access), nil
+		return toIdentity(rec, access), nil
 	}
 
-	rec, err = s.repo.Patch(ctx, repository.IdentityPatch{
+	now := s.now()
+	change := repository.IdentityPatch{
 		ID:          id,
 		Username:    patch.Username,
 		DisplayName: patch.DisplayName,
 		UpdatedBy:   actor,
-		UpdatedAt:   s.now(),
+		UpdatedAt:   now,
+	}
+	if patch.Disabled != nil {
+		change.DisabledAt = new(disabledAt(*patch.Disabled, now))
+	}
+	rec, err = s.write(ctx, actor, func(ctx context.Context) (repository.IdentityRecord, bool, error) {
+		return s.repo.Patch(ctx, change)
 	})
 	if err != nil {
-		return Identity{}, fmt.Errorf("patch identity: %w", translateError(err))
+		return Identity{}, fmt.Errorf("patch identity: %w", err)
 	}
-	s.logger.InfoContext(ctx, "changed identity", logAttrs(actor, rec)...)
 
-	return toIdentity.Map(rec, access), nil
+	return toIdentity(rec, access), nil
 }
 
 func (s *identityService) Delete(ctx context.Context, actor, id uuid.UUID) error {
@@ -290,12 +320,66 @@ func (s *identityService) Delete(ctx context.Context, actor, id uuid.UUID) error
 	return nil
 }
 
+// write runs update, which writes an identity and returns it as stored and whether that disabled or enabled it, and
+// ends the sessions of an identity that it disabled, in one transaction. A login at the same moment leaves no session
+// behind: it locks the identity's row before it stores one. Once the change is committed, write logs that the actor
+// changed the identity, and in a line of its own that they disabled or enabled it.
+func (s *identityService) write(
+	ctx context.Context, actor uuid.UUID,
+	update func(ctx context.Context) (repository.IdentityRecord, bool, error),
+) (repository.IdentityRecord, error) {
+	var rec repository.IdentityRecord
+	err := s.tx.Run(ctx, func(ctx context.Context) error {
+		stored, changed, err := update(ctx)
+		if err != nil {
+			return translateError(err)
+		}
+		rec = stored
+		attrs := logAttrs(actor, stored)
+		s.tx.AfterCommit(ctx, func(ctx context.Context) {
+			s.logger.InfoContext(ctx, "changed identity", attrs...)
+		})
+		if !changed {
+			return nil
+		}
+
+		if stored.DisabledAt == nil {
+			s.tx.AfterCommit(ctx, func(ctx context.Context) {
+				s.logger.InfoContext(ctx, "enabled identity", attrs...)
+			})
+			return nil
+		}
+
+		if err := s.terminator.EndSessions(ctx, stored.ID); err != nil {
+			return fmt.Errorf("end sessions: %w", err)
+		}
+		s.tx.AfterCommit(ctx, func(ctx context.Context) {
+			s.logger.InfoContext(ctx, "disabled identity", attrs...)
+		})
+		return nil
+	})
+	if err != nil {
+		return repository.IdentityRecord{}, err //nolint:wrapcheck // Wrapped by the caller.
+	}
+
+	return rec, nil
+}
+
 // logAttrs returns the attributes of a log line about the identity of rec that the actor changed: the username
 // tells which identity it was even after it's gone or renamed, which the request log can't.
 func logAttrs(actor uuid.UUID, rec repository.IdentityRecord) []any {
 	return []any{
 		"identity_id", actor.String(), "target_identity_id", rec.ID.String(), "username", rec.Username,
 	}
+}
+
+// disabledAt returns the time that a write disables an identity at, now, or nil if it enables it.
+func disabledAt(disabled bool, now time.Time) *time.Time {
+	if !disabled {
+		return nil
+	}
+
+	return &now
 }
 
 // getReadable returns the record of the identity with the given ID, and the identity as a resource of
@@ -408,6 +492,22 @@ func toResource(rec repository.IdentityRecord, groups map[uuid.UUID][]uuid.UUID)
 	return authz.Resource{Type: authz.IdentityType, ID: rec.ID, Groups: groups[rec.ID]}
 }
 
-// toIdentity builds the identity of a record, with its ID and the fields that the actor may read. Every other
-// field stays hidden.
-var toIdentity = authz.NewMapper[repository.IdentityRecord, Identity](actions)
+// toIdentity builds the identity of a record, with its ID, the fields that the actor may read and the actions that
+// it may do. Every other field stays hidden. By hand, since the record has no member for Disabled, which follows from
+// DisabledAt.
+func toIdentity(rec repository.IdentityRecord, access authz.Access) Identity {
+	fields := access.Fields()
+
+	return Identity{
+		ID:             rec.ID,
+		Username:       fields.Reveal("username", rec.Username),
+		DisplayName:    fields.Reveal("displayName", rec.DisplayName),
+		Disabled:       fields.Reveal("disabled", rec.DisabledAt != nil),
+		DisabledAt:     fields.Reveal("disabledAt", rec.DisabledAt),
+		CreatedBy:      fields.Reveal("createdBy", rec.CreatedBy),
+		UpdatedBy:      fields.Reveal("updatedBy", rec.UpdatedBy),
+		CreatedAt:      fields.Reveal("createdAt", rec.CreatedAt),
+		UpdatedAt:      fields.Reveal("updatedAt", rec.UpdatedAt),
+		AllowedActions: access.AllowedActions(),
+	}
+}
