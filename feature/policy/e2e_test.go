@@ -808,13 +808,63 @@ func TestPolicies_PatchFieldDenials(t *testing.T) {
 		api.Get(targetPath).DecodeResource[policy](http.StatusOK))
 }
 
+// TestPolicies_ListByName checks that the name filter finds only a policy whose name the caller may read:
+//
+//  1. Create ada with an API key, and the policy target: 201 for both.
+//  2. As admin, list by target: target alone. By Target, by a name that no policy has and by an empty one: none.
+//  3. As ada, list by target, which ada may not read: none.
+//  4. Add a policy that lets ada read policies and their sources, but not their names: 201. As ada, get target: 200.
+//     List by target: still none.
+//  5. Add a policy that lets ada read the names of policies: 201. As ada, list by target: target.
+func TestPolicies_ListByName(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	target := addPolicy(t, api, "target", `permit (principal, action == Action::"group:read", resource);`)
+
+	// 2. List as admin.
+	assert.Equal(t, []policy{target}, listPoliciesByName(api, "target"))
+	for _, name := range []string{"Target", "missing", ""} {
+		assert.Empty(t, listPoliciesByName(api, name), name)
+	}
+
+	// 3. List as ada.
+	assert.Empty(t, listPoliciesByName(asAda, "target"))
+
+	// 4. Read the policies, without their names.
+	addPolicy(t, api, "read-sources", `permit (
+		principal == Identity::"`+ada.ID.String()+`",
+		action in [Action::"policy:read", Action::"policy:read:source"],
+		resource is Policy
+	);`)
+	got := asAda.Get(policiesPath + "/" + target.ID.String()).DecodeResource[policy](http.StatusOK)
+	assert.Equal(t, target.Source, got.Source)
+	assert.Empty(t, listPoliciesByName(asAda, "target"))
+
+	// 5. Read their names.
+	addPolicy(t, api, "read-names", `permit (
+		principal == Identity::"`+ada.ID.String()+`", action == Action::"policy:read:name", resource is Policy
+	);`)
+	found := listPoliciesByName(asAda, "target")
+	require.Len(t, found, 1)
+	assert.Equal(t, target.ID, found[0].ID)
+	assert.Equal(t, target.Name, found[0].Name)
+}
+
+// listPoliciesByName returns the policies that the name filter finds for the client.
+func listPoliciesByName(api *apitest.Client, name string) []policy {
+	return api.Get(policiesPath + "?name=" + name).DecodeCollection[policy](http.StatusOK).Data
+}
+
 // TestPolicies_MCP writes, fixes and removes a policy through the policy tools, as admin:
 //
 //  1. Get the schema with policy_get_schema: it declares the action identity:read.
 //  2. Create a policy that uses the undeclared action identity:raed with policy_create: invalid_policy,
 //     naming the action. The policies are listed as before, so nothing was written.
 //  3. Create a valid policy with policy_create: the policy, with its audit fields set by the server, as the
-//     API returns it.
+//     API returns it. Find it by its name with policy_list: the policy alone. Find a name that no policy has: none.
 //  4. Change its source with policy_update: the new source under the same name, as policy_get returns it.
 //  5. Delete it with policy_delete: an empty output.
 //  6. Get it with policy_get: policy_not_found.
@@ -848,6 +898,11 @@ func TestPolicies_MCP(t *testing.T) {
 	assert.Equal(t, created.CreatedBy, created.UpdatedBy)
 	assert.Equal(t, created.CreatedAt, created.UpdatedAt)
 	assert.Equal(t, created, api.Get(policiesPath + "/" + created.ID.String()).DecodeResource[policy](http.StatusOK))
+	found := mcp.Call("policy_list", `{"name":"read-identities"}`).Decode[struct {
+		Items []policy `json:"items"`
+	}]()
+	assert.Equal(t, []policy{created}, found.Items)
+	mcp.Call("policy_list", `{"name":"typo"}`).AssertOutput(`{"items":[]}`)
 
 	// 4. Change the source.
 	const changed = `permit (principal, action in Action::"identity:readFields", resource);`

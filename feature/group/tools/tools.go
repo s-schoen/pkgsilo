@@ -41,10 +41,11 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 	reg.Add(mcpserver.Tool{
 		Name: "group_list",
 		Description: "Lists the groups that the policies allow you to read, oldest first, one page at a time. " +
-			groupTerm + "Use it to find a group, such as by its name, since there is no search. " +
+			groupTerm + "With name, it lists only the group with exactly that name, if the policies allow you to " +
+			"read its name, so that you can find a group by its name. " +
 			"With member, it lists only the groups that this identity is a member of, and only those whose " +
 			"members the policies allow you to read too; an identity that does not exist, or that the policies " +
-			"do not allow you to read, is a member of none. " +
+			"do not allow you to read, is a member of none. With both, a group must match both. " +
 			mcpserver.PagingDescription + "Groups that you may not read are left out, as if they did not exist. " +
 			masking,
 		Kind: mcpserver.Read,

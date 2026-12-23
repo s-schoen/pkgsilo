@@ -56,6 +56,9 @@ var (
 	maintainers = uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")
 	reviewers   = uuid.MustParse("4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a")
 
+	// readUsername is the action of reading the username of an identity, which the username filter of List checks.
+	readUsername = authz.NewAction("identity:read:username", "read", "identity:readFields")
+
 	errDB = errors.New("connection refused")
 )
 
@@ -115,6 +118,7 @@ func newRecords(lastBytes ...byte) []repository.IdentityRecord {
 	for i, lastByte := range lastBytes {
 		recs[i] = stored
 		recs[i].ID = uuid.UUID{15: lastByte}
+		recs[i].Username = fmt.Sprintf("identity-%d", lastByte)
 	}
 
 	return recs
@@ -446,7 +450,7 @@ func TestIdentityService_List_Pages(t *testing.T) {
 				},
 			).Maybe()
 
-			got, err := svc.List(t.Context(), actor, tt.offset, tt.limit)
+			got, err := svc.List(t.Context(), actor, ListFilter{}, tt.offset, tt.limit)
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
@@ -468,7 +472,7 @@ func TestIdentityService_List_TranslatesRecords(t *testing.T) {
 	repo.EXPECT().ListAll(mock.Anything).Return([]repository.IdentityRecord{stored}, nil)
 	repo.EXPECT().ListMemberships(mock.Anything, []uuid.UUID{stored.ID}).Return(nil, nil)
 
-	got, err := svc.List(t.Context(), actor, 0, 10)
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 10)
 	require.NoError(t, err)
 
 	assert.Equal(t, pagination.Page[Identity]{Items: []Identity{storedIdentity}}, got)
@@ -482,7 +486,7 @@ func TestIdentityService_List_NothingReadable(t *testing.T) {
 	repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil)
 	decider.EXPECT().Can(actions.Read(), mock.Anything).Return(false, nil)
 
-	got, err := svc.List(t.Context(), actor, 0, 5)
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
 	require.NoError(t, err)
 
 	assert.Empty(t, got.Items)
@@ -495,7 +499,7 @@ func TestIdentityService_List_Empty(t *testing.T) {
 	repo.EXPECT().ListAll(mock.Anything).Return(nil, nil)
 	repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil)
 
-	got, err := svc.List(t.Context(), actor, 0, 5)
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
 	require.NoError(t, err)
 
 	assert.Empty(t, got.Items)
@@ -524,10 +528,99 @@ func TestIdentityService_List_LoadsGroupsInBulk(t *testing.T) {
 	expectFullAccess(decider, first)
 	expectFullAccess(decider, second)
 
-	got, err := svc.List(t.Context(), actor, 0, 5)
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
 	require.NoError(t, err)
 
 	assert.Len(t, got.Items, 2)
+}
+
+// TestIdentityService_List_Username checks that the username filter keeps only the identity with the username, and
+// only if the actor may read both the identity and its username. It checks the username of every readable identity,
+// so that the time it takes doesn't reveal whether the username exists.
+func TestIdentityService_List_Username(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		filter   string
+		readable []byte
+		// hidden is the readable identity whose username is hidden, or 0 for none.
+		hidden  byte
+		wantIDs []byte
+	}{
+		{name: "match", filter: "identity-4", readable: []byte{2, 4, 6}, wantIDs: []byte{4}},
+		{name: "no match", filter: "identity-9", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "other case", filter: "Identity-4", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "empty", filter: "", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "hidden identity", filter: "identity-3", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "hidden username", filter: "identity-4", readable: []byte{2, 4, 6}, hidden: 4, wantIDs: []byte{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo := newTestServiceWith(t, authorizer)
+			repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3, 4, 5, 6, 7), nil)
+			repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					return slices.Contains(tt.readable, resource.ID[15]), nil
+				},
+			).Times(7)
+			var checks []byte
+			decider.EXPECT().Can(readUsername, mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					checks = append(checks, resource.ID[15])
+					return resource.ID[15] != tt.hidden, nil
+				},
+			)
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+			got, err := svc.List(t.Context(), actor, ListFilter{Username: &tt.filter}, 0, 5)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
+			assert.False(t, got.HasMore)
+			// The filter checks the username of every readable identity once, and the row on the page is checked again.
+			assert.Equal(t, slices.Concat(tt.readable, tt.wantIDs), checks)
+		})
+	}
+}
+
+// TestIdentityService_List_UsernameGroups checks that the username filter decides with the identity's groups, so that
+// a forbid on reading the usernames of a group's members applies to it.
+func TestIdentityService_List_UsernameGroups(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	resource := authz.Resource{Type: "Identity", ID: stored.ID, Groups: []uuid.UUID{maintainers}}
+	repo.EXPECT().ListAll(mock.Anything).Return([]repository.IdentityRecord{stored}, nil)
+	repo.EXPECT().ListMemberships(mock.Anything, []uuid.UUID{stored.ID}).
+		Return([]repository.MembershipRecord{{IdentityID: stored.ID, GroupID: maintainers}}, nil)
+	decider.EXPECT().Can(actions.Read(), resource).Return(true, nil)
+	decider.EXPECT().Can(readUsername, resource).Return(false, nil)
+
+	got, err := svc.List(t.Context(), actor, ListFilter{Username: new("grace")}, 0, 5)
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Items)
+}
+
+// TestIdentityService_List_UsernameFails checks that failing to decide on reading an identity's username is an error,
+// never an empty list.
+func TestIdentityService_List_UsernameFails(t *testing.T) {
+	t.Parallel()
+	errDecision := errors.New("policy failed")
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	repo.EXPECT().ListAll(mock.Anything).Return([]repository.IdentityRecord{stored}, nil)
+	repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+	decider.EXPECT().Can(readUsername, storedResource).Return(false, errDecision)
+
+	_, err := svc.List(t.Context(), actor, ListFilter{Username: &stored.Username}, 0, 5)
+
+	assert.ErrorIs(t, err, errDecision)
 }
 
 func TestIdentityService_List_ChecksContextBetweenRows(t *testing.T) {
@@ -545,7 +638,7 @@ func TestIdentityService_List_ChecksContextBetweenRows(t *testing.T) {
 		},
 	).Once()
 
-	_, err := svc.List(ctx, actor, 0, 5)
+	_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -771,7 +864,7 @@ func TestIdentityService_TranslatesRepositoryErrors(t *testing.T) {
 	}
 	list := func(ctx context.Context, svc *identityService, repo *mocks.MockIdentityRepository, repoErr error) error {
 		repo.EXPECT().ListAll(mock.Anything).Return(nil, repoErr)
-		_, err := svc.List(ctx, actor, 0, 5)
+		_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
 		return err
 	}
 	listGroups := func(
@@ -779,7 +872,7 @@ func TestIdentityService_TranslatesRepositoryErrors(t *testing.T) {
 	) error {
 		repo.EXPECT().ListAll(mock.Anything).Return([]repository.IdentityRecord{stored}, nil)
 		repo.EXPECT().ListMemberships(mock.Anything, mock.Anything).Return(nil, repoErr)
-		_, err := svc.List(ctx, actor, 0, 5)
+		_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
 		return err
 	}
 	replaceGet := func(
@@ -888,7 +981,7 @@ func TestIdentityService_AuthorizationFails(t *testing.T) {
 			return err
 		},
 		"list": func(svc *identityService) error {
-			_, err := svc.List(t.Context(), actor, 0, 5)
+			_, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
 			return err
 		},
 		"replace": func(svc *identityService) error {

@@ -25,6 +25,9 @@ var actions = authz.DeclareType(authz.TypeSpec{
 	CollectionActions: []authz.Action{actionReadSchema},
 })
 
+// actionReadName is the action of reading the name of a policy, which the name filter of List checks.
+var actionReadName = actions.ReadFields().Only("name").Actions()[0]
+
 // Actions returns the actions on policies, for the schema that policies are validated against and for the
 // handler tests.
 func Actions() authz.TypeActions {

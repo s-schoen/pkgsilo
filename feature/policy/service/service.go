@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 	"uuid"
 
@@ -32,8 +33,11 @@ type PolicyService interface {
 	// missing one.
 	Get(ctx context.Context, actor, id uuid.UUID) (Policy, error)
 	// List returns the page of up to limit policies that skips the first offset, out of those that the
-	// actor may read, ordered by creation time. Only the last page can be short.
-	List(ctx context.Context, actor uuid.UUID, offset, limit int) (pagination.Page[Policy], error)
+	// actor may read and that the filter keeps, ordered by creation time. Only the last page can be short.
+	//
+	// With a name, it keeps only the policies whose name the actor may read too, so that the filter never
+	// matches a hidden name.
+	List(ctx context.Context, actor uuid.UUID, filter ListFilter, offset, limit int) (pagination.Page[Policy], error)
 	// Replace overwrites all caller-set fields of the policy with the given ID. A policy that the actor may
 	// not read is reported like a missing one. It returns an *authz.FieldsDeniedError, without writing
 	// anything, if the actor may not set any of the fields, even to their current values.
@@ -159,20 +163,15 @@ func (s *policyService) Get(ctx context.Context, actor, id uuid.UUID) (Policy, e
 	return toPolicy.Map(rec, access), nil
 }
 
-func (s *policyService) List(ctx context.Context, actor uuid.UUID, offset, limit int) (pagination.Page[Policy], error) {
+func (s *policyService) List(
+	ctx context.Context, actor uuid.UUID, filter ListFilter, offset, limit int,
+) (pagination.Page[Policy], error) {
 	decider, err := s.authorizer.For(ctx, actor)
 	if err != nil {
 		return pagination.Page[Policy]{}, fmt.Errorf("list policies: %w", err)
 	}
 
-	recs, err := s.repo.ListAll(ctx)
-	if err != nil {
-		return pagination.Page[Policy]{}, fmt.Errorf("list policies: %w", err)
-	}
-
-	readable, err := authz.Filter(ctx, decider, actions.Read(), recs, func(rec repository.PolicyRecord) authz.Resource {
-		return toResource(rec.ID)
-	})
+	readable, err := s.listReadable(ctx, decider, filter)
 	if err != nil {
 		return pagination.Page[Policy]{}, fmt.Errorf("list policies: %w", err)
 	}
@@ -378,6 +377,39 @@ func (s *policyService) getReadable(
 	return rec, nil
 }
 
+// listReadable returns the records of the policies that the decider allows to read and that the filter keeps,
+// ordered by creation time. It checks every policy, so that the time it takes doesn't depend on where the
+// hidden rows sit. With a name, it checks the name of every readable policy too, and only then compares it, so
+// that the time doesn't depend on whether the name exists either.
+func (s *policyService) listReadable(
+	ctx context.Context, decider authz.Decider, filter ListFilter,
+) ([]repository.PolicyRecord, error) {
+	recs, err := s.repo.ListAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load policies: %w", err)
+	}
+
+	readable, err := authz.Filter(ctx, decider, actions.Read(), recs, policyResource)
+	if err != nil {
+		return nil, fmt.Errorf("check policy reads: %w", err)
+	}
+
+	if filter.Name == nil {
+		return readable, nil
+	}
+
+	// The filter compares the name, so the actor must be allowed to read it.
+	readable, err = authz.Filter(ctx, decider, actionReadName, readable, policyResource)
+	if err != nil {
+		return nil, fmt.Errorf("check policy name reads: %w", err)
+	}
+
+	// Filtering ListAll's records keeps its order.
+	return slices.DeleteFunc(readable, func(rec repository.PolicyRecord) bool {
+		return rec.Name != *filter.Name
+	}), nil
+}
+
 // checkPatched runs the checks of a saved policy on the source of the policy with the given ID that results
 // from the patch, even if the patch keeps it. It runs in the write, which holds every other policy write until
 // the commit, so that the source it reads is the one that's stored. It looks up the references on the
@@ -430,6 +462,11 @@ func checkTotal(ctx context.Context, w repository.PolicyWriter, id uuid.UUID, st
 	}
 
 	return nil
+}
+
+// policyResource returns the policy of a record as a resource of decisions.
+func policyResource(rec repository.PolicyRecord) authz.Resource {
+	return toResource(rec.ID)
 }
 
 // toResource returns the policy with the given ID as a resource of a decision.

@@ -15,6 +15,9 @@ import (
 	"pkgsilo/feature/policy/service"
 )
 
+// nameParam is the query parameter that lists only the policy with a name.
+const nameParam = "name"
+
 // Handler serves the policy endpoints.
 type Handler struct {
 	service service.PolicyService
@@ -45,7 +48,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	policies, err := h.service.List(r.Context(), authn.Actor(r), page.Offset, page.Limit)
+	filter := service.ListFilter{Name: request.StringQueryParam(r, nameParam)}
+	policies, err := h.service.List(r.Context(), authn.Actor(r), filter, page.Offset, page.Limit)
 	if err != nil {
 		h.writeError(w, r, err)
 		return

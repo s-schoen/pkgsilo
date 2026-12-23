@@ -68,7 +68,7 @@ func newTestClient(t *testing.T, logger *slog.Logger) (*apitest.Client, *mocks.M
 func TestHandler_List(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().List(mock.Anything, apitest.Actor, 0, 50).
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 0, 50).
 		Return(pagination.Page[service.Policy]{Items: []service.Policy{everything}}, nil)
 
 	api.Get("/policies").AssertCollection(`[`+everythingJSON+`]`, envelope.Pagination{Offset: 0, Limit: 50})
@@ -78,10 +78,28 @@ func TestHandler_List_NextPage(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
 	page := pagination.Page[service.Policy]{Items: []service.Policy{everything}, HasMore: true}
-	svc.EXPECT().List(mock.Anything, apitest.Actor, 2, 1).Return(page, nil)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 2, 1).Return(page, nil)
 
 	api.Get("/policies?offset=2&limit=1").
 		AssertCollection(`[`+everythingJSON+`]`, envelope.Pagination{Offset: 2, Limit: 1, NextOffset: new(3)})
+}
+
+// TestHandler_List_Name checks that the name reaches the service exactly as sent, even one that no policy can have,
+// which then matches nothing.
+func TestHandler_List_Name(t *testing.T) {
+	t.Parallel()
+	for query, want := range map[string]string{
+		"name=ada": "ada", "name=Not%20a%0Aname": "Not a\nname", "name=": "",
+	} {
+		t.Run(query, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Name: &want}, 0, 50).
+				Return(pagination.Page[service.Policy]{}, nil)
+
+			api.For(t).Get("/policies?"+query).AssertCollection(`[]`, envelope.Pagination{Offset: 0, Limit: 50})
+		})
+	}
 }
 
 func TestHandler_List_InvalidPagination(t *testing.T) {
@@ -277,7 +295,7 @@ func TestHandler_ServiceErrors(t *testing.T) {
 		list = endpoint{
 			method: http.MethodGet, target: "/policies",
 			expect: func(svc *mocks.MockPolicyService, err error) {
-				svc.EXPECT().List(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+				svc.EXPECT().List(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 					Return(pagination.Page[service.Policy]{}, err)
 			},
 		}

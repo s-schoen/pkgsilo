@@ -15,6 +15,9 @@ import (
 	"pkgsilo/feature/identity/service"
 )
 
+// usernameParam is the query parameter that lists only the identity with a username.
+const usernameParam = "username"
+
 // Handler serves the identity endpoints.
 type Handler struct {
 	service service.IdentityService
@@ -45,7 +48,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	identities, err := h.service.List(r.Context(), authn.Actor(r), page.Offset, page.Limit)
+	filter := service.ListFilter{Username: request.StringQueryParam(r, usernameParam)}
+	identities, err := h.service.List(r.Context(), authn.Actor(r), filter, page.Offset, page.Limit)
 	if err != nil {
 		h.writeError(w, r, err)
 		return

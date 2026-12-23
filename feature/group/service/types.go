@@ -53,6 +53,8 @@ type GroupPatch struct {
 
 // ListFilter narrows the groups that List returns. Its zero value lists every group that the actor may read.
 type ListFilter struct {
+	// Name, if set, keeps only the group with exactly this name, if the actor may read its name.
+	Name *string
 	// Member, if set, keeps only the groups that the identity with this ID is a member of.
 	Member *uuid.UUID
 }

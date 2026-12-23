@@ -9,6 +9,7 @@ import (
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 
 	"pkgsilo/core/envelope"
+	"pkgsilo/core/mcpserver"
 	"pkgsilo/feature/policy/service"
 )
 
@@ -18,6 +19,19 @@ type GetSchemaInput struct{}
 // Validate reports no error: there's nothing to validate.
 func (GetSchemaInput) Validate() error {
 	return nil
+}
+
+// ListInput is the input of policy_list: the page, and an optional name. Its Validate is mcpserver.ListInput's,
+// since any name can be looked up.
+type ListInput struct {
+	mcpserver.ListInput
+
+	// Name is nil if the call leaves it out.
+	Name *string `json:"name,omitempty" jsonschema:"The exact name of a policy, to list only that one. Leave it out to list every policy."`
+}
+
+func (in ListInput) toFilter() service.ListFilter {
+	return service.ListFilter{Name: in.Name}
 }
 
 // GetInput is the input of policy_get.

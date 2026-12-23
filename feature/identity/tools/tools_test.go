@@ -133,7 +133,7 @@ func TestTools_List(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mcp, svc := newTestClient(t)
-			svc.EXPECT().List(mock.Anything, apitest.Actor, tt.offset, tt.limit).Return(tt.page, nil)
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, tt.offset, tt.limit).Return(tt.page, nil)
 
 			mcp.Call("identity_list", tt.args).AssertOutput(tt.want)
 		})
@@ -146,6 +146,19 @@ func TestTools_List_InvalidArguments(t *testing.T) {
 
 	mcp.Call("identity_list", `{"limit":101}`).AssertToolError(mcpserver.InvalidArgumentsError(
 		validation.Errors{"limit": errors.New("must be no greater than 100")}))
+}
+
+// TestTools_List_Username checks that identity_list passes the username to the service, even an empty one.
+func TestTools_List_Username(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Username: new("ada")}, 0, 50).
+		Return(pagination.Page[service.Identity]{Items: []service.Identity{ada}}, nil)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Username: new("")}, 0, 50).
+		Return(pagination.Page[service.Identity]{}, nil)
+
+	mcp.Call("identity_list", `{"username":"ada"}`).AssertOutput(`{"items":[` + adaJSON + `]}`)
+	mcp.Call("identity_list", `{"username":""}`).AssertOutput(`{"items":[]}`)
 }
 
 func TestTools_Get(t *testing.T) {
@@ -377,7 +390,8 @@ func TestTools_ServiceErrors(t *testing.T) {
 		wantDenied   = func(r *mcptest.Result) { r.AssertToolError(mcpserver.FieldsDeniedError("username")) }
 		wantInternal = func(r *mcptest.Result) { r.AssertInternalError() }
 		expectList   = func(svc *mocks.MockIdentityService, err error) {
-			svc.EXPECT().List(mock.Anything, apitest.Actor, 0, 50).Return(pagination.Page[service.Identity]{}, err)
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 0, 50).
+				Return(pagination.Page[service.Identity]{}, err)
 		}
 		expectGet = func(svc *mocks.MockIdentityService, err error) {
 			svc.EXPECT().Get(mock.Anything, apitest.Actor, ada.ID).Return(service.Identity{}, err)

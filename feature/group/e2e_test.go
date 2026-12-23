@@ -381,6 +381,56 @@ func TestGroups_ListByMember(t *testing.T) {
 	assert.Empty(t, listGroupsBy(asAda, grace.String()))
 }
 
+// TestGroups_ListByName checks that the name filter finds only a group whose name the caller may read, and that it
+// combines with the member filter:
+//
+//  1. Create ada with an API key, and the groups maintainers with ada as a member, and reviewers: 201 and 204.
+//  2. As admin, list by maintainers: maintainers alone. By Maintainers, by a name that no group has and by an empty
+//     one: none. By maintainers and ada: maintainers. By reviewers and ada: none.
+//  3. As ada, list by maintainers, which ada may not read: none.
+//  4. Add a policy that lets ada read groups, but not their names: 201. As ada, list all groups: all three. List by
+//     maintainers: still none.
+//  5. Add a policy that lets ada read the names of groups: 201. As ada, list by maintainers: maintainers.
+func TestGroups_ListByName(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	maintainers, maintainersPath := createGroup(api, "maintainers")
+	addMembers(api, maintainersPath, ada.ID)
+	createGroup(api, "reviewers")
+
+	// 2. List as admin.
+	assert.Equal(t, []group{maintainers}, listGroupsByName(api, "maintainers"))
+	for _, name := range []string{"Maintainers", "releasers", ""} {
+		assert.Empty(t, listGroupsByName(api, name), name)
+	}
+	assert.Equal(t, []group{maintainers}, listGroupsByName(api, "maintainers&member="+ada.ID.String()))
+	assert.Empty(t, listGroupsByName(api, "reviewers&member="+ada.ID.String()))
+
+	// 3. List as ada.
+	assert.Empty(t, listGroupsByName(asAda, "maintainers"))
+
+	// 4. Read the groups, without their names.
+	addPolicy(t, api, `permit (
+		principal == Identity::"`+ada.ID.String()+`", action == Action::"group:read", resource is Group
+	);`)
+	assert.Len(t, listGroups(asAda), 3)
+	assert.Empty(t, listGroupsByName(asAda, "maintainers"))
+
+	// 5. Read their names.
+	addPolicy(t, api, `permit (
+		principal == Identity::"`+ada.ID.String()+`", action == Action::"group:read:name", resource is Group
+	);`)
+	assert.Equal(t, []uuid.UUID{maintainers.ID}, groupIDs(listGroupsByName(asAda, "maintainers")))
+}
+
+// listGroupsByName returns the groups that the name filter finds for the client.
+func listGroupsByName(api *apitest.Client, name string) []group {
+	return api.Get(groupsPath + "?name=" + name).DecodeCollection[group](http.StatusOK).Data
+}
+
 // listGroupsBy returns the groups of the member, an identity ID or me, that the client may read.
 func listGroupsBy(api *apitest.Client, member string) []group {
 	return api.Get(groupsPath + "?member=" + member).DecodeCollection[group](http.StatusOK).Data
@@ -860,7 +910,8 @@ type memberPage struct {
 //  2. Create grace through the API: 201.
 //  3. Add grace to maintainers with group_add_member, twice: an empty output for both.
 //  4. List the members of maintainers with group_list_members: grace alone, added by admin, without a
-//     nextOffset. List the groups of grace with group_list: maintainers, as the API returns it.
+//     nextOffset. List the groups of grace with group_list: maintainers, as the API returns it. Find maintainers
+//     by its name: maintainers alone. Find a name that no group has: none.
 //  5. Remove grace from maintainers with group_remove_member: an empty output.
 //  6. List the members again: none. Remove grace again: member_not_found.
 func TestGroups_MCP(t *testing.T) {
@@ -892,6 +943,9 @@ func TestGroups_MCP(t *testing.T) {
 	assert.Nil(t, members.NextOffset)
 	groups := mcp.Call("group_list", `{"member":"`+grace.String()+`"}`).Decode[groupPage]()
 	assert.Equal(t, []group{maintainers}, groups.Items)
+	assert.Equal(t, groupPage{Items: []group{maintainers}},
+		mcp.Call("group_list", `{"name":"maintainers"}`).Decode[groupPage]())
+	mcp.Call("group_list", `{"name":"reviewers"}`).AssertOutput(`{"items":[]}`)
 
 	// 5. Remove grace.
 	mcp.Call("group_remove_member", args).AssertOutput(`{}`)

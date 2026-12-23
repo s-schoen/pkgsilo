@@ -173,6 +173,19 @@ func TestTools_List_Member(t *testing.T) {
 	mcp.Call("group_list", `{"member":"`+member.String()+`"}`).AssertOutput(`{"items":[` + maintainersJSON + `]}`)
 }
 
+// TestTools_List_Name checks that group_list passes the name to the service, even an empty one.
+func TestTools_List_Name(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Name: new("reviewers")}, 0, 50).
+		Return(pagination.Page[service.Group]{Items: []service.Group{reviewers}}, nil)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Name: new("")}, 0, 50).
+		Return(pagination.Page[service.Group]{}, nil)
+
+	mcp.Call("group_list", `{"name":"reviewers"}`).AssertOutput(`{"items":[` + reviewersJSON + `]}`)
+	mcp.Call("group_list", `{"name":""}`).AssertOutput(`{"items":[]}`)
+}
+
 func TestTools_Get(t *testing.T) {
 	t.Parallel()
 	mcp, svc := newTestClient(t)

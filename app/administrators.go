@@ -195,7 +195,7 @@ func (a administrators) created(group groupservice.Group) CreatedAdministrator {
 func findAdministrators(
 	ctx context.Context, groups groupservice.GroupService, policies policyservice.PolicyService,
 ) (administrators, error) {
-	allPolicies, err := policies.List(ctx, audit.SystemActor(), 0, math.MaxInt)
+	allPolicies, err := policies.List(ctx, audit.SystemActor(), policyservice.ListFilter{}, 0, math.MaxInt)
 	if err != nil {
 		return administrators{}, err //nolint:wrapcheck // The service's error says what failed.
 	}

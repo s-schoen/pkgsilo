@@ -25,6 +25,9 @@ var (
 	})
 )
 
+// actionReadName is the action of reading the name of a group, which the name filter of List checks.
+var actionReadName = actions.ReadFields().Only("name").Actions()[0]
+
 // Actions returns the actions on groups, for the schema that policies are validated against and for the
 // handler tests.
 func Actions() authz.TypeActions {

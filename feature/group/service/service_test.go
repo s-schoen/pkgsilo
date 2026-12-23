@@ -72,6 +72,9 @@ var (
 	// readIdentity is the action of reading an identity, as the identity feature declares it.
 	readIdentity = authz.NewAction("identity:read", "read")
 
+	// readName is the action of reading the name of a group, which the name filter of List checks.
+	readName = authz.NewAction("group:read:name", "read", "group:readFields")
+
 	errDB = errors.New("connection refused")
 )
 
@@ -134,6 +137,7 @@ func newRecords(lastBytes ...byte) []repository.GroupRecord {
 	for i, lastByte := range lastBytes {
 		recs[i] = stored
 		recs[i].ID = uuid.UUID{15: lastByte}
+		recs[i].Name = fmt.Sprintf("group-%d", lastByte)
 	}
 
 	return recs
@@ -423,6 +427,102 @@ func TestGroupService_List_Empty(t *testing.T) {
 
 	assert.Empty(t, got.Items)
 	assert.False(t, got.HasMore)
+}
+
+// TestGroupService_List_Name checks that the name filter keeps only the group with the name, and only if
+// the actor may read both the group and its name. It checks the name of every readable group, so that the
+// time it takes doesn't reveal whether the name exists.
+func TestGroupService_List_Name(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		filter   string
+		readable []byte
+		// hidden is the readable group whose name is hidden, or 0 for none.
+		hidden  byte
+		wantIDs []byte
+	}{
+		{name: "match", filter: "group-4", readable: []byte{2, 4, 6}, wantIDs: []byte{4}},
+		{name: "no match", filter: "group-9", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "other case", filter: "Group-4", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "empty", filter: "", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "hidden group", filter: "group-3", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "hidden name", filter: "group-4", readable: []byte{2, 4, 6}, hidden: 4, wantIDs: []byte{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo := newTestServiceWith(t, authorizer)
+			repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3, 4, 5, 6, 7), nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					return slices.Contains(tt.readable, resource.ID[15]), nil
+				},
+			).Times(7)
+			var checks []byte
+			decider.EXPECT().Can(readName, mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					checks = append(checks, resource.ID[15])
+					return resource.ID[15] != tt.hidden, nil
+				},
+			)
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+			got, err := svc.List(t.Context(), actor, ListFilter{Name: &tt.filter}, 0, 5)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
+			assert.False(t, got.HasMore)
+			// The filter checks the name of every readable group once, and the row on the page is checked again.
+			assert.Equal(t, slices.Concat(tt.readable, tt.wantIDs), checks)
+		})
+	}
+}
+
+// TestGroupService_List_NameAndMember checks that a group must match both filters, and that the name and the members
+// of every readable group are checked, whichever of them match.
+func TestGroupService_List_NameAndMember(t *testing.T) {
+	t.Parallel()
+	for filter, wantIDs := range map[string][]byte{"group-2": {2}, "group-3": {}, "group-9": {}} {
+		t.Run(filter, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo := newTestServiceWith(t, authorizer)
+			memberOf := []uuid.UUID{{15: 1}, {15: 2}}
+			repo.EXPECT().ListIdentityGroups(mock.Anything, identity).Return(memberOf, nil)
+			decider.EXPECT().Can(readIdentity, authz.Resource{Type: "Identity", ID: identity, Groups: memberOf}).
+				Return(true, nil)
+			repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3), nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).Return(true, nil).Times(3)
+			decider.EXPECT().Can(actionReadMembers, mock.Anything).Return(true, nil).Times(3)
+			decider.EXPECT().Can(readName, mock.Anything).Return(true, nil).Times(3 + len(wantIDs))
+			decider.EXPECT().Can(mock.MatchedBy(isReadField), mock.Anything).Return(true, nil).Maybe()
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+			got, err := svc.List(t.Context(), actor, ListFilter{Name: &filter, Member: &identity}, 0, 5)
+			require.NoError(t, err)
+
+			assert.Equal(t, wantIDs, idsOf(got.Items))
+		})
+	}
+}
+
+// TestGroupService_List_NameFails checks that failing to decide on reading a group's name is an error, never an
+// empty list.
+func TestGroupService_List_NameFails(t *testing.T) {
+	t.Parallel()
+	errDecision := errors.New("policy failed")
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	repo.EXPECT().ListAll(mock.Anything).Return([]repository.GroupRecord{stored}, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+	decider.EXPECT().Can(readName, storedResource).Return(false, errDecision)
+
+	_, err := svc.List(t.Context(), actor, ListFilter{Name: &stored.Name}, 0, 5)
+
+	assert.ErrorIs(t, err, errDecision)
 }
 
 func TestGroupService_List_ChecksContextBetweenRows(t *testing.T) {

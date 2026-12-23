@@ -35,7 +35,7 @@ func FindIdentity(ctx context.Context, db *sqlx.DB, username string) (uuid.UUID,
 // HasIdentities reports whether db has any identity. Without one, nobody can log in.
 func HasIdentities(ctx context.Context, db *sqlx.DB) (bool, error) {
 	identities := newSystemIdentityService(db)
-	page, err := identities.List(ctx, audit.SystemActor(), 0, 1)
+	page, err := identities.List(ctx, audit.SystemActor(), identityservice.ListFilter{}, 0, 1)
 	if err != nil {
 		return false, err //nolint:wrapcheck // The service's error says what failed.
 	}

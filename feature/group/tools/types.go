@@ -60,17 +60,19 @@ func (in UpdateInput) toPatch() service.GroupPatch {
 	return service.GroupPatch{Name: in.Name}
 }
 
-// ListInput is the input of group_list: the page, and an optional member. Its Validate is
-// mcpserver.ListInput's, since any identity ID can be looked up.
+// ListInput is the input of group_list: the page, an optional name and an optional member. Its Validate is
+// mcpserver.ListInput's, since any name and any identity ID can be looked up.
 type ListInput struct {
 	mcpserver.ListInput
 
+	// Name is nil if the call leaves it out.
+	Name *string `json:"name,omitempty" jsonschema:"The exact name of a group, to list only that one. Leave it out to list every group."`
 	// Member is nil if the call leaves it out.
 	Member *uuid.UUID `json:"member,omitempty" jsonschema:"The ID of an identity, as identity_list, identity_get and identity_whoami return it, to list only the groups that this identity is a member of. Leave it out to list every group."`
 }
 
 func (in ListInput) toFilter() service.ListFilter {
-	return service.ListFilter{Member: in.Member}
+	return service.ListFilter{Name: in.Name, Member: in.Member}
 }
 
 // ListMembersInput is the input of group_list_members: the group, and the page of its members. Its

@@ -63,3 +63,9 @@ type PolicyPatch struct {
 	Name   *string `authz:"name"`
 	Source *string `authz:"source"`
 }
+
+// ListFilter narrows the policies that List returns. Its zero value lists every policy that the actor may read.
+type ListFilter struct {
+	// Name, if set, keeps only the policy with exactly this name, if the actor may read its name.
+	Name *string
+}

@@ -15,8 +15,12 @@ import (
 	"pkgsilo/feature/group/service"
 )
 
-// memberParam is the query parameter that lists only the groups that an identity is a member of.
-const memberParam = "member"
+const (
+	// nameParam is the query parameter that lists only the group with a name.
+	nameParam = "name"
+	// memberParam is the query parameter that lists only the groups that an identity is a member of.
+	memberParam = "member"
+)
 
 // Handler serves the group endpoints.
 type Handler struct {
@@ -56,8 +60,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, err := h.service.List(
-		r.Context(), authn.Actor(r), service.ListFilter{Member: member}, page.Offset, page.Limit)
+	filter := service.ListFilter{Name: request.StringQueryParam(r, nameParam), Member: member}
+	groups, err := h.service.List(r.Context(), authn.Actor(r), filter, page.Offset, page.Limit)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
