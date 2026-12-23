@@ -665,6 +665,66 @@
   "fileFieldChoose": "Datei auswählen",
   "fileFieldEmpty": "Keine Datei ausgewählt",
   "fileFieldRemove": "{name} entfernen",
+  "packagesPublishTo": "Veröffentlichen in…",
+  "packagesPromoteTo": "Übernehmen in…",
+  "packagesPublishTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Paket veröffentlichen",
+        "countPlural=other": "{count} Pakete veröffentlichen"
+      }
+    }
+  ],
+  "packagesPromoteTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Paket aus {distribution} übernehmen",
+        "countPlural=other": "{count} Pakete aus {distribution} übernehmen"
+      }
+    }
+  ],
+  "packagesPromoteHint": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Das Paket bleibt auch in {distribution}.",
+        "countPlural=other": "Die Pakete bleiben auch in {distribution}."
+      }
+    }
+  ],
+  "packagesPromote": "Übernehmen",
+  "packagesPublishDistribution": "Distribution",
+  "packagesPublishDistributionChoose": "Distribution auswählen",
+  "packagesPublishDistributionRequired": "Wähle eine Distribution aus.",
+  "packagesPublishHeld": "Dort schon veröffentlicht: {held} von {count}.",
+  "packagesPublished": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Paket in {distribution} veröffentlicht.",
+        "countPlural=other": "{count} Pakete in {distribution} veröffentlicht."
+      }
+    }
+  ],
+  "packagesPublishForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst dieses Paket nicht in {distribution} veröffentlichen.",
+        "countPlural=other": "Du darfst nicht alle diese Pakete in {distribution} veröffentlichen, deshalb wurde keines veröffentlicht."
+      }
+    }
+  ],
+  "packagesPublishKeyExpired": "Der Signaturschlüssel des Repositorys ist abgelaufen, deshalb wurde nichts veröffentlicht. Verlängere seine Gültigkeit oder verknüpfe einen anderen Schlüssel.",
+  "packagesPublishPackageMissing": "Ein ausgewähltes Paket gibt es nicht mehr, deshalb wurde nichts veröffentlicht. Wähle die Pakete noch einmal aus.",
+  "packagesPublishFailed": "Das Veröffentlichen in {distribution} ist fehlgeschlagen. Versuche es gleich noch einmal.",
   "packageUpload": "Paket hochladen",
   "packageUploadSubmit": "Hochladen",
   "packageUploadFile": "Paketdatei",

@@ -47,10 +47,16 @@ function problem(status: number) {
   );
 }
 
-// The distribution's packages (stored), and the unpublishes, which answer 204 or, for the packages
+// The repository's distributions, the distribution's packages (stored), and the unpublishes, which answer 204 or, for the packages
 // in failing, a problem of that status.
 function api(failing: Partial<Record<string, number>> = {}) {
   return [
+    http.get("/api/v1/repositories/:id/distributions", () =>
+      HttpResponse.json({
+        data: [{ name: "stable" }, { name: "testing" }],
+        pagination: { offset: 0, limit: 100, nextOffset: null },
+      }),
+    ),
     http.get("/api/v1/repositories/:id/packages", () =>
       HttpResponse.json({ data: stored, pagination: { offset: 0, limit: 100, nextOffset: null } }),
     ),
@@ -86,6 +92,8 @@ const meta = preview.meta({
     repositoryId,
     distribution: "stable",
     canUnpublish: (pkg) => pkg.allowedActions?.includes("package:unpublish") ?? false,
+    canPublish: () => false,
+    canReadDistributions: true,
   },
   render: (args) => <ListWithToasts {...args} />,
   // The queue is the app's, which outlives a story.
@@ -182,6 +190,28 @@ export const UnpublishForbidden = meta.story({
         m.distributionPackagesUnpublishForbidden({ count: 1, distribution: "stable" }),
       ),
     ).toBeVisible();
+  },
+});
+
+// "Promote to…" offers the other distributions, but not this one.
+export const PromoteTo = meta.story({
+  args: { canPublish: () => true },
+  play: async ({ canvas, userEvent }) => {
+    const rows = await shownRows(canvas);
+    for (const row of rows) {
+      await userEvent.click(within(row).getByRole("checkbox"));
+    }
+    await userEvent.click(await canvas.findByRole("button", { name: m.packagesPromoteTo() }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: m.packagesPromoteTitle({ count: 2, distribution: "stable" }),
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: new RegExp(m.packagesPublishDistribution()) }),
+    );
+    const options = await screen.findAllByRole("option");
+    await expect(options.map((option) => option.textContent)).toEqual(["testing"]);
+    await userEvent.click(options[0]);
   },
 });
 

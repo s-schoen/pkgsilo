@@ -20,7 +20,7 @@ const route = getRouteApi("/_authenticated/repositories/$id");
 export const repositoryPackagesTabId = "packages";
 
 // The Packages tab of a repository's page, for the repository page's extra tabs: it shows where the
-// actor may read packages (usePackagePermissions().canRead), deletes the packages whose
+// actor may read packages (usePackagePermissions().canRead), deletes and publishes the packages whose
 // allowedActions allow it, and uploads where the actor may create packages, offering the
 // repository's format and, where the actor may read them, its distributions, from
 // repositoriesCollection, which the route's loader has loaded. Its search and its
@@ -38,6 +38,7 @@ export function useRepositoryPackagesTab(repositoryId: string): ExtraRepositoryT
     filters: PACKAGE_FILTERS,
   });
   const canDelete = useCallback((pkg: PackageResponse) => of(pkg).canDelete, [of]);
+  const canPublish = useCallback((pkg: PackageResponse) => of(pkg).canPublish, [of]);
   return {
     id: repositoryPackagesTabId,
     label: m.packages(),
@@ -52,6 +53,7 @@ export function useRepositoryPackagesTab(repositoryId: string): ExtraRepositoryT
           repository !== undefined && repositoryPermissions.of(repository).canReadDistributions
         }
         canDelete={canDelete}
+        canPublish={canPublish}
         filterState={filterState}
         onFilterStateChange={onFilterStateChange}
       />

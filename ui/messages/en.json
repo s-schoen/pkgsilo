@@ -665,6 +665,66 @@
   "fileFieldChoose": "Choose file",
   "fileFieldEmpty": "No file chosen",
   "fileFieldRemove": "Remove {name}",
+  "packagesPublishTo": "Publish to…",
+  "packagesPromoteTo": "Promote to…",
+  "packagesPublishTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Publish {count} package",
+        "countPlural=other": "Publish {count} packages"
+      }
+    }
+  ],
+  "packagesPromoteTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Promote {count} package from {distribution}",
+        "countPlural=other": "Promote {count} packages from {distribution}"
+      }
+    }
+  ],
+  "packagesPromoteHint": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "The package also stays in {distribution}.",
+        "countPlural=other": "The packages also stay in {distribution}."
+      }
+    }
+  ],
+  "packagesPromote": "Promote",
+  "packagesPublishDistribution": "Distribution",
+  "packagesPublishDistributionChoose": "Choose a distribution",
+  "packagesPublishDistributionRequired": "Choose a distribution.",
+  "packagesPublishHeld": "Already published there: {held} of {count}.",
+  "packagesPublished": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Published {count} package in {distribution}.",
+        "countPlural=other": "Published {count} packages in {distribution}."
+      }
+    }
+  ],
+  "packagesPublishForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not publish this package in {distribution}.",
+        "countPlural=other": "You may not publish all of these packages in {distribution}, so none was published."
+      }
+    }
+  ],
+  "packagesPublishKeyExpired": "The signing key of the repository has expired, so nothing was published. Extend its expiry, or link another key.",
+  "packagesPublishPackageMissing": "A package you selected no longer exists, so nothing was published. Select the packages again.",
+  "packagesPublishFailed": "Publishing in {distribution} failed. Try again in a moment.",
   "packageUpload": "Upload package",
   "packageUploadSubmit": "Upload",
   "packageUploadFile": "Package file",
