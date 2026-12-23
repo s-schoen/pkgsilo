@@ -1,8 +1,10 @@
 import { useDbClient } from "@tanstack/react-db";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
 import { showToast } from "@/components/ui/toast";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
+import { sessionsQueryKey } from "@/features/identities/api/sessions-collection.ts";
 import { apiProblem } from "@/features/identities/utils/api-problem.ts";
 import { identityName } from "@/features/identities/utils/identity-name.ts";
 import { m } from "@/paraglide/messages.js";
@@ -23,9 +25,10 @@ const enableMessages = {
 
 // Disables or enables an identity, for its page: it changes identitiesCollection, which shows the
 // change at once, and resolves to whether the API made it. A failed change, a denied one (403) too,
-// rolls back. A toast reports the outcome.
+// rolls back. A toast reports the outcome. Disabling ends the identity's sessions, so they load again.
 export function useSetIdentityDisabled() {
   const collection = useDbClient().collection(identitiesCollection);
+  const queryClient = useQueryClient();
 
   return useCallback(
     async (identity: IdentityResponse, disabled: boolean): Promise<boolean> => {
@@ -43,9 +46,12 @@ export function useSetIdentityDisabled() {
         });
         return false;
       }
+      if (disabled) {
+        void queryClient.invalidateQueries({ queryKey: sessionsQueryKey(identity.id) });
+      }
       showToast({ title: messages.done({ name: identityName(identity) }), variant: "success" });
       return true;
     },
-    [collection],
+    [collection, queryClient],
   );
 }

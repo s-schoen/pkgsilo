@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ActionMenu } from "@/components/ui/menu";
 import { showToast } from "@/components/ui/toast";
 import { passwordQueryOptions } from "@/features/identities/api/password-query.ts";
+import { sessionsQueryKey } from "@/features/identities/api/sessions-collection.ts";
 import { PasswordDialog } from "@/features/identities/components/password-dialog.tsx";
 import { useDeleteIdentities } from "@/features/identities/hooks/use-delete-identities.ts";
 import { useSetIdentityDisabled } from "@/features/identities/hooks/use-set-identity-disabled.ts";
@@ -39,7 +40,8 @@ type IdentityActionsProps = {
 // Enable, which acts at once, and Delete, which asks first; without a visible item, it renders
 // nothing. If disabling fails, which a toast reports, its dialog stays. Once the API has deleted it, the page goes to the list; if
 // the delete fails, which a toast reports, the dialog and the page stay. Once the password dialog
-// has set another identity's password, a toast says so and the password refetches; setting the
+// has set another identity's password, a toast says so and the password refetches, as do
+// the sessions, which it has ended; setting the
 // signed-in identity's own has ended its session, so the page goes to the sign-in page, which says
 // why, and removes what the clients hold of the session (clearSessionData).
 export function IdentityActions({
@@ -81,6 +83,7 @@ export function IdentityActions({
       variant: "success",
     });
     void queryClient.invalidateQueries({ queryKey: passwordQueryOptions(identity.id).queryKey });
+    void queryClient.invalidateQueries({ queryKey: sessionsQueryKey(identity.id) });
   };
 
   const confirmDisable = async () => {
