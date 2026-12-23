@@ -44,7 +44,7 @@ The list is advisory: the service still checks every request.
 The service gets the access of one object after its read check, of a list only for the rows on the page, and of a write before writing, as the object was before it.
 A write's response is masked like a read.
 A `POST` gets its access from `AccessIf`, which checks the object's read action first, so that an object the actor can't read returns only its ID, without `AllowedActions`.
-A model that doesn't map member by member onto its record is built by hand from `Access.Fields()` and `Access.AllowedActions()`.
+A model that doesn't map member by member onto its record is built by hand from `Access.Fields()` and `Access.AllowedActions()`, as an identity is, whose `Disabled` follows from the record's `DisabledAt`.
 
 `feature/identity/service` is the reference; its tests expect the hints with `servicetest.ExpectAllowedActions`, which lets an action with a context be hinted any number of times, so a test that cares about the contexts expects them first (see `feature/package/service`).
 
