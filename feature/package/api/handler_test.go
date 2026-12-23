@@ -91,6 +91,7 @@ const (
 	packagesPath = "/repositories/0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4/packages"
 	helloPath    = packagesPath + "/1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 	helloFile    = helloPath + "/file"
+	helloDeps    = helloPath + "/dependencies"
 	stablePath   = helloPath + "/distributions/stable"
 )
 
@@ -405,6 +406,49 @@ func TestHandler_Get_Errors(t *testing.T) {
 	}
 }
 
+func TestHandler_Dependencies(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().Dependencies(mock.Anything, apitest.Actor, internalID, hello.ID).Return([]service.DependencyGroup{
+		{Kind: "depends", Items: []string{"libc6 (>= 2.34)", "default-mta | mail-transport-agent"}},
+		{Kind: "provides", Items: []string{"greeter"}},
+	}, nil)
+
+	api.Get(helloDeps).AssertResource(`{"dependencies": [
+		{"kind": "depends", "items": ["libc6 (>= 2.34)", "default-mta | mail-transport-agent"]},
+		{"kind": "provides", "items": ["greeter"]}
+	]}`)
+}
+
+// TestHandler_Dependencies_None checks that a package without dependencies has an empty list.
+func TestHandler_Dependencies_None(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().Dependencies(mock.Anything, apitest.Actor, internalID, hello.ID).Return(nil, nil)
+
+	api.Get(helloDeps).AssertResource(`{"dependencies": []}`)
+}
+
+func TestHandler_Dependencies_Errors(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		err  error
+		want envelope.Problem
+	}{
+		"repository not found": {err: service.ErrRepositoryNotFound, want: repositoryNotFoundProblem},
+		"package not found":    {err: service.ErrPackageNotFound, want: packageNotFoundProblem},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().Dependencies(mock.Anything, apitest.Actor, internalID, hello.ID).Return(nil, tt.err)
+
+			api.Get(helloDeps).AssertProblem(tt.want)
+		})
+	}
+}
+
 // TestHandler_InvalidIDs checks that IDs that aren't UUIDs are answered like unknown ones.
 func TestHandler_InvalidIDs(t *testing.T) {
 	t.Parallel()
@@ -422,6 +466,13 @@ func TestHandler_InvalidIDs(t *testing.T) {
 			method: http.MethodDelete, path: otherPath + hello.ID.String(), want: repositoryNotFoundProblem,
 		},
 		"delete package": {method: http.MethodDelete, path: packagesPath + "/nope", want: packageNotFoundProblem},
+		"dependencies repository": {
+			method: http.MethodGet, path: otherPath + hello.ID.String() + "/dependencies",
+			want: repositoryNotFoundProblem,
+		},
+		"dependencies package": {
+			method: http.MethodGet, path: packagesPath + "/nope/dependencies", want: packageNotFoundProblem,
+		},
 		"download repository": {
 			method: http.MethodGet, path: otherPath + hello.ID.String() + "/file", want: repositoryNotFoundProblem,
 		},

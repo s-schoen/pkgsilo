@@ -31,7 +31,7 @@ func (in ListInput) toFilter() service.ListFilter {
 	return service.ListFilter{Name: in.Name, Architecture: in.Architecture, Distribution: in.Distribution}
 }
 
-// GetInput is the input of package_get and package_delete.
+// GetInput is the input of package_get, package_list_dependencies and package_delete.
 type GetInput struct {
 	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
 	ID           uuid.UUID `json:"id"           jsonschema:"The ID of the package."`
@@ -149,6 +149,36 @@ func toPackageOutput(p service.Package) PackageOutput {
 		CreatedAt:      envelope.NewField(p.CreatedAt.Get()),
 		AllowedActions: envelope.NewActions[PackageAction](p.AllowedActions),
 	}
+}
+
+// PackageDependenciesOutput is the output of package_list_dependencies, as PackageDependenciesResponse is in the HTTP
+// API. Its member is never hidden; it's an envelope.Field only because every member of an output is.
+type PackageDependenciesOutput struct {
+	Dependencies envelope.Field[[]DependencyGroupOutput] `json:"dependencies,omitzero" jsonschema:"The dependencies that the package states, grouped by kind: first what it needs, then what it doesn't go with, last what it provides. A kind that it states none of is left out, and so are an rpm's requirements on rpmlib, features of rpm itself. Empty if it states none."`
+}
+
+// DependencyGroupOutput holds the dependencies of one kind.
+type DependencyGroupOutput struct {
+	Kind  DependencyKind `json:"kind" jsonschema:"The kind, named after the deb field or the rpm tag that states it: preDepends, depends, breaks and replaces only for deb, requires, supplements and obsoletes only for rpm, the others for both."`
+	Items []string       `json:"items" jsonschema:"The dependencies as the package's format writes them, in the package's order: such as libc6 (>= 2.34) or default-mta | mail-transport-agent, whose alternatives | separates, for deb, and hello >= 1:2.10 for rpm. Never empty."`
+}
+
+// DependencyKind is the name of a kind of dependency, as DependencyGroupOutput names it: one of
+// service.DependencyKinds().
+type DependencyKind string
+
+// EnumValues returns the names of the kinds, the enum of the schema.
+func (DependencyKind) EnumValues() []string {
+	return service.DependencyKinds()
+}
+
+func toPackageDependenciesOutput(groups []service.DependencyGroup) PackageDependenciesOutput {
+	dependencies := make([]DependencyGroupOutput, len(groups))
+	for i, group := range groups {
+		dependencies[i] = DependencyGroupOutput{Kind: DependencyKind(group.Kind), Items: group.Items}
+	}
+
+	return PackageDependenciesOutput{Dependencies: envelope.Visible(dependencies)}
 }
 
 // PackageOverviewOutput is the output of package_overview, as PackageOverviewResponse is in the HTTP API. None of its

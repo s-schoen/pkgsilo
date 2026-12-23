@@ -717,6 +717,75 @@ func TestPackageService_Get_HiddenPublications(t *testing.T) {
 	}
 }
 
+// TestPackageService_Dependencies checks that the dependencies come from the package's file, with no decision but the
+// package's read, and that reading them doesn't count as an upload.
+func TestPackageService_Dependencies(t *testing.T) {
+	t.Parallel()
+	deb := packagetest.NewDeb("hello", "1.0", "amd64")
+	deb.Fields = append(deb.Fields,
+		packagetest.Field{Name: "Provides", Value: "greeter"},
+		packagetest.Field{Name: "Depends", Value: "libc6 (>= 2.34), default-mta | mail-transport-agent"})
+	tests := map[string]struct {
+		deb  packagetest.Deb
+		want []DependencyGroup
+	}{
+		"some": {deb: deb, want: []DependencyGroup{
+			{Kind: "depends", Items: []string{"libc6 (>= 2.34)", "default-mta | mail-transport-agent"}},
+			{Kind: "provides", Items: []string{"greeter"}},
+		}},
+		"none": {deb: packagetest.NewDeb("hello", "1.0", "amd64"), want: []DependencyGroup{}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on any other decision.
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectReadable(decider)
+			content := newFile(tt.deb.Build(t))
+			svc.files.EXPECT().Open(mock.Anything, repositoryID, stored.ID).Return(content, nil)
+
+			got, err := svc.Dependencies(t.Context(), actor, repositoryID, stored.ID)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, got)
+			assert.True(t, content.closed)
+			_, counted := svc.recorder.Metric(t, "pkgsilo.package.uploads")
+			assert.False(t, counted)
+			_, sized := svc.recorder.Metric(t, "pkgsilo.package.upload.size")
+			assert.False(t, sized)
+		})
+	}
+}
+
+// TestPackageService_Dependencies_Broken checks that a stored file that can't be parsed is an unexpected error, not
+// the *InvalidPackageError of an upload.
+func TestPackageService_Dependencies_Broken(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc := newTestServiceWith(t, authorizer)
+	svc.expectReadable(decider)
+	content := newFile([]byte("broken"))
+	svc.files.EXPECT().Open(mock.Anything, repositoryID, stored.ID).Return(content, nil)
+
+	_, err := svc.Dependencies(t.Context(), actor, repositoryID, stored.ID)
+
+	require.ErrorIs(t, err, packagefile.ErrInvalid)
+	_, invalid := errors.AsType[*InvalidPackageError](err)
+	assert.False(t, invalid)
+	assert.True(t, content.closed)
+}
+
+// TestDependencyKinds pins the names, which are part of the API.
+func TestDependencyKinds(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{
+		"preDepends", "depends", "requires", "recommends", "suggests", "supplements", "enhances", "breaks",
+		"conflicts", "replaces", "obsoletes", "provides",
+	}, DependencyKinds())
+}
+
 func TestPackageService_Download(t *testing.T) {
 	t.Parallel()
 	authorizer, decider := newDeciding(t)
@@ -1133,6 +1202,10 @@ func calls(t *testing.T) map[string]func(*packageService) error {
 			_, err := svc.Get(t.Context(), actor, repositoryID, stored.ID)
 			return err
 		},
+		"dependencies": func(svc *packageService) error {
+			_, err := svc.Dependencies(t.Context(), actor, repositoryID, stored.ID)
+			return err
+		},
 		"download": func(svc *packageService) error {
 			_, err := svc.Download(t.Context(), actor, repositoryID, stored.ID)
 			return err
@@ -1202,6 +1275,13 @@ func TestPackageService_TranslatesRepositoryErrors(t *testing.T) {
 		_, err := svc.Download(t.Context(), actor, repositoryID, stored.ID)
 		return err
 	}
+	dependencies := func(t *testing.T, svc *testService, decider *authzmocks.MockDecider, repoErr error) error {
+		t.Helper()
+		svc.expectReadable(decider)
+		svc.files.EXPECT().Open(mock.Anything, repositoryID, stored.ID).Return(nil, repoErr)
+		_, err := svc.Dependencies(t.Context(), actor, repositoryID, stored.ID)
+		return err
+	}
 	deleteRecord := func(t *testing.T, svc *testService, decider *authzmocks.MockDecider, repoErr error) error {
 		t.Helper()
 		svc.expectReadable(decider)
@@ -1249,6 +1329,11 @@ func TestPackageService_TranslatesRepositoryErrors(t *testing.T) {
 			wantErr: repository.ErrFileNotFound,
 		},
 		{name: "download unexpected", call: download, repoErr: errDB, wantErr: errDB},
+		{
+			name: "dependencies file not found", call: dependencies, repoErr: repository.ErrFileNotFound,
+			wantErr: repository.ErrFileNotFound,
+		},
+		{name: "dependencies unexpected", call: dependencies, repoErr: errDB, wantErr: errDB},
 		// The package was deleted after it was read.
 		{name: "delete not found", call: deleteRecord, repoErr: repository.ErrNotFound, wantErr: ErrPackageNotFound},
 		{name: "delete unexpected", call: deleteRecord, repoErr: errDB, wantErr: errDB},

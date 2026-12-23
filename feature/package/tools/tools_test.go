@@ -134,6 +134,29 @@ func TestTools_Get_Hidden(t *testing.T) {
 		`"allowedActions":[]}`)
 }
 
+func TestTools_ListDependencies(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().Dependencies(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return([]service.DependencyGroup{
+		{Kind: "depends", Items: []string{"libc6 (>= 2.34)", "default-mta | mail-transport-agent"}},
+		{Kind: "provides", Items: []string{"greeter"}},
+	}, nil)
+
+	mcp.Call("package_list_dependencies", getArgs).AssertOutput(`{"dependencies": [
+		{"kind": "depends", "items": ["libc6 (>= 2.34)", "default-mta | mail-transport-agent"]},
+		{"kind": "provides", "items": ["greeter"]}
+	]}`)
+}
+
+// TestTools_ListDependencies_None checks that a package without dependencies has an empty list.
+func TestTools_ListDependencies_None(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().Dependencies(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(nil, nil)
+
+	mcp.Call("package_list_dependencies", getArgs).AssertOutput(`{"dependencies": []}`)
+}
+
 func TestTools_List(t *testing.T) {
 	t.Parallel()
 	bye := service.Package{ID: uuid.MustParse("2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f"), Name: authz.Visible("bye")}
@@ -354,12 +377,13 @@ func TestTools_Hints(t *testing.T) {
 	mcp, _ := newTestClient(t)
 
 	assert.Equal(t, map[string]string{
-		"package_list":      "read-only",
-		"package_get":       "read-only",
-		"package_overview":  "read-only",
-		"package_delete":    "destructive, idempotent",
-		"package_publish":   "additive, idempotent",
-		"package_unpublish": "destructive, idempotent",
+		"package_list":              "read-only",
+		"package_get":               "read-only",
+		"package_list_dependencies": "read-only",
+		"package_overview":          "read-only",
+		"package_delete":            "destructive, idempotent",
+		"package_publish":           "additive, idempotent",
+		"package_unpublish":         "destructive, idempotent",
 		// Taking packages out of a distribution takes them away from its clients, and a repeated call fails for
 		// a package that is no longer published.
 		"package_update_publications": "destructive",
@@ -399,6 +423,9 @@ func TestTools_ServiceErrors(t *testing.T) {
 		"package_get": {args: getArgs, expect: func(svc *mocks.MockPackageService, err error) {
 			svc.EXPECT().Get(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(service.Package{}, err)
 		}},
+		"package_list_dependencies": {args: getArgs, expect: func(svc *mocks.MockPackageService, err error) {
+			svc.EXPECT().Dependencies(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(nil, err)
+		}},
 		"package_delete": {args: getArgs, expect: func(svc *mocks.MockPackageService, err error) {
 			svc.EXPECT().Delete(mock.Anything, apitest.Actor, repositoryID, hello.ID).Return(err)
 		}},
@@ -424,7 +451,7 @@ func TestTools_ServiceErrors(t *testing.T) {
 			if tool == "package_list" && (name == "package not found" || name == "signing key expired") {
 				continue
 			}
-			if tool == "package_get" && name == "signing key expired" {
+			if (tool == "package_get" || tool == "package_list_dependencies") && name == "signing key expired" {
 				continue
 			}
 			t.Run(tool+" "+name, func(t *testing.T) {

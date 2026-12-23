@@ -96,6 +96,36 @@ func toPackageResponse(p service.Package) PackageResponse {
 	}
 }
 
+// PackageDependenciesResponse is the representation of a package's dependencies in responses. Its member is never
+// hidden; it's an envelope.Field only because every member of a representation is.
+type PackageDependenciesResponse struct {
+	Dependencies envelope.Field[[]DependencyGroupResponse] `json:"dependencies,omitzero" jsonschema:"The dependencies that the package states, grouped by kind: first what it needs, then what it doesn't go with, last what it provides. A kind that it states none of is left out, and so are an rpm's requirements on rpmlib, features of rpm itself. Empty if it states none."`
+}
+
+// DependencyGroupResponse holds the dependencies of one kind.
+type DependencyGroupResponse struct {
+	Kind  DependencyKind `json:"kind" jsonschema:"The kind, named after the deb field or the rpm tag that states it: preDepends, depends, breaks and replaces only for deb, requires, supplements and obsoletes only for rpm, the others for both."`
+	Items []string       `json:"items" jsonschema:"The dependencies as the package's format writes them, in the package's order: such as libc6 (>= 2.34) or default-mta | mail-transport-agent, whose alternatives | separates, for deb, and hello >= 1:2.10 for rpm. Never empty."`
+}
+
+// DependencyKind is the name of a kind of dependency, as DependencyGroupResponse names it: one of
+// service.DependencyKinds().
+type DependencyKind string
+
+// EnumValues returns the names of the kinds, the enum of the schema.
+func (DependencyKind) EnumValues() []string {
+	return service.DependencyKinds()
+}
+
+func toPackageDependenciesResponse(groups []service.DependencyGroup) PackageDependenciesResponse {
+	dependencies := make([]DependencyGroupResponse, len(groups))
+	for i, group := range groups {
+		dependencies[i] = DependencyGroupResponse{Kind: DependencyKind(group.Kind), Items: group.Items}
+	}
+
+	return PackageDependenciesResponse{Dependencies: envelope.Visible(dependencies)}
+}
+
 // UpdatePublicationsRequest is the body of a request that publishes packages into a distribution and takes others
 // out of it, in one step.
 type UpdatePublicationsRequest struct {
