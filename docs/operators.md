@@ -516,6 +516,7 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
   Reading an identity's sessions also needs `identity:read` on the identity.
 - In the web UI, the Sessions tab of an identity's page lists its sessions, the last used first, and ends one or several.
   It marks the current session, which only signing out ends.
+  It leaves out sessions that the policies don't let the user read, though those still work.
 - Agents use the MCP tools `session_list` and `session_delete`, under the same policies.
 - The seeded, editable policy `manage-own-sessions` lets every identity see and end its own sessions.
   Upgrading adds it to an existing database, unless a policy already has that name.

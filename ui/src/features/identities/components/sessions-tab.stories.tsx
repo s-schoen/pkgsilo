@@ -170,7 +170,7 @@ export const LongUserAgent = meta.story({
   },
 });
 
-// An identity without sessions.
+// An identity without sessions, or whose sessions the user may not read: the API answers both alike.
 export const Empty = meta.story({
   beforeEach: () => {
     stored = [];

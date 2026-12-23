@@ -250,7 +250,7 @@
   "apiKeyNeverUsed": "Never used",
   "apiKeyCreatedBy": "Created by",
   "apiKeyCreatedAt": "Created",
-  "apiKeysEmpty": "No API keys yet.",
+  "apiKeysEmpty": "No API keys that you may see.",
   "apiKeyCreate": "Create API key",
   "apiKeyDeleted": "Deleted {name}.",
   "apiKeysDeleted": [
@@ -284,6 +284,16 @@
       }
     }
   ],
+  "apiKeysDeleteNotFound": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "This API key is deleted already, or it still exists and you may no longer see it.",
+        "countPlural=other": "These API keys are deleted already, or they still exist and you may no longer see them."
+      }
+    }
+  ],
   "apiKeySuffixValue": "…{suffix}",
   "apiKey": "API key",
   "apiKeyCreateSubmit": "Create",
@@ -309,7 +319,7 @@
   "sessionClientIp": "IP address",
   "sessionLastSeenAt": "Last used",
   "sessionCreatedAt": "Signed in",
-  "sessionsEmpty": "No active sessions.",
+  "sessionsEmpty": "No active sessions that you may see.",
   "sessionEnd": "End session",
   "sessionsEndTitle": [
     {
@@ -350,6 +360,16 @@
       "match": {
         "countPlural=one": "You may not end this session.",
         "countPlural=other": "You may not end these sessions."
+      }
+    }
+  ],
+  "sessionsEndNotFound": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "This session has ended already, or it's still active and you may no longer see it.",
+        "countPlural=other": "These sessions have ended already, or they're still active and you may no longer see them."
       }
     }
   ],

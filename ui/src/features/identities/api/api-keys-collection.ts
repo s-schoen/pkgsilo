@@ -49,30 +49,31 @@ function createAPIKeysCollection(identityId: string) {
       // seconds; a refetch, as on the window's focus, loads the keys again.
       retry: false,
       onDelete: async ({ transaction, collection }) => {
-        const keys = transaction.mutations.map(({ key }) => String(key));
+        const removeFromList = async (keyId: string) => {
+          try {
+            await collection.utils.writeDelete(keyId);
+          } catch (error) {
+            // A refetch removed it first.
+            if (!(error instanceof DeleteOperationItemNotFoundError)) {
+              throw error;
+            }
+          }
+        };
         await Promise.all(
-          keys.map(async (keyId) => {
+          transaction.mutations.map(async ({ key }) => {
+            const keyId = String(key);
             try {
               await deleteAPIKey(identityId, keyId);
             } catch (error) {
               // Deleted already, or hidden from the actor since, as its identity is: either way,
-              // it leaves the list.
-              if (apiProblem(error).status !== 404) {
-                throw error;
+              // it leaves the list. A hidden one still works, so the caller gets the error and
+              // doesn't report the key as deleted.
+              if (apiProblem(error).status === 404) {
+                await removeFromList(keyId);
               }
+              throw error;
             }
-          }),
-        );
-        await Promise.all(
-          keys.map(async (keyId) => {
-            try {
-              await collection.utils.writeDelete(keyId);
-            } catch (error) {
-              // A refetch removed it first.
-              if (!(error instanceof DeleteOperationItemNotFoundError)) {
-                throw error;
-              }
-            }
+            await removeFromList(keyId);
           }),
         );
       },
@@ -90,8 +91,8 @@ const collections = new Map<string, APIKeysCollection>();
 // preloads it (preloadAPIKeys); the API keys tab reads it with useLiveQuery and deletes from it
 // through useDbClient().collection(apiKeysCollection(identityId)). A delete shows at once and is
 // sent to the API; if it fails, the key comes back and the caller's transaction rejects with the
-// API's error. Its query key is the list's, so that a denied write refreshes it
-// (invalidateOnForbidden).
+// API's error. After a 404 the transaction rejects too, but the key stays out of the list. Its query
+// key is the list's, so that a denied write refreshes it (invalidateOnForbidden).
 export function apiKeysCollection(identityId: string): APIKeysCollection {
   let collection = collections.get(identityId);
   if (collection === undefined) {

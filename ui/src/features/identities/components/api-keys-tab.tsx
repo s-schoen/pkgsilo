@@ -28,7 +28,9 @@ type APIKeysTabProps = {
 // without filters, grouping or display options. The user deletes keys, one or the selected ones,
 // as far as each key allows (useAPIKeyPermissions). "Create API key", in the toolbar and the empty
 // state where the actor may create keys, opens the dialog that creates one (CreateAPIKeyDialog). An
-// actor that may only create keys sees no list, only the empty state, whose button creates one.
+// actor that may only create keys sees no list, only the empty state, whose button creates one. The
+// API leaves out the keys that the actor may not read, so the empty state doesn't claim that there
+// are none.
 export function APIKeysTab({ identityId }: APIKeysTabProps) {
   const { canRead, canCreate, canSetExpiry } = useAPIKeyPermissions(identityId);
   const [isCreating, setCreating] = useState(false);

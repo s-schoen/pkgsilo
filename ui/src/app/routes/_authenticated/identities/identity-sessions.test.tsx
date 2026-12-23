@@ -235,7 +235,7 @@ describe("/identities/$id's sessions", () => {
     expect(screen.queryByRole("button", { name: m.sessionEnd() })).not.toBeInTheDocument();
   });
 
-  it("keeps the session whose end failed, and drops one that's gone already", async () => {
+  it("keeps the session whose end failed, and drops one that isn't found without counting it", async () => {
     setUp([
       phone,
       script,
@@ -248,7 +248,7 @@ describe("/identities/$id's sessions", () => {
     await endSelected(user, ["Phone", "Old", m.sessionUnknownClient()]);
 
     expect(
-      await screen.findByText(m.sessionsEndedPartly({ ended: 2, count: 3 })),
+      await screen.findByText(m.sessionsEndedPartly({ ended: 1, count: 3 })),
     ).toBeInTheDocument();
     expect(await names()).toEqual(["Phone"]);
   });
@@ -266,6 +266,27 @@ describe("/identities/$id's sessions", () => {
 
     expect(await screen.findByText(message({ count: 1 }))).toBeInTheDocument();
     expect(await names()).toEqual(["Phone"]);
+  });
+
+  it.each([
+    { name: "a session", sessions: [phone], selected: ["Phone"] },
+    {
+      name: "several sessions",
+      sessions: [phone, script],
+      selected: ["Phone", m.sessionUnknownClient()],
+    },
+  ])("doesn't say that $name ended when the API finds none", async ({ sessions, selected }) => {
+    setUp(sessions);
+    server.use(endSessions([], { [phone.id]: 404, [script.id]: 404 }));
+    const user = userEvent.setup();
+    renderRoute(ownPath);
+
+    await endSelected(user, selected);
+
+    const count = selected.length;
+    expect(await screen.findByText(m.sessionsEndNotFound({ count }))).toBeInTheDocument();
+    expect(screen.queryByText(m.sessionsEnded({ count }))).not.toBeInTheDocument();
+    expect(await screen.findByText(m.sessionsEmpty())).toBeInTheDocument();
   });
 
   it("shows no sessions anymore once the identity is disabled", async () => {

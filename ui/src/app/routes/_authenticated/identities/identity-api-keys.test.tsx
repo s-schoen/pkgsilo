@@ -290,6 +290,44 @@ describe("/identities/$id's API keys", () => {
     });
   });
 
+  it("drops a key that isn't found without counting it as deleted", async () => {
+    setUp([ci, laptop, legacy]);
+    server.use(deleteKeys([], { [laptop.id]: 404, [legacy.id]: 500 }));
+    const user = userEvent.setup();
+    renderRoute(`/identities/${grace.id}`);
+
+    await deleteSelected(user, ["ci", "laptop", "legacy"]);
+
+    expect(
+      await screen.findByText(m.apiKeysDeletedPartly({ deleted: 1, count: 3 })),
+    ).toBeInTheDocument();
+    await waitFor(async () => {
+      const rows = await findKeys();
+      expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["legacy"]);
+    });
+  });
+
+  it.each([
+    { name: "a key", keys: [ci] },
+    { name: "several keys", keys: [ci, laptop] },
+  ])("doesn't say that $name was deleted when the API finds none", async ({ keys }) => {
+    setUp(keys);
+    server.use(deleteKeys([], { [ci.id]: 404, [laptop.id]: 404 }));
+    const user = userEvent.setup();
+    renderRoute(`/identities/${grace.id}`);
+
+    await deleteSelected(
+      user,
+      keys.map(({ name }) => name ?? ""),
+    );
+
+    const count = keys.length;
+    expect(await screen.findByText(m.apiKeysDeleteNotFound({ count }))).toBeInTheDocument();
+    expect(screen.queryByText(m.apiKeyDeleted({ name: "ci" }))).not.toBeInTheDocument();
+    expect(screen.queryByText(m.apiKeysDeleted({ count }))).not.toBeInTheDocument();
+    expect(await screen.findByText(m.apiKeysEmpty())).toBeInTheDocument();
+  });
+
   it("says so when the actor may not delete the key", async () => {
     setUp([ci]);
     server.use(deleteKeys([], { [ci.id]: 403 }));
