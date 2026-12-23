@@ -91,6 +91,7 @@ export const identitiesCollection = collectionOptions("identities", (client) => 
           const response = await patchIdentity(String(key), {
             username: changes.username,
             displayName: changes.displayName,
+            disabled: changes.disabled,
           });
           return response.data.data;
         }),

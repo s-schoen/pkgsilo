@@ -3,6 +3,7 @@ import IconCalendarPlus from "@tabler/icons-react/icons/IconCalendarPlus";
 import IconClock from "@tabler/icons-react/icons/IconClock";
 import IconLock from "@tabler/icons-react/icons/IconLock";
 import IconUserEdit from "@tabler/icons-react/icons/IconUserEdit";
+import IconUserOff from "@tabler/icons-react/icons/IconUserOff";
 import IconUserPlus from "@tabler/icons-react/icons/IconUserPlus";
 
 import { InlineTextFieldForm } from "@/components/form/inline-text-field-form.tsx";
@@ -29,16 +30,16 @@ type IdentityPropertiesProps = {
 };
 
 // An identity's properties in its page's sidebar: its username, which the user edits in place if
-// the actor may, whether it has a password and since when, who created and last changed it, and
-// when. A field that the actor can't read is
-// absent, and its row with it.
+// the actor may, since when it's disabled, if it is, whether it has a password and since when, who
+// created and last changed it, and when. A field that the actor can't read is absent, and its row
+// with it.
 export function IdentityProperties({
   identity,
   canEditUsername,
   onSaveUsername,
   password,
 }: IdentityPropertiesProps) {
-  const { username, createdBy, createdAt, updatedBy, updatedAt } = identity;
+  const { username, disabledAt, createdBy, createdAt, updatedBy, updatedAt } = identity;
 
   return (
     <PropertyList>
@@ -51,6 +52,11 @@ export function IdentityProperties({
             isReadOnly={!canEditUsername}
             onSave={onSaveUsername}
           />
+        </PropertyItem>
+      )}
+      {typeof disabledAt === "string" && (
+        <PropertyItem icon={IconUserOff} label={m.identityDisabledAt()}>
+          <RelativeTime date={disabledAt} />
         </PropertyItem>
       )}
       {password !== undefined && (

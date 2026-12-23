@@ -10,7 +10,13 @@ import type { IdentityResponse } from "@/api/gen/client/model/identityResponse.t
 
 const grace: IdentityResponse = {
   id: "00000000-0000-4000-8000-000000000003",
-  allowedActions: ["identity:delete", "identity:update:username", "identity:update:displayName"],
+  disabled: false,
+  allowedActions: [
+    "identity:delete",
+    "identity:update:username",
+    "identity:update:displayName",
+    "identity:update:disabled",
+  ],
 };
 
 // Renders the hook once the permissions list and the session have loaded.
@@ -69,15 +75,40 @@ describe("useIdentityPermissions", () => {
     expect(result.current.of(grace).canEdit).toEqual({ username: true, displayName: true });
     expect(
       result.current.of({ ...grace, allowedActions: ["identity:update:displayName"] }),
-    ).toEqual({ canDelete: false, canEdit: { username: false, displayName: true } });
+    ).toEqual({
+      canDelete: false,
+      canDisable: false,
+      canEnable: false,
+      canEdit: { username: false, displayName: true },
+    });
     // A row without allowedActions, as a new one that the actor may not read, allows nothing.
     expect(result.current.of({ id: grace.id })).toEqual({
       canDelete: false,
+      canDisable: false,
+      canEnable: false,
       canEdit: { username: false, displayName: false },
     });
   });
 
-  it("doesn't delete the signed-in identity, even where the policies allow it", async () => {
+  it("disables an enabled identity and enables a disabled one", async () => {
+    server.use(...signedIn());
+    const result = await render();
+    await waitFor(() => {
+      expect(result.current.of(grace)).toMatchObject({ canDisable: true, canEnable: false });
+    });
+
+    expect(result.current.of({ ...grace, disabled: true })).toMatchObject({
+      canDisable: false,
+      canEnable: true,
+    });
+    // Without a readable state, either may be what's left to do.
+    expect(result.current.of({ ...grace, disabled: undefined })).toMatchObject({
+      canDisable: true,
+      canEnable: true,
+    });
+  });
+
+  it("doesn't delete, disable or enable the signed-in identity, even where the policies allow it", async () => {
     server.use(...signedIn());
     const result = await render();
     // The session has loaded once another identity may be deleted.
@@ -86,7 +117,12 @@ describe("useIdentityPermissions", () => {
     });
 
     const self = { ...grace, id: testIdentity.id };
-    expect(result.current.of(self).canDelete).toBe(false);
+    expect(result.current.of(self)).toMatchObject({
+      canDelete: false,
+      canDisable: false,
+      canEnable: false,
+    });
+    expect(result.current.of({ ...self, disabled: true }).canEnable).toBe(false);
     expect(result.current.of(self).canEdit).toEqual({ username: true, displayName: true });
   });
 });

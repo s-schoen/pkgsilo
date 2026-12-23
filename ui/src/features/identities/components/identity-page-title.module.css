@@ -1,0 +1,16 @@
+.title {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* As wide as the name, so that the badge follows it; the editor, and a name without a badge, take
+   the whole width. */
+.name {
+  min-inline-size: 0;
+
+  &:has(input),
+  &:last-child {
+    flex-grow: 1;
+  }
+}

@@ -17,14 +17,17 @@ export const identityCreateActions = [
 // What the signed-in identity may do to one identity.
 export type IdentityPermissions = {
   canDelete: boolean;
+  // Both where the actor can't read whether the identity is disabled.
+  canDisable: boolean;
+  canEnable: boolean;
   canEdit: { username: boolean; displayName: boolean };
 };
 
 // What the signed-in identity may do with identities, as named booleans for the JSX: canList, to
 // open the identities list (the action that the navigation's Identities entry checks too),
 // canCreate, and of(identity) for one identity, from its allowedActions. It's the only place with the identity
-// action strings, and it folds in the UI's own rule: the signed-in identity can't delete itself,
-// and nothing is deleted until the session tells which one that is.
+// action strings, and it folds in the UI's own rule: the signed-in identity can't delete, disable or
+// enable itself, and nothing is until the session tells which one that is.
 export function useIdentityPermissions() {
   const { can } = usePermissions();
   const currentId = useGetCurrentSession().data?.data.data.identityId;
@@ -32,14 +35,19 @@ export function useIdentityPermissions() {
   const canList = can("identity:read");
   const canCreate = identityCreateActions.every((action) => can(action));
   const of = useCallback(
-    (identity: IdentityResponse): IdentityPermissions => ({
-      canDelete:
-        allows(identity, "identity:delete") && currentId !== undefined && identity.id !== currentId,
-      canEdit: {
-        username: allows(identity, "identity:update:username"),
-        displayName: allows(identity, "identity:update:displayName"),
-      },
-    }),
+    (identity: IdentityResponse): IdentityPermissions => {
+      const isOther = currentId !== undefined && identity.id !== currentId;
+      const canSetDisabled = isOther && allows(identity, "identity:update:disabled");
+      return {
+        canDelete: isOther && allows(identity, "identity:delete"),
+        canDisable: canSetDisabled && identity.disabled !== true,
+        canEnable: canSetDisabled && identity.disabled !== false,
+        canEdit: {
+          username: allows(identity, "identity:update:username"),
+          displayName: allows(identity, "identity:update:displayName"),
+        },
+      };
+    },
     [currentId],
   );
 
