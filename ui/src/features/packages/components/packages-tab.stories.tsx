@@ -98,6 +98,7 @@ const meta = preview.meta({
     canUpload: true,
     canReadDistributions: false,
     canDelete: fn(() => true),
+    canPublish: fn<(pkg: PackageResponse) => boolean>(() => false),
   },
   render: (args) => <TabWithToasts {...args} />,
   // The queue is the app's, which outlives a story.
@@ -283,6 +284,41 @@ export const DeleteForbidden = meta.story({
       await screen.findByRole("alertdialog", { name: m.packagesDeleteForbidden({ count: 1 }) }),
     ).toBeVisible();
     await expect(rowIds(await shownRows(canvas))).toEqual(packages.map((pkg) => pkg.id));
+  },
+});
+
+// "Publish to…" publishes the selected packages that the actor may publish into a distribution, from
+// a dialog that counts them; rows are selectable for it without Delete too.
+export const PublishTo = meta.story({
+  args: {
+    canReadDistributions: true,
+    canDelete: fn(() => false),
+    canPublish: fn((pkg) => pkg.id !== packages[0].id),
+  },
+  beforeEach: ({ msw }) => {
+    msw.use(
+      http.get("/api/v1/repositories/:id/distributions", () =>
+        HttpResponse.json({
+          data: [{ name: "stable" }],
+          pagination: { offset: 0, limit: 100, nextOffset: null },
+        }),
+      ),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await shownRows(canvas);
+    await waitFor(async () => {
+      await expect(within((await shownRows(canvas))[0]).getByRole("checkbox")).toBeInTheDocument();
+    });
+    for (const row of await shownRows(canvas)) {
+      await userEvent.click(within(row).getByRole("checkbox"));
+    }
+    await expect(canvas.queryByRole("button", { name: m.packageDelete() })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: m.packagesPublishTo() }));
+
+    await expect(
+      await screen.findByRole("dialog", { name: m.packagesPublishTitle({ count: 2 }) }),
+    ).toBeInTheDocument();
   },
 });
 

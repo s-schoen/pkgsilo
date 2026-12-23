@@ -1,0 +1,10 @@
+/* The failure, then what happens to the packages, then the distribution. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.hint {
+  margin: 0;
+}

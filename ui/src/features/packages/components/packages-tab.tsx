@@ -13,6 +13,7 @@ import {
 } from "@/features/packages/components/package-columns.tsx";
 import { UploadPackageDialog } from "@/features/packages/components/upload-package-dialog.tsx";
 import { useDeletePackages } from "@/features/packages/hooks/use-delete-packages.ts";
+import { usePublishAction } from "@/features/packages/hooks/use-publish-action.tsx";
 import { loadFailureOf } from "@/lib/load-failure.ts";
 import { m } from "@/paraglide/messages.js";
 import { routeHref } from "@/utils/route-href.ts";
@@ -40,11 +41,14 @@ type PackagesTabProps = {
   format: RepositoryResponseFormat | undefined;
   // Whether the user may upload a package (usePackagePermissions().canCreate).
   canUpload: boolean;
-  // Whether the user may read the repository's distributions, which the upload offers to publish
-  // into.
+  // Whether the user may read the repository's distributions, which the upload and "Publish to…"
+  // offer.
   canReadDistributions: boolean;
   // Whether the user may delete the package (usePackagePermissions().of(pkg).canDelete).
   canDelete: (pkg: PackageResponse) => boolean;
+  // Whether the user may publish the package into some distribution
+  // (usePackagePermissions().of(pkg).canPublish).
+  canPublish: (pkg: PackageResponse) => boolean;
 } & Partial<Pick<DataTableSearchProps, "filterState" | "onFilterStateChange">>;
 
 // The Packages tab of a repository's page: the repository's packages that the actor may read, in
@@ -54,8 +58,9 @@ type PackagesTabProps = {
 // actor may read the distributions of none of the packages. filterState and onFilterStateChange
 // control the search and the filter, as the URL does; without them, the table keeps both itself.
 // Each row links to its package's page. The user deletes packages, one or the selected ones, after
-// a confirmation, where canDelete allows it; without a package that may be deleted, the rows aren't
-// selectable. Upload, in the toolbar and the empty state where canUpload allows it, opens the
+// a confirmation, where canDelete allows it, and publishes the selected ones into a distribution, where
+// canPublish allows it (usePublishAction); without a package that may be deleted or published, the
+// rows aren't selectable. Upload, in the toolbar and the empty state where canUpload allows it, opens the
 // dialog that uploads one (UploadPackageDialog).
 export function PackagesTab({
   repositoryId,
@@ -63,6 +68,7 @@ export function PackagesTab({
   canUpload,
   canReadDistributions,
   canDelete,
+  canPublish,
   filterState,
   onFilterStateChange,
 }: PackagesTabProps) {
@@ -72,6 +78,12 @@ export function PackagesTab({
   const { data: packages, isLoading } = live;
   const loadFailure = loadFailureOf(live);
   const deletePackages = useDeletePackages(repositoryId);
+  const { bulkActions, dialog: publishDialog } = usePublishAction({
+    repositoryId,
+    packages,
+    canPublish,
+    canReadDistributions,
+  });
   const canDeleteSome = packages.some(canDelete);
   const canFilterPublication = packages.some((pkg) => pkg.distributions !== undefined);
   const [isUploading, setUploading] = useState(false);
@@ -97,6 +109,7 @@ export function PackagesTab({
         filterState={filterState}
         onFilterStateChange={onFilterStateChange}
         hasDisplayOptions={false}
+        bulkActions={bulkActions}
         onDelete={
           canDeleteSome
             ? async (selected) => {
@@ -123,6 +136,7 @@ export function PackagesTab({
           </DataTableEmptyState>
         }
       />
+      {publishDialog}
       {canUpload && (
         <UploadPackageDialog
           repositoryId={repositoryId}

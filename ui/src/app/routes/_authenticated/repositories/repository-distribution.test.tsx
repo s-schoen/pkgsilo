@@ -452,6 +452,42 @@ describe("/repositories/$id/distributions/$name", () => {
     });
   });
 
+  it("promotes a package into another distribution, and keeps it in this one", async () => {
+    const changes: Array<unknown> = [];
+    server.use(
+      ...signedIn(),
+      ...reads(),
+      http.post("/api/v1/repositories/:id/packages/publications", async ({ request }) => {
+        changes.push(await request.json());
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderRoute(path);
+
+    await findPackages();
+    await user.pointer({ keys: "[MouseRight]", target: rowOf(tool.id) });
+    await user.click(await screen.findByRole("menuitem", { name: m.packagesPromoteTo() }));
+    const dialog = await screen.findByRole("dialog", {
+      name: m.packagesPromoteTitle({ count: 1, distribution: "stable" }),
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: new RegExp(m.packagesPublishDistribution()) }),
+    );
+    // This distribution isn't offered.
+    expect(await screen.findAllByRole("option")).toHaveLength(1);
+    await user.click(screen.getByRole("option", { name: "testing" }));
+    await user.click(within(dialog).getByRole("button", { name: m.packagesPromote() }));
+
+    expect(
+      await screen.findByText(
+        m.packagePublished({ name: "tool 1.4.0-1", distribution: "testing" }),
+      ),
+    ).toBeInTheDocument();
+    expect(changes).toEqual([{ distribution: "testing", publish: [tool.id] }]);
+    expect(await findPackages()).toEqual([hello.id, tool.id]);
+  });
+
   it("deletes the distribution after a confirmation and goes to the repository's distributions", async () => {
     const deleted: Array<string> = [];
     server.use(

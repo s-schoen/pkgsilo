@@ -243,6 +243,71 @@ describe("/repositories/$id's packages", () => {
     expect(await screen.findByRole("menuitem", { name: m.packageDelete() })).toBeInTheDocument();
   });
 
+  it("publishes the selected packages into a distribution, and keeps them selected", async () => {
+    distributionNames = ["bookworm", "trixie"];
+    const changes: Array<unknown> = [];
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      http.post("/api/v1/repositories/:id/packages/publications", async ({ request }) => {
+        changes.push(await request.json());
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    await findPackages();
+    for (const row of [curl, helloNew]) {
+      await user.click(within(rowOf(row)).getByRole("checkbox"));
+    }
+    await user.click(screen.getByRole("button", { name: m.packagesPublishTo() }));
+    const dialog = await screen.findByRole("dialog", {
+      name: m.packagesPublishTitle({ count: 2 }),
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: new RegExp(m.packagesPublishDistribution()) }),
+    );
+    await user.click(await screen.findByRole("option", { name: "trixie" }));
+    await user.click(within(dialog).getByRole("button", { name: m.packagePublish() }));
+
+    expect(
+      await screen.findByText(m.packagesPublished({ count: 2, distribution: "trixie" })),
+    ).toBeInTheDocument();
+    expect(changes).toEqual([{ distribution: "trixie", publish: [curl.id, helloNew.id] }]);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(m.dataTableSelected({ count: 2 }))).toBeInTheDocument();
+  });
+
+  it.each([
+    ["without a distribution to publish into", [], internal.allowedActions],
+    [
+      "where the actor can't read the distributions",
+      ["trixie"],
+      internal.allowedActions?.filter((action) => action !== "repository:readDistributions"),
+    ],
+  ])("doesn't offer to publish %s", async (_, names, allowedActions) => {
+    distributionNames = names;
+    // MSW takes the first handler of one server.use, so the repositories go before lists()'s.
+    server.use(
+      ...signedIn(),
+      getListRepositoriesMockHandler({
+        data: [{ ...internal, allowedActions }],
+        pagination: { offset: 0, limit: 100, nextOffset: null },
+      }),
+      ...lists(),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    await findPackages();
+    await user.click(within(rowOf(curl)).getByRole("checkbox"));
+    expect(screen.getByRole("button", { name: m.packageDelete() })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: m.packagesPublishTo() })).not.toBeInTheDocument();
+  });
+
   it("hides the tab without package:read, and doesn't load the packages", async () => {
     const requests: Array<string> = [];
     server.use(
