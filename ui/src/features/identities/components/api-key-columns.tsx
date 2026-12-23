@@ -5,15 +5,13 @@ import IconHistory from "@tabler/icons-react/icons/IconHistory";
 import IconKey from "@tabler/icons-react/icons/IconKey";
 
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime, formatRelativeTime } from "@/components/ui/relative-time";
 import { creatorChip, creatorPreview } from "@/features/identities/components/identity-columns.tsx";
+import { momentChip, momentPreview } from "@/features/identities/components/moment-chip.tsx";
 import { m } from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
 
 import type { KeyResponse } from "@/api/gen/client/model/keyResponse.ts";
-import type { DataTableColumnDef, DataTablePreview } from "@/components/ui/data-table";
+import type { DataTableColumnDef } from "@/components/ui/data-table";
 import type { IdentitiesById } from "@/features/identities/components/identity-columns.tsx";
-import type { TablerIcon } from "@tabler/icons-react";
 
 import styles from "@/features/identities/components/api-key-columns.module.css";
 
@@ -24,30 +22,6 @@ export const apiKeySorting = [{ id: "createdAt", desc: true }];
 // for a missing value, but "Never" is one.
 function presentOrNever(moment: string | null | undefined): string | undefined {
   return moment === null ? "never" : moment;
-}
-
-// A chip of a moment, relative to now. The chip can't hold RelativeTime's tooltip, since it's a
-// control itself: its card shows the date and the time instead (momentPreview).
-function momentChip(date: string, icon: TablerIcon) {
-  return (
-    <Badge variant="property" icon={icon}>
-      {formatRelativeTime(new Date(date), getLocale())}
-    </Badge>
-  );
-}
-
-// The card of a moment's chip: its date and time; none without one.
-function momentPreview(moment: (key: KeyResponse) => string | null | undefined) {
-  return {
-    content: (key) => {
-      const date = moment(key);
-      return (
-        typeof date === "string" && (
-          <time dateTime={date}>{formatDateTime(new Date(date), getLocale())}</time>
-        )
-      );
-    },
-  } satisfies DataTablePreview<KeyResponse>;
 }
 
 // The expiry's chip: when the key expires, "Never", or the "Expired" badge once it has.

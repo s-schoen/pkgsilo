@@ -156,11 +156,15 @@ function property(label: string) {
   return within(row).getByRole("definition");
 }
 
-// The identity page loads the API keys and groups of its tabs too; these tests don't look at them.
+// The identity page loads the API keys, sessions and groups of its tabs too; these tests don't look at them.
 function emptyTabs() {
   const empty = () =>
     HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } });
-  return [http.get("/api/v1/groups", empty), http.get("/api/v1/identities/:id/api-keys", empty)];
+  return [
+    http.get("/api/v1/groups", empty),
+    http.get("/api/v1/identities/:id/api-keys", empty),
+    http.get("/api/v1/identities/:id/sessions", empty),
+  ];
 }
 
 describe("/identities/$id", () => {

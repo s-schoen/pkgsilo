@@ -302,6 +302,57 @@
   "apiKeyCopyNow": "Kopiere diesen Schlüssel jetzt. Du wirst ihn nicht noch einmal sehen können.",
   "apiKeyCopy": "API-Schlüssel kopieren",
   "done": "Fertig",
+  "sessions": "Sitzungen",
+  "sessionUserAgent": "User-Agent",
+  "sessionUnknownClient": "Unbekannter Client",
+  "sessionCurrent": "Diese Sitzung",
+  "sessionClientIp": "IP-Adresse",
+  "sessionLastSeenAt": "Zuletzt verwendet",
+  "sessionCreatedAt": "Angemeldet",
+  "sessionsEmpty": "Keine aktiven Sitzungen.",
+  "sessionEnd": "Sitzung beenden",
+  "sessionsEndTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Sitzung beenden?",
+        "countPlural=other": "{count} Sitzungen beenden?"
+      }
+    }
+  ],
+  "sessionsEndDescription": "Die Identität wird dort sofort abgemeldet, bis sie sich neu anmeldet.",
+  "sessionsEnded": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} Sitzung beendet.",
+        "countPlural=other": "{count} Sitzungen beendet."
+      }
+    }
+  ],
+  "sessionsEndedPartly": "{ended} von {count} Sitzungen beendet. Die übrigen konnten nicht beendet werden.",
+  "sessionsEndFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Die Sitzung konnte nicht beendet werden. Versuche es gleich noch einmal.",
+        "countPlural=other": "Die Sitzungen konnten nicht beendet werden. Versuche es gleich noch einmal."
+      }
+    }
+  ],
+  "sessionsEndForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du darfst diese Sitzung nicht beenden.",
+        "countPlural=other": "Du darfst diese Sitzungen nicht beenden."
+      }
+    }
+  ],
   "groups": "Gruppen",
   "groupName": "Name",
   "groupCreatedBy": "Erstellt von",

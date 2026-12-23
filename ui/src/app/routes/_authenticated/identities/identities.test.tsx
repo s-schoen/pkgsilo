@@ -159,12 +159,15 @@ describe("/identities", () => {
     server.use(
       ...signedIn(),
       listIdentities(),
-      // What the identity's page loads with it: no password and no API keys.
+      // What the identity's page loads with it: no password, no API keys and no sessions.
       http.get("/api/v1/identities/:id/password", () =>
         HttpResponse.json(
           { type: "about:blank", title: "Not Found", status: 404 },
           { status: 404, headers: { "Content-Type": "application/problem+json" } },
         ),
+      ),
+      http.get("/api/v1/identities/:id/sessions", () =>
+        HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
       ),
       http.get("/api/v1/identities/:id/api-keys", () =>
         HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),

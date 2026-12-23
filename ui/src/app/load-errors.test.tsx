@@ -135,6 +135,14 @@ describe("a tab whose list fails to load", () => {
       empty: m.apiKeysEmpty,
     },
     {
+      tab: "an identity's sessions",
+      page: `/identities/${testIdentity.id}?tab=sessions`,
+      path: "/api/v1/identities/:id/sessions",
+      row: { id: "00000000-0000-4000-8000-0000000000d1", userAgent: "curl/8.17.0" },
+      name: "curl/8.17.0",
+      empty: m.sessionsEmpty,
+    },
+    {
       tab: "an identity's groups",
       page: `/identities/${testIdentity.id}?tab=groups`,
       path: "/api/v1/groups",

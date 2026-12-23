@@ -1,0 +1,5 @@
+/* The list stays in the main column, beside the sidebar, instead of reaching the page frame's edges
+   as a page's list does: the data table's inset is none here. */
+.list {
+  --app-layout-page-inset: 0;
+}

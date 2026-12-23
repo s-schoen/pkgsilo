@@ -302,6 +302,57 @@
   "apiKeyCopyNow": "Copy this key now. You won't be able to see it again.",
   "apiKeyCopy": "Copy API key",
   "done": "Done",
+  "sessions": "Sessions",
+  "sessionUserAgent": "User agent",
+  "sessionUnknownClient": "Unknown client",
+  "sessionCurrent": "This session",
+  "sessionClientIp": "IP address",
+  "sessionLastSeenAt": "Last used",
+  "sessionCreatedAt": "Signed in",
+  "sessionsEmpty": "No active sessions.",
+  "sessionEnd": "End session",
+  "sessionsEndTitle": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "End {count} session?",
+        "countPlural=other": "End {count} sessions?"
+      }
+    }
+  ],
+  "sessionsEndDescription": "This signs the identity out there at once, until it signs in again.",
+  "sessionsEnded": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Ended {count} session.",
+        "countPlural=other": "Ended {count} sessions."
+      }
+    }
+  ],
+  "sessionsEndedPartly": "Ended {ended} of {count} sessions. The others couldn't be ended.",
+  "sessionsEndFailed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Ending the session failed. Try again in a moment.",
+        "countPlural=other": "Ending the sessions failed. Try again in a moment."
+      }
+    }
+  ],
+  "sessionsEndForbidden": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You may not end this session.",
+        "countPlural=other": "You may not end these sessions."
+      }
+    }
+  ],
   "groups": "Groups",
   "groupName": "Name",
   "groupCreatedBy": "Created by",

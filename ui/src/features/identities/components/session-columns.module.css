@@ -1,0 +1,4 @@
+/* The whole user agent in its card, which may have no space to break at. */
+.userAgent {
+  overflow-wrap: anywhere;
+}
