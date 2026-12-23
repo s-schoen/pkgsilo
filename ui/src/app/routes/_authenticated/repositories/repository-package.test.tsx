@@ -45,6 +45,14 @@ const hello: PackageResponse = {
   maintainer: "Santiago Vila <sanvila@debian.org>",
   homepage: "https://www.gnu.org/software/hello/",
   distributions: ["stable", "testing"],
+  publications: [
+    {
+      distribution: "stable",
+      createdBy: testIdentity.id,
+      createdAt: new Date(Date.now() - 2 * day).toISOString(),
+    },
+    { distribution: "testing", createdBy: null, createdAt: null },
+  ],
   createdBy: testIdentity.id,
   createdAt: new Date(Date.now() - 3 * day).toISOString(),
   allowedActions: Object.values(PackageResponseAllowedActionsItem),
@@ -234,6 +242,12 @@ describe("/repositories/$id/packages/$packageId", () => {
       within(description).getByText(/The GNU hello program produces a familiar/),
     ).toHaveTextContent(hello.description ?? "", { normalizeWhitespace: false });
     expect(await findDistributions()).toEqual(["stable", "testing"]);
+    const [stable, testing] = within(
+      screen.getByRole("grid", { name: m.packageDistributions() }),
+    ).getAllByRole("row");
+    expect(stable).toHaveTextContent(testIdentity.displayName);
+    expect(stable).toHaveTextContent("2 days ago");
+    expect(testing).not.toHaveTextContent(testIdentity.displayName);
     expect(screen.getByRole("button", { name: m.packageActions() })).toBeInTheDocument();
   });
 

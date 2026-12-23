@@ -1,12 +1,17 @@
+import IconCalendarPlus from "@tabler/icons-react/icons/IconCalendarPlus";
 import IconSend from "@tabler/icons-react/icons/IconSend";
 import IconSendOff from "@tabler/icons-react/icons/IconSendOff";
 import IconStack2 from "@tabler/icons-react/icons/IconStack2";
 import { useLiveQuery } from "@tanstack/react-db";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, DataTableEmptyState } from "@/components/ui/data-table";
 import { Menu, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { formatDateTime, formatRelativeTime } from "@/components/ui/relative-time";
+import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
+import { creatorChip, creatorPreview } from "@/features/identities/components/identity-columns.tsx";
 import {
   usePublishPackage,
   useUnpublishPackage,
@@ -16,30 +21,81 @@ import {
   repositoryDistributionsCollection,
 } from "@/features/repositories/api/repository-distributions-collection.ts";
 import { m } from "@/paraglide/messages.js";
+import { getLocale } from "@/paraglide/runtime.js";
 
 import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts";
 import type { DataTableColumnDef, DataTableDeleteText } from "@/components/ui/data-table";
+import type { IdentitiesById } from "@/features/identities/components/identity-columns.tsx";
 
 import styles from "@/features/packages/components/package-distributions.module.css";
 
-// A distribution that the package is published in, a row of the list.
-type Publication = { name: string };
+// A distribution that the package is published in, a row of the list, with who published it there
+// and when, unless pkgsilo doesn't know or the actor may not read it.
+type Publication = { name: string; createdBy?: string; createdAt?: string };
 
-// The list's columns: a distribution icon and the distribution's name as the title, in the order
-// the API names them.
-const columns: Array<DataTableColumnDef<Publication>> = [
-  {
-    id: "icon",
-    meta: { placement: "leading" },
-    cell: () => <IconStack2 aria-hidden />,
-  },
-  {
-    id: "name",
-    accessorKey: "name",
-    meta: { label: m.packageDistributionName, placement: "title" },
-    enableSorting: false,
-  },
-];
+// The rows of a package: its distributions, in the API's order, with what publications says of
+// each. The API leaves publications out when the actor may not read it, and holds nulls for a
+// package published before pkgsilo recorded who did it.
+function publicationsOf({
+  distributions,
+  publications = [],
+}: PackageDistributionsProps["pkg"]): Array<Publication> {
+  const byName = new Map(publications.map((row) => [row.distribution, row]));
+  return distributions.map((name) => ({
+    name,
+    createdBy: byName.get(name)?.createdBy ?? undefined,
+    createdAt: byName.get(name)?.createdAt ?? undefined,
+  }));
+}
+
+// The list's columns: a distribution icon, the distribution's name as the title, and chips for who
+// published the package into it and when, which a row without them lacks. byId resolves who did.
+function publicationColumns(byId: IdentitiesById): Array<DataTableColumnDef<Publication>> {
+  return [
+    {
+      id: "icon",
+      meta: { placement: "leading" },
+      cell: () => <IconStack2 aria-hidden />,
+    },
+    {
+      id: "name",
+      accessorKey: "name",
+      meta: { label: m.packageDistributionName, placement: "title" },
+      enableSorting: false,
+    },
+    {
+      id: "createdBy",
+      accessorKey: "createdBy",
+      meta: { label: m.packagePublishedBy, placement: "property" },
+      // The value is an id, which the search makes no sense of.
+      enableGlobalFilter: false,
+      enableSorting: false,
+      cell: ({ row }) => creatorChip(row.original.createdBy, byId),
+      preview: creatorPreview(byId),
+    },
+    {
+      id: "createdAt",
+      accessorKey: "createdAt",
+      meta: { label: m.packagePublishedAt, placement: "property" },
+      enableGlobalFilter: false,
+      enableSorting: false,
+      cell: ({ row }) =>
+        row.original.createdAt !== undefined && (
+          <Badge variant="property" icon={IconCalendarPlus}>
+            {formatRelativeTime(new Date(row.original.createdAt), getLocale())}
+          </Badge>
+        ),
+      // The chip can't hold RelativeTime's tooltip, since it's a control itself: its card shows
+      // the date and the time instead.
+      preview: {
+        content: ({ createdAt }) =>
+          createdAt !== undefined && (
+            <time dateTime={createdAt}>{formatDateTime(new Date(createdAt), getLocale())}</time>
+          ),
+      },
+    },
+  ];
+}
 
 // The words of the list's delete, which unpublishes: the package stays in the pool and in the
 // other distributions.
@@ -64,8 +120,8 @@ type PackageDistributionsProps = {
   canReadDistributions: boolean;
 };
 
-// The distributions that a package's page lists: those it's published in, with a search, which the
-// user unpublishes it from, one or the selected ones, after a confirmation, where canUnpublish
+// The distributions that a package's page lists: those it's published in, with who published it there
+// and when, and a search, which the user unpublishes it from, one or the selected ones, after a confirmation, where canUnpublish
 // allows it. Publish, in the toolbar and the empty state, opens a menu of the repository's other
 // distributions, which publishes it into the chosen one, where canPublish allows it and the actor
 // may read the distributions. The API decides both per distribution, so a denied one answers 403,
@@ -78,7 +134,13 @@ export function PackageDistributions({
   canReadDistributions,
 }: PackageDistributionsProps) {
   const unpublish = useUnpublishPackage(repositoryId, pkg);
-  const rows = pkg.distributions.map((name) => ({ name }));
+  // The identities that name who published it, which the route's loader has loaded.
+  const { data: identities } = useLiveQuery((q) => q.from({ identity: identitiesCollection }));
+  const columns = useMemo(
+    () => publicationColumns(new Map(identities.map((identity) => [identity.id, identity]))),
+    [identities],
+  );
+  const rows = publicationsOf(pkg);
   const publishMenu = (variant: "primary" | "secondary") =>
     canPublish &&
     canReadDistributions && <PublishMenu repositoryId={repositoryId} pkg={pkg} variant={variant} />;

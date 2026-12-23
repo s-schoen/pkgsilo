@@ -159,8 +159,9 @@ type packageService struct {
 // NewPackageService returns a PackageService that stores package records in repo and their files in files, works
 // with the other features through deps, in its transactions, asks authorizer what an actor may do, and parses
 // uploads with parser. An upload is at most maxSize bytes. A file that the service fails
-// to delete, and so leaves behind, is logged to logger, since the request that left it still succeeds. The uploads
-// are measured with meterProvider.
+// to delete, and so leaves behind, is logged to logger, since the request that left it still succeeds, and so is
+// every uploaded, published, unpublished and deleted package, with the actor. The uploads are measured with
+// meterProvider.
 func NewPackageService(
 	repo repository.PackageRepository, files repository.FileRepository, deps Dependencies,
 	authorizer authz.Authorizer, parser *packagefile.Parser, maxSize int64, logger *slog.Logger,
@@ -241,7 +242,7 @@ func (s *packageService) Get(ctx context.Context, actor, repositoryID, id uuid.U
 		return Package{}, fmt.Errorf("get package: %w", err)
 	}
 
-	return toPackage.Map(rec, access), nil
+	return toPackage(rec, access), nil
 }
 
 func (s *packageService) Download(ctx context.Context, actor, repositoryID, id uuid.UUID) (Download, error) {
@@ -309,7 +310,7 @@ func (s *packageService) List(
 		if err != nil {
 			return pagination.Page[Package]{}, fmt.Errorf("list packages: %w", err)
 		}
-		packages[i] = toPackage.Map(rec, access)
+		packages[i] = toPackage(rec, access)
 	}
 
 	return pagination.Page[Package]{Items: packages, HasMore: page.HasMore}, nil
@@ -340,7 +341,7 @@ func (s *packageService) Delete(ctx context.Context, actor, repositoryID, id uui
 			return fmt.Errorf("lock indexes: %w", err)
 		}
 		// Read again under the locks, for the distributions that hold the package now.
-		rec, err := s.repo.Get(ctx, repositoryID, id)
+		rec, err = s.repo.Get(ctx, repositoryID, id)
 		if err != nil {
 			return translateError(err)
 		}
@@ -359,6 +360,7 @@ func (s *packageService) Delete(ctx context.Context, actor, repositoryID, id uui
 	if err != nil {
 		return fmt.Errorf("delete package: %w", err)
 	}
+	s.logger.InfoContext(ctx, "deleted package", append(logAttrs(actor, rec), "distributions", rec.Distributions)...)
 
 	return nil
 }
@@ -422,20 +424,82 @@ func (s *packageService) changePublications(
 		return nil
 	}
 
-	//nolint:wrapcheck // The callers wrap it.
-	return s.tx.Run(ctx, func(ctx context.Context) error {
-		if err := s.lock(ctx, repositoryID, []string{change.Distribution}); err != nil {
+	changed, err := s.writePublications(ctx, repository.PublicationChange{
+		RepositoryID: repositoryID,
+		Distribution: change.Distribution,
+		Publish:      publish,
+		Unpublish:    unpublish,
+		Attribution:  repository.Attribution{CreatedBy: actor, CreatedAt: s.now()},
+	})
+	if err != nil {
+		return err
+	}
+	s.logPublications(ctx, actor, change.Distribution, changed, slices.Concat(toPublish, toUnpublish))
+
+	return nil
+}
+
+// writePublications stores the change, and rebuilds the distribution's index if it changed what the distribution
+// holds, in one transaction. It returns what it changed.
+func (s *packageService) writePublications(
+	ctx context.Context, change repository.PublicationChange,
+) (repository.ChangedPublications, error) {
+	var changed repository.ChangedPublications
+	err := s.tx.Run(ctx, func(ctx context.Context) error {
+		if err := s.lock(ctx, change.RepositoryID, []string{change.Distribution}); err != nil {
 			return err
 		}
-		changed, err := s.repo.ChangePublications(ctx, repositoryID, change.Distribution, publish, unpublish)
+		stored, err := s.repo.ChangePublications(ctx, change)
 		if err != nil {
 			return translateError(err)
 		}
-		if !changed {
+		changed = stored
+		if len(changed.Published) == 0 && len(changed.Unpublished) == 0 {
 			return nil
 		}
-		return s.rebuild(ctx, repositoryID, []string{change.Distribution})
+		return s.rebuild(ctx, change.RepositoryID, []string{change.Distribution})
 	})
+	if err != nil {
+		return repository.ChangedPublications{}, err //nolint:wrapcheck // The callers wrap it.
+	}
+
+	return changed, nil
+}
+
+// logPublications logs each package that a change published into the distribution or took out of it, for the
+// actor. recs hold the records of all of them.
+func (s *packageService) logPublications(
+	ctx context.Context, actor uuid.UUID, distribution string, changed repository.ChangedPublications,
+	recs []repository.Record,
+) {
+	for _, rec := range recs {
+		switch {
+		case slices.Contains(changed.Published, rec.ID):
+			s.logPublished(ctx, actor, rec, distribution)
+		case slices.Contains(changed.Unpublished, rec.ID):
+			s.logger.InfoContext(ctx, "unpublished package",
+				append(logAttrs(actor, rec), "distribution", distribution)...)
+		}
+	}
+}
+
+// logPublished logs that the actor published the package of rec into each of the distributions, one line each, so
+// that an upload into a distribution is found like any other publication.
+func (s *packageService) logPublished(
+	ctx context.Context, actor uuid.UUID, rec repository.Record, distributions ...string,
+) {
+	for _, distribution := range distributions {
+		s.logger.InfoContext(ctx, "published package", append(logAttrs(actor, rec), "distribution", distribution)...)
+	}
+}
+
+// logAttrs returns the attributes of a log line about the package of rec that the actor changed: the name, version
+// and architecture tell which package it was even after it's gone, which the request log can't.
+func logAttrs(actor uuid.UUID, rec repository.Record) []any {
+	return []any{
+		"identity_id", actor.String(), "repository_id", rec.RepositoryID.String(), "package_id", rec.ID.String(),
+		"name", rec.Name, "version", rec.Version, "architecture", rec.Architecture,
+	}
 }
 
 // readablePublications returns the records of the packages with the IDs of publish and of unpublish of the
@@ -585,7 +649,10 @@ func (s *packageService) insert(
 	ctx context.Context, decider authz.Decider, received receivedPackage, rec repository.Record, names []string,
 	access authz.Access,
 ) (Upload, bool, error) {
-	var upload Upload
+	var (
+		upload    Upload
+		published []string
+	)
 	inserted := false
 	err := s.tx.Run(ctx, func(ctx context.Context) error {
 		if err := s.lock(ctx, rec.RepositoryID, rec.Distributions); err != nil {
@@ -594,7 +661,6 @@ func (s *packageService) insert(
 		stored, err := s.repo.Insert(ctx, rec)
 		if errors.Is(err, repository.ErrDuplicate) {
 			// Also the loser of two identical uploads that race.
-			var published []string
 			upload, published, err = s.existing(ctx, decider, rec, received.format, names)
 			if err != nil {
 				return err
@@ -604,9 +670,9 @@ func (s *packageService) insert(
 		if err != nil {
 			return translateError(err)
 		}
-		inserted = true
+		inserted, published = true, rec.Distributions
 		s.tx.AfterRollback(ctx, received.discard)
-		upload = Upload{Package: toPackage.Map(stored, access), Created: true}
+		upload = Upload{Package: toPackage(stored, access), Created: true}
 		return s.rebuild(ctx, rec.RepositoryID, rec.Distributions)
 	})
 	if err != nil {
@@ -616,7 +682,11 @@ func (s *packageService) insert(
 	o := outcomeExisting
 	if upload.Created {
 		o = outcomeCreated
+		s.logger.InfoContext(ctx, "uploaded package", logAttrs(rec.CreatedBy, rec)...)
 	}
+	// The package that the repository has, not the new one that was discarded for it.
+	rec.ID = upload.Package.ID
+	s.logPublished(ctx, rec.CreatedBy, rec, published...)
 	s.metrics.recordOutcome(ctx, received.format, o)
 
 	return upload, inserted, nil
@@ -685,9 +755,11 @@ func (s *packageService) existing(
 		return Upload{}, nil, fmt.Errorf("check access: %w", err)
 	}
 
-	var published []string
+	var published []repository.Publication
 	if len(rec.Distributions) > 0 {
-		published, err = s.repo.Publish(ctx, rec.RepositoryID, existing.ID, rec.Distributions)
+		// The upload publishes it, so its actor and time do too.
+		attribution := repository.Attribution{CreatedBy: rec.CreatedBy, CreatedAt: rec.CreatedAt}
+		published, err = s.repo.Publish(ctx, rec.RepositoryID, existing.ID, rec.Distributions, attribution)
 		if errors.Is(err, repository.ErrNotFound) {
 			// Deleted since it was read, as above.
 			s.metrics.recordOutcome(ctx, format, outcomeConflict)
@@ -696,9 +768,27 @@ func (s *packageService) existing(
 		if err != nil {
 			return Upload{}, nil, fmt.Errorf("publish existing package: %w", translateError(err))
 		}
+		existing.Publications = withPublications(existing.Publications, published)
 	}
 
-	return Upload{Package: toPackage.Map(existing, access)}, published, nil
+	return Upload{Package: toPackage(existing, access)}, distributionsOf(published), nil
+}
+
+// withPublications returns the publications with those of published, which are new, added, in the order of the
+// distributions. It doesn't modify publications.
+func withPublications(publications, published []repository.Publication) []repository.Publication {
+	return slices.SortedFunc(slices.Values(slices.Concat(publications, published)),
+		func(a, b repository.Publication) int { return strings.Compare(a.Distribution, b.Distribution) })
+}
+
+// distributionsOf returns the names of the distributions of the publications, in their order.
+func distributionsOf(publications []repository.Publication) []string {
+	names := make([]string, len(publications))
+	for i, p := range publications {
+		names[i] = p.Distribution
+	}
+
+	return names
 }
 
 // getReadable returns the record of the package with the given ID of the repository, and the repository's
@@ -935,9 +1025,39 @@ func toResource(rec repository.Record) authz.Resource {
 	})
 }
 
-// toPackage builds the package of a record, with its ID and the fields that the actor may read. Every other
-// field stays hidden.
-var toPackage = authz.NewMapper[repository.Record, Package](actions)
+// toPackage builds the package of a record, with its ID, the fields that the actor may read and what it may do.
+// Every other field stays hidden, and so do the publications if the distributions, which they name, are hidden. It's
+// built by hand, since the publications are translated.
+func toPackage(rec repository.Record, access authz.Access) Package {
+	publications := make([]Publication, len(rec.Publications))
+	for i, p := range rec.Publications {
+		publications[i] = Publication{Distribution: p.Distribution, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt}
+	}
+
+	fields := access.Fields()
+	pkg := Package{
+		ID:             rec.ID,
+		Name:           fields.Reveal("name", rec.Name),
+		Version:        fields.Reveal("version", rec.Version),
+		Architecture:   fields.Reveal("architecture", rec.Architecture),
+		Filename:       fields.Reveal("filename", rec.Filename),
+		Size:           fields.Reveal("size", rec.Size),
+		SHA256:         fields.Reveal("sha256", rec.SHA256),
+		Summary:        fields.Reveal("summary", rec.Summary),
+		Description:    fields.Reveal("description", rec.Description),
+		Maintainer:     fields.Reveal("maintainer", rec.Maintainer),
+		Homepage:       fields.Reveal("homepage", rec.Homepage),
+		Distributions:  fields.Reveal("distributions", rec.Distributions),
+		CreatedBy:      fields.Reveal("createdBy", rec.CreatedBy),
+		CreatedAt:      fields.Reveal("createdAt", rec.CreatedAt),
+		AllowedActions: access.AllowedActions(),
+	}
+	if pkg.Distributions.Visible {
+		pkg.Publications = fields.Reveal("publications", publications)
+	}
+
+	return pkg
+}
 
 // errTooLarge is the error of a limitedReader past its limit.
 var errTooLarge = errors.New("body exceeds the limit")

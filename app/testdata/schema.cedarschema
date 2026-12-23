@@ -117,6 +117,7 @@ action "package:read:description" in ["package:readFields", "read"] appliesTo { 
 action "package:read:maintainer" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:homepage" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:distributions" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
+action "package:read:publications" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:createdBy" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "package:read:createdAt" in ["package:readFields", "read"] appliesTo { principal: Identity, resource: Package, context: {} };
 action "signingkey:read" in ["read"] appliesTo { principal: Identity, resource: SigningKey, context: {} };

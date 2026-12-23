@@ -58,7 +58,18 @@ func newRecord(repositoryID uuid.UUID) Record {
 		CreatedAt:    baseTime,
 		// Stored records list no distribution as an empty list.
 		Distributions: []string{},
+		Publications:  []Publication{},
 	}
+}
+
+// attribution attributes publications to an identity other than the uploader, later than the upload.
+var attribution = Attribution{
+	CreatedBy: uuid.MustParse("7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d"), CreatedAt: baseTime.Add(time.Hour),
+}
+
+// publication returns the publication in the distribution, attributed to by at the time.
+func publication(distribution string, by uuid.UUID, at time.Time) Publication {
+	return Publication{Distribution: distribution, CreatedBy: &by, CreatedAt: &at}
 }
 
 // insertDistributions stores distributions with the given names in the repository.
@@ -296,6 +307,9 @@ func TestPostgresPackageRepository_Insert_Published(t *testing.T) {
 	require.NoError(t, err)
 	want := rec
 	want.Distributions = []string{"stable", "testing"}
+	want.Publications = []Publication{
+		publication("stable", rec.CreatedBy, rec.CreatedAt), publication("testing", rec.CreatedBy, rec.CreatedAt),
+	}
 	assert.Equal(t, want, stored)
 	got, err := repo.Get(t.Context(), repositoryID, rec.ID)
 	require.NoError(t, err)
@@ -335,14 +349,21 @@ func TestPostgresPackageRepository_Publish(t *testing.T) {
 	_, err := repo.Insert(t.Context(), rec)
 	require.NoError(t, err)
 
-	published, err := repo.Publish(t.Context(), repositoryID, rec.ID, []string{"testing", "stable"})
+	published, err := repo.Publish(t.Context(), repositoryID, rec.ID, []string{"testing", "stable"}, attribution)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"stable"}, published, "only the distribution that didn't hold it yet")
-	published, err = repo.Publish(t.Context(), repositoryID, rec.ID, []string{"stable"})
+	assert.Equal(t, []Publication{publication("stable", attribution.CreatedBy, attribution.CreatedAt)}, published,
+		"only the distribution that didn't hold it yet")
+	again := Attribution{CreatedBy: uuid.NewV4(), CreatedAt: baseTime.Add(2 * time.Hour)}
+	published, err = repo.Publish(t.Context(), repositoryID, rec.ID, []string{"stable"}, again)
 	require.NoError(t, err)
 	assert.Empty(t, published)
 
 	rec.Distributions = []string{"stable", "testing"}
+	// Each distribution keeps its first publisher.
+	rec.Publications = []Publication{
+		publication("stable", attribution.CreatedBy, attribution.CreatedAt),
+		publication("testing", rec.CreatedBy, rec.CreatedAt),
+	}
 	got, err := repo.Get(t.Context(), repositoryID, rec.ID)
 	require.NoError(t, err)
 	assert.Equal(t, rec, got)
@@ -352,6 +373,30 @@ func TestPostgresPackageRepository_Publish(t *testing.T) {
 	all, err := repo.ListAll(t.Context(), repositoryID)
 	require.NoError(t, err)
 	assert.Equal(t, []Record{rec}, all)
+}
+
+// TestPostgresPackageRepository_UnknownPublisher checks that a publication from before publishers were recorded is
+// read without one, and stays so when it's published again.
+func TestPostgresPackageRepository_UnknownPublisher(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresPackageRepository(db)
+	repositoryID := insertRepository(t, db, "internal")
+	insertDistributions(t, db, repositoryID, "stable")
+	rec, err := repo.Insert(t.Context(), newRecord(repositoryID))
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `
+		INSERT INTO publications (repository_id, package_id, distribution) VALUES ($1, $2, 'stable')`,
+		repositoryID, rec.ID)
+	require.NoError(t, err)
+
+	published, err := repo.Publish(t.Context(), repositoryID, rec.ID, []string{"stable"}, attribution)
+	require.NoError(t, err)
+	assert.Empty(t, published)
+
+	got, err := repo.Get(t.Context(), repositoryID, rec.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []Publication{{Distribution: "stable"}}, got.Publications)
 }
 
 func TestPostgresPackageRepository_Publish_NotFound(t *testing.T) {
@@ -379,7 +424,7 @@ func TestPostgresPackageRepository_Publish_NotFound(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := repo.Publish(t.Context(), tt.repositoryID, tt.id, tt.distributions)
+			_, err := repo.Publish(t.Context(), tt.repositoryID, tt.id, tt.distributions, attribution)
 			require.ErrorIs(t, err, tt.want)
 			// Every publish fails, so none of them, running at the same time, may publish anything.
 			assert.Zero(t, countPublications(t, db, rec.ID), "a failed publish must publish nothing")
@@ -388,7 +433,7 @@ func TestPostgresPackageRepository_Publish_NotFound(t *testing.T) {
 }
 
 // TestPostgresPackageRepository_ChangePublications checks that a change publishes and unpublishes packages of a
-// distribution together, keeps a package that the distribution already holds, and reports whether anything
+// distribution together, keeps a package that the distribution already holds, and returns what it
 // changed.
 func TestPostgresPackageRepository_ChangePublications(t *testing.T) {
 	t.Parallel()
@@ -398,26 +443,41 @@ func TestPostgresPackageRepository_ChangePublications(t *testing.T) {
 	insertDistributions(t, db, repositoryID, "stable", "testing")
 	ids := insertVersions(t, repo, repositoryID, "1.0-1", "1.0-2", "1.0-3")
 	a, b, c := ids[0], ids[1], ids[2]
-	_, err := repo.Publish(t.Context(), repositoryID, a, []string{"stable", "testing"})
+	_, err := repo.Publish(t.Context(), repositoryID, a, []string{"stable", "testing"}, attribution)
 	require.NoError(t, err)
-	_, err = repo.Publish(t.Context(), repositoryID, b, []string{"stable"})
+	_, err = repo.Publish(t.Context(), repositoryID, b, []string{"stable"}, attribution)
 	require.NoError(t, err)
 
-	changed, err := repo.ChangePublications(t.Context(), repositoryID, "stable",
-		[]uuid.UUID{b, c, c}, []uuid.UUID{a, a})
-	require.NoError(t, err)
-	assert.True(t, changed)
+	later := Attribution{CreatedBy: uuid.NewV4(), CreatedAt: baseTime.Add(2 * time.Hour)}
+	change := func(publish, unpublish []uuid.UUID) ChangedPublications {
+		changed, err := repo.ChangePublications(t.Context(), PublicationChange{
+			RepositoryID: repositoryID, Distribution: "stable", Publish: publish, Unpublish: unpublish,
+			Attribution: later,
+		})
+		require.NoError(t, err)
+		return changed
+	}
+
+	changed := change([]uuid.UUID{b, c, c}, []uuid.UUID{a, a})
+	assert.Equal(t, ChangedPublications{Published: []uuid.UUID{c}, Unpublished: []uuid.UUID{a}}, changed)
 
 	assertDistributions(t, repo, repositoryID, map[uuid.UUID][]string{
 		a: {"testing"}, b: {"stable"}, c: {"stable"},
 	})
 
-	changed, err = repo.ChangePublications(t.Context(), repositoryID, "stable", []uuid.UUID{b, c}, nil)
+	kept, err := repo.Get(t.Context(), repositoryID, b)
 	require.NoError(t, err)
-	assert.False(t, changed, "the distribution holds them already")
-	changed, err = repo.ChangePublications(t.Context(), repositoryID, "stable", nil, []uuid.UUID{b})
+	assert.Equal(t, []Publication{publication("stable", attribution.CreatedBy, attribution.CreatedAt)},
+		kept.Publications, "a package that the distribution holds already keeps its publisher")
+	added, err := repo.Get(t.Context(), repositoryID, c)
 	require.NoError(t, err)
-	assert.True(t, changed)
+	assert.Equal(t, []Publication{publication("stable", later.CreatedBy, later.CreatedAt)}, added.Publications)
+
+	changed = change([]uuid.UUID{b, c}, nil)
+	assert.Equal(t, ChangedPublications{Published: []uuid.UUID{}, Unpublished: []uuid.UUID{}}, changed,
+		"the distribution holds them already")
+	changed = change(nil, []uuid.UUID{b})
+	assert.Equal(t, ChangedPublications{Published: []uuid.UUID{}, Unpublished: []uuid.UUID{b}}, changed)
 	assertDistributions(t, repo, repositoryID, map[uuid.UUID][]string{a: {"testing"}, b: {}, c: {"stable"}})
 }
 
@@ -433,9 +493,9 @@ func TestPostgresPackageRepository_ChangePublications_Fails(t *testing.T) {
 	insertDistributions(t, db, otherRepositoryID, "stable")
 	ids := insertVersions(t, repo, repositoryID, "1.0-1", "1.0-2")
 	published, unpublished := ids[0], ids[1]
-	_, err := repo.Publish(t.Context(), repositoryID, published, []string{"stable"})
+	_, err := repo.Publish(t.Context(), repositoryID, published, []string{"stable"}, attribution)
 	require.NoError(t, err)
-	_, err = repo.Publish(t.Context(), repositoryID, unpublished, []string{"testing"})
+	_, err = repo.Publish(t.Context(), repositoryID, unpublished, []string{"testing"}, attribution)
 	require.NoError(t, err)
 	want := map[uuid.UUID][]string{published: {"stable"}, unpublished: {"testing"}}
 
@@ -459,10 +519,12 @@ func TestPostgresPackageRepository_ChangePublications_Fails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			changed, err := repo.ChangePublications(t.Context(), tt.repositoryID, tt.distribution, tt.publish,
-				tt.unpublish)
+			changed, err := repo.ChangePublications(t.Context(), PublicationChange{
+				RepositoryID: tt.repositoryID, Distribution: tt.distribution, Publish: tt.publish,
+				Unpublish: tt.unpublish, Attribution: attribution,
+			})
 			require.ErrorIs(t, err, tt.want)
-			assert.False(t, changed)
+			assert.Zero(t, changed)
 			// Every change fails, so none of them, running at the same time, may change anything.
 			assertDistributions(t, repo, repositoryID, want)
 		})

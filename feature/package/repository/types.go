@@ -25,6 +25,41 @@ type Record struct {
 	// Distributions are the names of the distributions of the repository that the package is published in, in
 	// order.
 	Distributions []string `db:"distributions"`
+	// Publications say who published the package into each of Distributions and when, in the same order.
+	Publications []Publication `db:"publications"`
+}
+
+// Publication is the stored publication of a package in a distribution, one row of the publications table. Its
+// members are tagged for JSON with the names that publicationsColumn gives them.
+type Publication struct {
+	Distribution string `db:"distribution" json:"distribution"`
+	// CreatedBy and CreatedAt are nil for a publication from before they were recorded.
+	CreatedBy *uuid.UUID `db:"created_by" json:"createdBy"`
+	CreatedAt *time.Time `db:"created_at" json:"createdAt"`
+}
+
+// Attribution says who publishes packages and when. A distribution that already holds a package keeps the
+// attribution of its publication.
+type Attribution struct {
+	CreatedBy uuid.UUID
+	CreatedAt time.Time
+}
+
+// PublicationChange changes which packages of a repository one of its distributions holds. No ID may be in both
+// lists.
+type PublicationChange struct {
+	RepositoryID uuid.UUID
+	Distribution string
+	// Publish are the IDs of the packages to publish into the distribution, attributed to Attribution, and
+	// Unpublish those to take out of it.
+	Publish, Unpublish []uuid.UUID
+	Attribution        Attribution
+}
+
+// ChangedPublications are the IDs of the packages that a PublicationChange really published and unpublished, each
+// once and in the order of the change: without those that the distribution held already.
+type ChangedPublications struct {
+	Published, Unpublished []uuid.UUID
 }
 
 // OverviewRecord is what an overview of the packages of all repositories needs of a package.

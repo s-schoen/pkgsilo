@@ -14,6 +14,14 @@ const otherRepositoryId = "00000000-0000-4000-8000-000000000002";
 const at = new Date("2026-12-06T12:00:00Z");
 const page = { offset: 0, limit: 10 };
 
+// The publications into the distributions, by actorId when hello was uploaded.
+const publicationsIn = (...distributions: Array<string>) =>
+  distributions.map((distribution) => ({
+    distribution,
+    createdBy: actorId,
+    createdAt: "2026-01-01T00:00:00Z",
+  }));
+
 // A package of the repository, published into bookworm.
 const hello: PackageRecord = {
   id: "00000000-0000-4000-8000-000000000011",
@@ -29,6 +37,7 @@ const hello: PackageRecord = {
   maintainer: "",
   homepage: "",
   distributions: ["bookworm"],
+  publications: publicationsIn("bookworm"),
   createdBy: actorId,
   createdAt: "2026-01-01T00:00:00Z",
 };
@@ -38,6 +47,7 @@ const helloOld: PackageRecord = {
   version: "2.9-1",
   sha256: "b".repeat(64),
   distributions: [],
+  publications: [],
 };
 const helloArm: PackageRecord = {
   ...hello,
@@ -45,6 +55,7 @@ const helloArm: PackageRecord = {
   architecture: "arm64",
   sha256: "c".repeat(64),
   distributions: ["bookworm", "trixie"],
+  publications: publicationsIn("bookworm", "trixie"),
 };
 const agent: PackageRecord = {
   ...hello,
@@ -54,6 +65,7 @@ const agent: PackageRecord = {
   architecture: "all",
   sha256: "d".repeat(64),
   distributions: ["trixie"],
+  publications: publicationsIn("trixie"),
 };
 const elsewhere: PackageRecord = {
   ...hello,
@@ -180,7 +192,15 @@ describe("createPackagesStore", () => {
     const candidate = store.derive(repositoryId, upload(42, "f".repeat(64)));
     const result = store.upload(candidate, ["trixie", "bookworm", "trixie"]);
 
-    const stored = { ...candidate, distributions: ["bookworm", "trixie"] };
+    const publication = { createdBy: actorId, createdAt: at.toISOString() };
+    const stored = {
+      ...candidate,
+      distributions: ["bookworm", "trixie"],
+      publications: [
+        { distribution: "bookworm", ...publication },
+        { distribution: "trixie", ...publication },
+      ],
+    };
     expect(result).toEqual({ ok: true, value: { package: stored, created: true } });
     expect(store.get(repositoryId, newId)).toEqual({ ok: true, value: stored });
   });
@@ -245,6 +265,18 @@ describe("createPackagesStore", () => {
     });
   });
 
+  it("records who published and when, which publishing again keeps", () => {
+    const store = storeOf();
+    store.publish(repositoryId, hello.id, "bookworm");
+    store.publish(repositoryId, hello.id, "trixie");
+    const result = store.get(repositoryId, hello.id);
+
+    expect(result.ok && result.value.publications).toEqual([
+      ...publicationsIn("bookworm"),
+      { distribution: "trixie", createdBy: actorId, createdAt: at.toISOString() },
+    ]);
+  });
+
   it("unpublishes, and answers package-not-published for a distribution without the package", () => {
     const store = storeOf();
 
@@ -258,6 +290,7 @@ describe("createPackagesStore", () => {
     });
     const result = store.get(repositoryId, helloArm.id);
     expect(result.ok && result.value.distributions).toEqual(["trixie"]);
+    expect(result.ok && result.value.publications).toEqual(publicationsIn("trixie"));
   });
 
   it("publishes and unpublishes several packages in one step", () => {

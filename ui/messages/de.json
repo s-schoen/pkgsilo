@@ -755,6 +755,8 @@
   "packageDistributions": "Distributionen",
   "packageUnpublishedFilter": "Unveröffentlicht",
   "packageDistributionName": "Name",
+  "packagePublishedBy": "Veröffentlicht von",
+  "packagePublishedAt": "Veröffentlicht",
   "packageDistributionsEmpty": "In keiner Distribution veröffentlicht. Das Paket liegt nur im Pool des Repositorys.",
   "packageDeleteTitle": "{name} löschen?",
   "packageDeleteDescription": "Seine Datei wird mit gelöscht, und es verschwindet aus allen Distributionen, in denen es veröffentlicht ist. Das lässt sich nicht rückgängig machen.",

@@ -755,6 +755,8 @@
   "packageDistributions": "Distributions",
   "packageUnpublishedFilter": "Unpublished",
   "packageDistributionName": "Name",
+  "packagePublishedBy": "Published by",
+  "packagePublishedAt": "Published",
   "packageDistributionsEmpty": "Not published in any distribution. The package is in the repository's pool only.",
   "packageDeleteTitle": "Delete {name}?",
   "packageDeleteDescription": "Its file goes with it, and it leaves every distribution it's published in. This can't be undone.",

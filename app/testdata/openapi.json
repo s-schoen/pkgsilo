@@ -11967,6 +11967,41 @@
             },
             "description": "The names of the distributions of the repository that the package is published in, in order."
           },
+          "publications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "distribution": {
+                  "type": "string",
+                  "description": "The name of the distribution."
+                },
+                "createdBy": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "description": "The identity that published the package into it, null if it was published before pkgsilo recorded that.",
+                  "format": "uuid"
+                },
+                "createdAt": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "description": "When the package was published into it, null if it was published before pkgsilo recorded that.",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "distribution",
+                "createdBy",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Who published the package into each of its distributions and when, in the order of distributions. Absent too if the caller may not read distributions."
+          },
           "createdBy": {
             "type": "string",
             "description": "The identity that uploaded the package.",

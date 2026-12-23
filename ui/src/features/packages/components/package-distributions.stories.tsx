@@ -2,7 +2,9 @@ import { http, HttpResponse } from "msw";
 import { expect, screen, waitFor, within } from "storybook/test";
 
 import preview from "#.storybook/preview";
+import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { Toaster, toastQueue } from "@/components/ui/toast";
+import { PKGSILO_ID } from "@/features/identities/utils/identity-name.ts";
 import { PackageDistributions } from "@/features/packages/components/package-distributions.tsx";
 import { m } from "@/paraglide/messages.js";
 
@@ -10,11 +12,25 @@ import type { ComponentProps } from "react";
 
 const repositoryId = "00000000-0000-4000-8000-000000000401";
 
+// An identity that the actor may read, and the id of one that it may not.
+const ada = {
+  id: "00000000-0000-4000-8000-000000000002",
+  username: "ada",
+  displayName: "Ada Lovelace",
+};
+const unreadableId = "00000000-0000-4000-8000-0000000000ff";
+
+const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+
 const hello = {
   id: "00000000-0000-4000-8000-000000000501",
   name: "hello",
   version: "2.10-3",
   distributions: ["stable", "testing"],
+  publications: [
+    { distribution: "stable", createdBy: ada.id, createdAt: twoDaysAgo },
+    { distribution: "testing", createdBy: ada.id, createdAt: twoDaysAgo },
+  ],
 };
 
 const name = "hello 2.10-3";
@@ -42,6 +58,10 @@ function api(failing: Partial<Record<string, number>> = {}) {
     return new HttpResponse(null, { status: 204 });
   };
   return [
+    getListIdentitiesMockHandler({
+      data: [ada],
+      pagination: { offset: 0, limit: 100, nextOffset: null },
+    }),
     http.get("/api/v1/repositories/:id/distributions", () =>
       HttpResponse.json({
         data: ["stable", "testing", "unstable"].map((distribution) => ({ name: distribution })),
@@ -94,14 +114,52 @@ async function shownRows(canvas: ReturnType<typeof within>) {
   return rows();
 }
 
-// The distributions that the package is in, with Publish.
+// The distributions that the package is in, with who published it there and when, and Publish.
 export const Published = meta.story({
   play: async ({ canvas }) => {
     const rows = await shownRows(canvas);
     await expect(rows.map((row) => row.dataset["rowId"])).toEqual(["stable", "testing"]);
+    await waitFor(async () => {
+      await expect(rows[0]).toHaveTextContent(ada.displayName);
+    });
+    await expect(rows[0]).toHaveTextContent("2 days ago");
     await expect(
       await canvas.findByRole("button", { name: m.packagePublish() }),
     ).toBeInTheDocument();
+  },
+});
+
+// A distribution that the package was published into before pkgsilo recorded who did it has no
+// chips, one published by an identity that the actor can't read says so, and pkgsilo has its name.
+export const UnknownPublisher = meta.story({
+  args: {
+    pkg: {
+      ...hello,
+      distributions: ["old", "stable", "testing"],
+      publications: [
+        { distribution: "old", createdBy: null, createdAt: null },
+        { distribution: "stable", createdBy: unreadableId, createdAt: twoDaysAgo },
+        { distribution: "testing", createdBy: PKGSILO_ID, createdAt: twoDaysAgo },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    const rows = await shownRows(canvas);
+    await expect(rows[0]).toHaveTextContent("old");
+    await expect(rows[0]).not.toHaveTextContent(m.identityUnknown());
+    await expect(rows[1]).toHaveTextContent(m.identityUnknown());
+    await expect(rows[2]).toHaveTextContent("pkgsilo");
+  },
+});
+
+// An actor that may read the distributions, but not who published the package, sees their names.
+export const HiddenPublishers = meta.story({
+  args: { pkg: { ...hello, publications: undefined } },
+  play: async ({ canvas }) => {
+    const rows = await shownRows(canvas);
+    await expect(rows.map((row) => row.dataset["rowId"])).toEqual(["stable", "testing"]);
+    await expect(rows[0]).not.toHaveTextContent(ada.displayName);
+    await expect(rows[0]).not.toHaveTextContent(m.identityUnknown());
   },
 });
 
@@ -173,7 +231,7 @@ export const UnpublishForbidden = meta.story({
 
 // A package in no distribution: the empty state offers Publish.
 export const Empty = meta.story({
-  args: { pkg: { ...hello, distributions: [] } },
+  args: { pkg: { ...hello, distributions: [], publications: [] } },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(m.packageDistributionsEmpty())).toBeVisible();
     await expect(
@@ -196,7 +254,7 @@ export const ReadOnly = meta.story({
 
 // The empty state in German.
 export const German = meta.story({
-  args: { pkg: { ...hello, distributions: [] } },
+  args: { pkg: { ...hello, distributions: [], publications: [] } },
   globals: { locale: "de" },
   play: async ({ canvas }) => {
     await expect(

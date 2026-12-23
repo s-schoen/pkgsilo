@@ -69,7 +69,7 @@ var (
 		"package:read:name", "package:read:version", "package:read:architecture", "package:read:filename",
 		"package:read:size", "package:read:sha256", "package:read:summary", "package:read:description",
 		"package:read:maintainer", "package:read:homepage", "package:read:distributions",
-		"package:read:createdBy", "package:read:createdAt",
+		"package:read:publications", "package:read:createdBy", "package:read:createdAt",
 		"signingkey:read", "signingkey:delete", "signingkey:export", "signingkey:use",
 		"signingkey:read:name", "signingkey:read:description", "signingkey:read:fingerprint",
 		"signingkey:read:algorithm", "signingkey:read:userIds", "signingkey:read:expiresAt",

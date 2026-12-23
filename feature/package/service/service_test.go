@@ -42,6 +42,12 @@ var (
 	actor        = uuid.MustParse("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
 	repositoryID = uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4")
 
+	// publisher published stored into testing at publishedAt.
+	publisher   = uuid.MustParse("7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d")
+	publishedAt = now.Add(-time.Minute)
+	// attribution is that of what actor publishes.
+	attribution = repository.Attribution{CreatedBy: actor, CreatedAt: now}
+
 	// stored is a record as the repository returns it, with a distinct value in every field.
 	stored = repository.Record{
 		ID:           uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
@@ -60,23 +66,29 @@ var (
 		CreatedAt:    now.Add(-time.Hour),
 		// One of the distributions of the repository, which distributions names.
 		Distributions: []string{"testing"},
+		Publications: []repository.Publication{
+			{Distribution: "testing", CreatedBy: &publisher, CreatedAt: &publishedAt},
+		},
 	}
 	// distributions are the names of the distributions of the repository that the actor may read.
 	distributions = []string{"stable", "testing"}
 	// storedPackage is stored, translated to the domain model, with every field visible.
 	storedPackage = Package{
-		ID:             stored.ID,
-		Name:           authz.Visible("hello"),
-		Version:        authz.Visible("1:2.10-3"),
-		Architecture:   authz.Visible("amd64"),
-		Filename:       authz.Visible("hello_2.10-3_amd64.deb"),
-		Size:           authz.Visible(int64(1234)),
-		SHA256:         authz.Visible(stored.SHA256),
-		Summary:        authz.Visible("Says hello"),
-		Description:    authz.Visible("Says hello\nto the world."),
-		Maintainer:     authz.Visible("Jane Doe <jane@example.com>"),
-		Homepage:       authz.Visible("https://example.com/hello"),
-		Distributions:  authz.Visible([]string{"testing"}),
+		ID:            stored.ID,
+		Name:          authz.Visible("hello"),
+		Version:       authz.Visible("1:2.10-3"),
+		Architecture:  authz.Visible("amd64"),
+		Filename:      authz.Visible("hello_2.10-3_amd64.deb"),
+		Size:          authz.Visible(int64(1234)),
+		SHA256:        authz.Visible(stored.SHA256),
+		Summary:       authz.Visible("Says hello"),
+		Description:   authz.Visible("Says hello\nto the world."),
+		Maintainer:    authz.Visible("Jane Doe <jane@example.com>"),
+		Homepage:      authz.Visible("https://example.com/hello"),
+		Distributions: authz.Visible([]string{"testing"}),
+		Publications: authz.Visible([]Publication{
+			{Distribution: "testing", CreatedBy: &publisher, CreatedAt: &publishedAt},
+		}),
 		CreatedBy:      authz.Visible(stored.CreatedBy),
 		CreatedAt:      authz.Visible(stored.CreatedAt),
 		AllowedActions: authz.AllowedActions(actions.Allowable()),
@@ -105,6 +117,7 @@ type testService struct {
 	repositories *MockRepositories
 	indexer      *MockIndexer
 	recorder     *telemetrytest.Recorder
+	logs         *bytes.Buffer
 
 	// committed and rolledBack are the hooks that the service registered with the transactor.
 	committed, rolledBack []func(context.Context)
@@ -119,10 +132,12 @@ func newTestServiceWith(t *testing.T, authorizer authz.Authorizer) *testService 
 		t: t, repo: mocks.NewMockPackageRepository(t), files: mocks.NewMockFileRepository(t),
 		repositories: NewMockRepositories(t), indexer: NewMockIndexer(t), recorder: telemetrytest.New(t),
 	}
+	logger, logs := loggertest.NewJSON()
+	s.logs = logs
 	tx := dbmocks.NewMockTransactor(t)
 	svc, ok := NewPackageService(s.repo, s.files,
 		Dependencies{Transactor: tx, Repositories: s.repositories, Indexer: s.indexer}, authorizer,
-		packagefile.NewParser(tracenoop.NewTracerProvider()), maxSize, loggertest.Discard(),
+		packagefile.NewParser(tracenoop.NewTracerProvider()), maxSize, logger,
 		s.recorder.MeterProvider()).(*packageService)
 	require.True(t, ok)
 	svc.now = func() time.Time { return now }
@@ -159,6 +174,23 @@ func (s *testService) commit() {
 func (s *testService) rollback() {
 	for _, fn := range s.rolledBack {
 		fn(s.t.Context())
+	}
+}
+
+// logged returns the records that the service logged, without their times.
+func (s *testService) logged() []map[string]any {
+	s.t.Helper()
+
+	return loggertest.Untimed(s.t, s.logs)
+}
+
+// logLine returns the record that the service logs for a change that actor made to the package of rec, with the
+// further attribute.
+func logLine(msg string, rec repository.Record, key string, value any) map[string]any {
+	return map[string]any{
+		"level": "INFO", "msg": msg, "identity_id": actor.String(),
+		"repository_id": rec.RepositoryID.String(), "package_id": rec.ID.String(),
+		"name": rec.Name, "version": rec.Version, "architecture": rec.Architecture, key: value,
 	}
 }
 
@@ -339,8 +371,13 @@ func TestPackageService_Upload(t *testing.T) {
 			assert.Equal(t, tt.file, received.content)
 			assert.False(t, received.discarded)
 			assert.True(t, got.Created)
-			assert.Equal(t, toPackage.Map(want, authzAll(distributions, nil)), got.Package)
+			assert.Equal(t, toPackage(want, authzAll(distributions, nil)), got.Package)
 			assertUploads(t, svc, tt.format, outcomeCreated)
+			logged := svc.logged()
+			require.Len(t, logged, 1)
+			assert.Equal(t, "uploaded package", logged[0]["msg"])
+			assert.Equal(t, received.packageID.String(), logged[0]["package_id"])
+			assert.Equal(t, want.Version, logged[0]["version"])
 			sizes := svc.recorder.HistogramPoints[int64](t, "pkgsilo.package.upload.size")
 			require.Len(t, sizes, 1)
 			assert.Equal(t, int64(len(tt.file)), sizes[0].Sum)
@@ -642,6 +679,42 @@ func TestPackageService_Get_HiddenFields(t *testing.T) {
 		Version:        authz.Visible("1:2.10-3"),
 		AllowedActions: authz.AllowedActions{"package:download"},
 	}, got)
+}
+
+// TestPackageService_Get_HiddenPublications checks that the publications, which name the distributions, are visible
+// only to an actor that may read both.
+func TestPackageService_Get_HiddenPublications(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		readable []string
+		want     Package
+	}{
+		"publications without distributions": {readable: []string{"publications"}},
+		"distributions without publications": {
+			readable: []string{"distributions"}, want: Package{Distributions: storedPackage.Distributions},
+		},
+		"both": {
+			readable: []string{"distributions", "publications"},
+			want:     Package{Distributions: storedPackage.Distributions, Publications: storedPackage.Publications},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc := newTestServiceWith(t, authorizer)
+			svc.expectReadable(decider)
+			svc.expectDistributions(distributions...)
+			servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource, tt.readable...)
+			servicetest.ExpectAllowedActions(decider, actions, storedResource)
+
+			got, err := svc.Get(t.Context(), actor, repositoryID, stored.ID)
+			require.NoError(t, err)
+
+			tt.want.ID, tt.want.AllowedActions = stored.ID, authz.AllowedActions{}
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestPackageService_Download(t *testing.T) {
@@ -973,6 +1046,9 @@ func TestPackageService_Delete(t *testing.T) {
 	)
 
 	require.NoError(t, svc.Delete(t.Context(), actor, repositoryID, stored.ID))
+	assert.Equal(t, []map[string]any{
+		logLine("deleted package", stored, "distributions", []any{"stable", "testing"}),
+	}, svc.logged())
 
 	// The mock fails the test on a file deleted before.
 	svc.files.EXPECT().Delete(mock.Anything, repositoryID, stored.ID).Return(nil).Once()
@@ -993,6 +1069,7 @@ func TestPackageService_Delete_RebuildFails(t *testing.T) {
 	err := svc.Delete(t.Context(), actor, repositoryID, stored.ID)
 
 	require.ErrorIs(t, err, ErrSigningKeyExpired)
+	assert.Empty(t, svc.logged(), "the delete was rolled back")
 	// The mock fails the test on a file deleted.
 	svc.rollback()
 }
@@ -1016,8 +1093,6 @@ func TestPackageService_Delete_Denied(t *testing.T) {
 func TestPackageService_Delete_FileFails(t *testing.T) {
 	t.Parallel()
 	svc := newTestServiceWith(t, authz.AllowAll())
-	logger, logs := loggertest.NewJSON()
-	svc.logger = logger
 	svc.expectFormat(packagefile.FormatDeb)
 	svc.repo.EXPECT().Get(mock.Anything, repositoryID, stored.ID).Return(stored, nil)
 	svc.indexer.EXPECT().LockAll(inTx, repositoryID).Return(nil)
@@ -1028,12 +1103,13 @@ func TestPackageService_Delete_FileFails(t *testing.T) {
 	require.NoError(t, svc.Delete(t.Context(), actor, repositoryID, stored.ID))
 	svc.commit()
 
-	entries := loggertest.Entries(t, logs)
-	require.Len(t, entries, 1)
-	assert.Equal(t, "ERROR", entries[0]["level"])
-	assert.Equal(t, stored.ID.String(), entries[0]["package_id"])
-	assert.Equal(t, repositoryID.String(), entries[0]["repository_id"])
-	assert.Equal(t, errDB.Error(), entries[0]["error"])
+	assert.Equal(t, []map[string]any{
+		logLine("deleted package", stored, "distributions", []any{"testing"}),
+		{
+			"level": "ERROR", "msg": "the file of a deleted package is left behind", "error": errDB.Error(),
+			"repository_id": repositoryID.String(), "package_id": stored.ID.String(),
+		},
+	}, svc.logged())
 }
 
 func TestRepositoryFiles_RemoveRepositoryFiles(t *testing.T) {
@@ -1393,7 +1469,8 @@ func TestPackageService_Upload_ExistingPublished(t *testing.T) {
 	decider.EXPECT().Can(in(publishAction, "stable"), storedResource).Return(true, nil).Once()
 	expectFullAccess(decider, storedResource)
 	svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil)
-	svc.repo.EXPECT().Publish(inTx, repositoryID, stored.ID, []string{"stable"}).Return([]string{"stable"}, nil)
+	svc.repo.EXPECT().Publish(inTx, repositoryID, stored.ID, []string{"stable"}, attribution).
+		Return([]repository.Publication{{Distribution: "stable", CreatedBy: &actor, CreatedAt: &now}}, nil)
 	svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(nil)
 
 	got, err := svc.Upload(t.Context(), actor, repositoryID, bytes.NewReader(content), []string{"stable"})
@@ -1402,8 +1479,13 @@ func TestPackageService_Upload_ExistingPublished(t *testing.T) {
 	assert.False(t, got.Created)
 	assert.Equal(t, stored.ID, got.Package.ID)
 	assert.Equal(t, authz.Visible([]string{"stable", "testing"}), got.Package.Distributions)
+	assert.Equal(t, authz.Visible([]Publication{
+		{Distribution: "stable", CreatedBy: &actor, CreatedAt: &now},
+		{Distribution: "testing", CreatedBy: &publisher, CreatedAt: &publishedAt},
+	}), got.Package.Publications)
 	assert.True(t, received.discarded)
 	assertUploads(t, svc, packagefile.FormatDeb, outcomeExisting)
+	assert.Equal(t, []map[string]any{logLine("published package", stored, "distribution", "stable")}, svc.logged())
 }
 
 // TestPackageService_Upload_ExistingNotPublishable checks that an upload of the same bytes as a package that the
@@ -1445,7 +1527,7 @@ func TestPackageService_Upload_ExistingNotPublishable(t *testing.T) {
 				Return(existing, nil)
 			if tt.allowed {
 				expectFullAccess(decider, storedResource)
-				svc.repo.EXPECT().Publish(mock.Anything, repositoryID, stored.ID, []string{"stable"}).
+				svc.repo.EXPECT().Publish(mock.Anything, repositoryID, stored.ID, []string{"stable"}, attribution).
 					Return(nil, tt.publishErr)
 			}
 
@@ -1561,12 +1643,15 @@ func TestPackageService_Publish(t *testing.T) {
 	decider.EXPECT().Can(in(publishAction, "stable"), storedResource).Return(true, nil)
 	mock.InOrder(
 		svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
-		svc.repo.EXPECT().ChangePublications(inTx, repositoryID, "stable", []uuid.UUID{stored.ID}, []uuid.UUID{}).
-			Return(true, nil).Once(),
+		svc.repo.EXPECT().ChangePublications(inTx, repository.PublicationChange{
+			RepositoryID: repositoryID, Distribution: "stable", Publish: []uuid.UUID{stored.ID}, Unpublish: []uuid.UUID{},
+			Attribution: attribution,
+		}).Return(repository.ChangedPublications{Published: []uuid.UUID{stored.ID}}, nil).Once(),
 		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
 	)
 
-	assert.NoError(t, svc.Publish(t.Context(), actor, repositoryID, stored.ID, "stable"))
+	require.NoError(t, svc.Publish(t.Context(), actor, repositoryID, stored.ID, "stable"))
+	assert.Equal(t, []map[string]any{logLine("published package", stored, "distribution", "stable")}, svc.logged())
 }
 
 // TestPackageService_Publish_Already checks that publishing a package into a distribution that holds it already
@@ -1580,10 +1665,13 @@ func TestPackageService_Publish_Already(t *testing.T) {
 	svc.expectDistributions(distributions...)
 	decider.EXPECT().Can(in(publishAction, "testing"), storedResource).Return(true, nil)
 	svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"testing"}).Return(nil)
-	svc.repo.EXPECT().ChangePublications(inTx, repositoryID, "testing", []uuid.UUID{stored.ID}, []uuid.UUID{}).
-		Return(false, nil)
+	svc.repo.EXPECT().ChangePublications(inTx, repository.PublicationChange{
+		RepositoryID: repositoryID, Distribution: "testing", Publish: []uuid.UUID{stored.ID}, Unpublish: []uuid.UUID{},
+		Attribution: attribution,
+	}).Return(repository.ChangedPublications{}, nil)
 
-	assert.NoError(t, svc.Publish(t.Context(), actor, repositoryID, stored.ID, "testing"))
+	require.NoError(t, svc.Publish(t.Context(), actor, repositoryID, stored.ID, "testing"))
+	assert.Empty(t, svc.logged(), "nothing changed")
 }
 
 func TestPackageService_Unpublish(t *testing.T) {
@@ -1595,12 +1683,15 @@ func TestPackageService_Unpublish(t *testing.T) {
 	decider.EXPECT().Can(in(unpublishAction, "testing"), storedResource).Return(true, nil)
 	mock.InOrder(
 		svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"testing"}).Return(nil).Once(),
-		svc.repo.EXPECT().ChangePublications(inTx, repositoryID, "testing", []uuid.UUID{}, []uuid.UUID{stored.ID}).
-			Return(true, nil).Once(),
+		svc.repo.EXPECT().ChangePublications(inTx, repository.PublicationChange{
+			RepositoryID: repositoryID, Distribution: "testing", Publish: []uuid.UUID{}, Unpublish: []uuid.UUID{stored.ID},
+			Attribution: attribution,
+		}).Return(repository.ChangedPublications{Unpublished: []uuid.UUID{stored.ID}}, nil).Once(),
 		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"testing"}).Return(nil).Once(),
 	)
 
-	assert.NoError(t, svc.Unpublish(t.Context(), actor, repositoryID, stored.ID, "testing"))
+	require.NoError(t, svc.Unpublish(t.Context(), actor, repositoryID, stored.ID, "testing"))
+	assert.Equal(t, []map[string]any{logLine("unpublished package", stored, "distribution", "testing")}, svc.logged())
 }
 
 // TestPackageService_Unpublish_NotPublished checks that unpublishing a package from a distribution that doesn't
@@ -1645,14 +1736,15 @@ func TestPackageService_Publication_IndexFails(t *testing.T) {
 				distribution := map[string]string{"publish": "stable", "unpublish": "testing"}[call]
 				svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{distribution}).Return(tt.lockErr)
 				if tt.lockErr == nil {
-					svc.repo.EXPECT().ChangePublications(inTx, repositoryID, distribution, mock.Anything, mock.Anything).
-						Return(true, nil)
+					svc.repo.EXPECT().ChangePublications(inTx, mock.Anything).
+						Return(repository.ChangedPublications{Published: []uuid.UUID{stored.ID}}, nil)
 					svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{distribution}).Return(tt.buildErr)
 				}
 
 				err := calls(t)[call](svc.packageService)
 
 				require.ErrorIs(t, err, tt.wantErr)
+				assert.Empty(t, svc.logged(), "the change was rolled back")
 				if expired, ok := errors.AsType[*SigningKeyExpiredError](err); ok {
 					assert.Equal(t, keyID, expired.SigningKeyID)
 				}
@@ -1708,7 +1800,8 @@ func TestPackageService_Publication_Denied(t *testing.T) {
 			err := calls(t)[name](svc.packageService)
 
 			require.ErrorIs(t, err, authz.ErrDenied)
-			assert.NotErrorIs(t, err, ErrPackageNotFound)
+			require.NotErrorIs(t, err, ErrPackageNotFound)
+			assert.Empty(t, svc.logged())
 		})
 	}
 }
@@ -1739,8 +1832,8 @@ func TestPackageService_Publication_TranslatesRepositoryErrors(t *testing.T) {
 			svc.expectDistributions(distributions...)
 			decider.EXPECT().Can(mock.Anything, storedResource).Return(true, nil)
 			svc.indexer.EXPECT().Lock(inTx, repositoryID, mock.Anything).Return(nil)
-			svc.repo.EXPECT().ChangePublications(inTx, repositoryID, mock.Anything, mock.Anything, mock.Anything).
-				Return(false, tt.repoErr)
+			svc.repo.EXPECT().ChangePublications(inTx, mock.Anything).
+				Return(repository.ChangedPublications{}, tt.repoErr)
 
 			err := calls(t)[tt.call](svc.packageService)
 
@@ -1769,7 +1862,8 @@ func newBatch() batch {
 // change returns the change that publishes a and b, and unpublishes c.
 func (b batch) change() PublicationChange {
 	return PublicationChange{
-		Distribution: "stable", Publish: []uuid.UUID{b.a.ID, b.b.ID}, Unpublish: []uuid.UUID{b.c.ID},
+		Distribution: "stable", Publish: []uuid.UUID{b.a.ID, b.b.ID},
+		Unpublish: []uuid.UUID{b.c.ID},
 	}
 }
 
@@ -1797,8 +1891,13 @@ func TestPackageService_UpdatePublications(t *testing.T) {
 	decider.EXPECT().Can(in(unpublishAction, "stable"), toResource(b.c)).Return(true, nil).Once()
 	mock.InOrder(
 		svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
-		svc.repo.EXPECT().ChangePublications(inTx, repositoryID, "stable", []uuid.UUID{b.a.ID, b.b.ID},
-			[]uuid.UUID{b.c.ID}).Return(true, nil).Once(),
+		svc.repo.EXPECT().ChangePublications(inTx, repository.PublicationChange{
+			RepositoryID: repositoryID, Distribution: "stable", Publish: []uuid.UUID{b.a.ID, b.b.ID},
+			Unpublish:   []uuid.UUID{b.c.ID},
+			Attribution: attribution,
+		}).Return(
+			// The distribution got a in the meantime.
+			repository.ChangedPublications{Published: []uuid.UUID{b.b.ID}, Unpublished: []uuid.UUID{b.c.ID}}, nil).Once(),
 		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
 	)
 
@@ -1806,7 +1905,11 @@ func TestPackageService_UpdatePublications(t *testing.T) {
 	// Each package counts once.
 	change.Publish = append(change.Publish, b.a.ID)
 	change.Unpublish = append(change.Unpublish, b.c.ID)
-	assert.NoError(t, svc.UpdatePublications(t.Context(), actor, repositoryID, change))
+	require.NoError(t, svc.UpdatePublications(t.Context(), actor, repositoryID, change))
+	assert.Equal(t, []map[string]any{
+		logLine("published package", b.b, "distribution", "stable"),
+		logLine("unpublished package", b.c, "distribution", "stable"),
+	}, svc.logged())
 }
 
 // TestPackageService_UpdatePublications_Fails checks that a change that fails a check for any of its packages

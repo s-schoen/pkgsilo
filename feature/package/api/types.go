@@ -6,6 +6,7 @@ import (
 
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 
+	"pkgsilo/core/authz"
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/packagefile"
 	"pkgsilo/feature/package/service"
@@ -31,21 +32,38 @@ var fileMediaTypes = map[string]string{
 // PackageResponse is the representation of a package in responses. A field that the caller may not read is
 // absent.
 type PackageResponse struct {
-	ID             uuid.UUID                       `json:"id"`
-	Name           envelope.Field[string]          `json:"name,omitzero" jsonschema:"The name of the package, such as hello."`
-	Version        envelope.Field[string]          `json:"version,omitzero" jsonschema:"The version in its format's canonical form, without an epoch of 0 unless a deb's upstream version holds a colon: [epoch:]upstream[-revision] for deb, [epoch:]version-release for rpm."`
-	Architecture   envelope.Field[string]          `json:"architecture,omitzero" jsonschema:"The architecture that the package states, such as amd64, all, x86_64 or noarch."`
-	Filename       envelope.Field[string]          `json:"filename,omitzero" jsonschema:"The name of the file, derived from the name, version and architecture: name_version_architecture.deb without the epoch, or name-version-release.architecture.rpm."`
-	Size           envelope.Field[int64]           `json:"size,omitzero" jsonschema:"The size of the file in bytes."`
-	SHA256         envelope.Field[string]          `json:"sha256,omitzero" jsonschema:"The SHA-256 of the file, in lowercase hex."`
-	Summary        envelope.Field[string]          `json:"summary,omitzero" jsonschema:"The one-line summary: the first line of a deb's Description, an rpm's Summary."`
-	Description    envelope.Field[string]          `json:"description,omitzero" jsonschema:"The description, which may span lines: the rest of a deb's Description, an rpm's Description."`
-	Maintainer     envelope.Field[string]          `json:"maintainer,omitzero" jsonschema:"The maintainer: a deb's Maintainer, an rpm's Packager. Empty if the package states none."`
-	Homepage       envelope.Field[string]          `json:"homepage,omitzero" jsonschema:"The homepage: a deb's Homepage, an rpm's URL. Empty if the package states none."`
-	Distributions  envelope.Field[[]string]        `json:"distributions,omitzero" jsonschema:"The names of the distributions of the repository that the package is published in, in order."`
-	CreatedBy      envelope.Field[uuid.UUID]       `json:"createdBy,omitzero" jsonschema:"The identity that uploaded the package."`
-	CreatedAt      envelope.Field[time.Time]       `json:"createdAt,omitzero" jsonschema:"When the package was uploaded. Packages never change."`
-	AllowedActions envelope.Field[[]PackageAction] `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow the caller to do to it, such as package:download. package:publish is listed if it's allowed into at least one of the repository's distributions, and package:unpublish if it's allowed from at least one the package is in. Absent only from an uploaded package that the caller may not read."`
+	ID             uuid.UUID                             `json:"id"`
+	Name           envelope.Field[string]                `json:"name,omitzero" jsonschema:"The name of the package, such as hello."`
+	Version        envelope.Field[string]                `json:"version,omitzero" jsonschema:"The version in its format's canonical form, without an epoch of 0 unless a deb's upstream version holds a colon: [epoch:]upstream[-revision] for deb, [epoch:]version-release for rpm."`
+	Architecture   envelope.Field[string]                `json:"architecture,omitzero" jsonschema:"The architecture that the package states, such as amd64, all, x86_64 or noarch."`
+	Filename       envelope.Field[string]                `json:"filename,omitzero" jsonschema:"The name of the file, derived from the name, version and architecture: name_version_architecture.deb without the epoch, or name-version-release.architecture.rpm."`
+	Size           envelope.Field[int64]                 `json:"size,omitzero" jsonschema:"The size of the file in bytes."`
+	SHA256         envelope.Field[string]                `json:"sha256,omitzero" jsonschema:"The SHA-256 of the file, in lowercase hex."`
+	Summary        envelope.Field[string]                `json:"summary,omitzero" jsonschema:"The one-line summary: the first line of a deb's Description, an rpm's Summary."`
+	Description    envelope.Field[string]                `json:"description,omitzero" jsonschema:"The description, which may span lines: the rest of a deb's Description, an rpm's Description."`
+	Maintainer     envelope.Field[string]                `json:"maintainer,omitzero" jsonschema:"The maintainer: a deb's Maintainer, an rpm's Packager. Empty if the package states none."`
+	Homepage       envelope.Field[string]                `json:"homepage,omitzero" jsonschema:"The homepage: a deb's Homepage, an rpm's URL. Empty if the package states none."`
+	Distributions  envelope.Field[[]string]              `json:"distributions,omitzero" jsonschema:"The names of the distributions of the repository that the package is published in, in order."`
+	Publications   envelope.Field[[]PublicationResponse] `json:"publications,omitzero" jsonschema:"Who published the package into each of its distributions and when, in the order of distributions. Absent too if the caller may not read distributions."`
+	CreatedBy      envelope.Field[uuid.UUID]             `json:"createdBy,omitzero" jsonschema:"The identity that uploaded the package."`
+	CreatedAt      envelope.Field[time.Time]             `json:"createdAt,omitzero" jsonschema:"When the package was uploaded. Packages never change."`
+	AllowedActions envelope.Field[[]PackageAction]       `json:"allowedActions,omitzero" jsonschema:"The actions that the policies allow the caller to do to it, such as package:download. package:publish is listed if it's allowed into at least one of the repository's distributions, and package:unpublish if it's allowed from at least one the package is in. Absent only from an uploaded package that the caller may not read."`
+}
+
+// PublicationResponse is the representation of the publication of a package in a distribution, in PackageResponse.
+type PublicationResponse struct {
+	Distribution string     `json:"distribution" jsonschema:"The name of the distribution."`
+	CreatedBy    *uuid.UUID `json:"createdBy" jsonschema:"The identity that published the package into it, null if it was published before pkgsilo recorded that."`
+	CreatedAt    *time.Time `json:"createdAt" jsonschema:"When the package was published into it, null if it was published before pkgsilo recorded that."`
+}
+
+func toPublicationResponses(field authz.Field[[]service.Publication]) ([]PublicationResponse, bool) {
+	publications := make([]PublicationResponse, len(field.Value))
+	for i, p := range field.Value {
+		publications[i] = PublicationResponse{Distribution: p.Distribution, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt}
+	}
+
+	return publications, field.Visible
 }
 
 // PackageAction is the name of an action that the caller may do to a package, as PackageResponse lists them: one
@@ -71,6 +89,7 @@ func toPackageResponse(p service.Package) PackageResponse {
 		Maintainer:     envelope.NewField(p.Maintainer.Get()),
 		Homepage:       envelope.NewField(p.Homepage.Get()),
 		Distributions:  envelope.NewField(p.Distributions.Get()),
+		Publications:   envelope.NewField(toPublicationResponses(p.Publications)),
 		CreatedBy:      envelope.NewField(p.CreatedBy.Get()),
 		CreatedAt:      envelope.NewField(p.CreatedAt.Get()),
 		AllowedActions: envelope.NewActions[PackageAction](p.AllowedActions),
