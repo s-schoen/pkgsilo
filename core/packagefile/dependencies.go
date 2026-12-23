@@ -80,8 +80,9 @@ type DependencyGroup struct {
 
 // Dependencies returns the dependencies that the package states, grouped by kind in the order of
 // DependencyKinds. A kind without dependencies is left out, and so are an .rpm's
-// requirements on features of rpm itself. An error wraps the format's ErrInvalid, and never comes for the Metadata
-// that Parser.Parse returned.
+// requirements on features of rpm itself. An .rpm's requirement that may be missing, Requires(missingok), is a
+// recommendation, as in the repository's index. An error wraps the format's ErrInvalid, and never comes for the
+// Metadata that Parser.Parse returned.
 func (m Metadata) Dependencies() ([]DependencyGroup, error) {
 	switch {
 	case m.Deb != nil:
@@ -103,19 +104,27 @@ func debGroups(m deb.Metadata) []DependencyGroup {
 }
 
 func rpmGroups(m rpm.Metadata) ([]DependencyGroup, error) {
-	var groups []DependencyGroup
+	items := make(map[DependencyKind][]string, len(rpmDependencies))
 	for _, d := range rpmDependencies {
 		dependencies, err := m.Dependencies(d.rpm)
 		if err != nil {
 			return nil, fmt.Errorf("read the %s dependencies: %w", d.kind, err)
 		}
-		var items []string
 		for _, dependency := range dependencies {
-			if dependency.Name != "" && !strings.HasPrefix(dependency.Name, rpmlibPrefix) {
-				items = append(items, dependency.String())
+			if dependency.Name == "" || strings.HasPrefix(dependency.Name, rpmlibPrefix) {
+				continue
 			}
+			kind := d.kind
+			if kind == DependencyRequires && dependency.Flags&rpm.SenseMissingOK != 0 {
+				kind = DependencyRecommends
+			}
+			items[kind] = append(items[kind], dependency.String())
 		}
-		groups = appendGroup(groups, d.kind, items)
+	}
+
+	var groups []DependencyGroup
+	for _, d := range rpmDependencies {
+		groups = appendGroup(groups, d.kind, items[d.kind])
 	}
 
 	return groups, nil

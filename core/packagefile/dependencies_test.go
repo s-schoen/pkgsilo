@@ -11,6 +11,7 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"pkgsilo/core/packagefile"
+	"pkgsilo/core/packagefile/rpm"
 	"pkgsilo/test/packagetest"
 )
 
@@ -81,6 +82,47 @@ func TestMetadata_Dependencies_RPM(t *testing.T) {
 			"toolkit = 3.1-2",
 		}},
 	}, got)
+}
+
+// TestMetadata_Dependencies_RPMMissingOK checks that a requirement that may be missing is a recommendation, listed once
+// with those that the package states as such, and that a package whose requirements may all be missing has none.
+func TestMetadata_Dependencies_RPMMissingOK(t *testing.T) {
+	t.Parallel()
+	const atLeast = uint32(rpm.SenseGreater | rpm.SenseEqual)
+	missingOK := packagetest.RpmDependency{
+		Name: "legacy-tool", Version: "2", Flags: atLeast | uint32(rpm.SenseMissingOK),
+	}
+	tests := map[string]struct {
+		requires, recommends []packagetest.RpmDependency
+		want                 []packagefile.DependencyGroup
+	}{
+		"with others": {
+			requires: []packagetest.RpmDependency{{Name: "bash"}, missingOK, {Name: "zlib", Version: "1", Flags: atLeast}},
+			recommends: []packagetest.RpmDependency{
+				{Name: "hello-doc"}, {Name: "legacy-tool", Version: "2", Flags: atLeast},
+			},
+			want: []packagefile.DependencyGroup{
+				{Kind: "requires", Items: []string{"bash", "zlib >= 1"}},
+				{Kind: "recommends", Items: []string{"legacy-tool >= 2", "hello-doc"}},
+			},
+		},
+		"alone": {
+			requires: []packagetest.RpmDependency{missingOK},
+			want:     []packagefile.DependencyGroup{{Kind: "recommends", Items: []string{"legacy-tool >= 2"}}},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pkg := packagetest.NewRpm("hello", "1.0", "1", "x86_64")
+			pkg.Requires, pkg.Recommends = tt.requires, tt.recommends
+
+			got, err := parse(t, packagefile.FormatRPM, pkg.Build(t)).Dependencies()
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestMetadata_Dependencies_None(t *testing.T) {
