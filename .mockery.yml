@@ -57,6 +57,7 @@ packages:
   pkgsilo/feature/health/repository:
     interfaces:
       HealthRepository: {}
+      StorageRepository: {}
   pkgsilo/feature/health/service:
     interfaces:
       HealthService: {}

@@ -178,7 +178,7 @@ curl http://localhost:8080/api/v1/health
 ```
 
 ```json
-{"status":"healthy","service":"pkgsilo","components":[{"name":"database","status":"healthy"}]}
+{"status":"healthy","service":"pkgsilo","components":[{"name":"database","status":"healthy"},{"name":"storage","status":"healthy"}]}
 ```
 
 Log in as `admin` with curl and [jq](https://jqlang.org), and create an API key, here in bash or zsh.

@@ -8,7 +8,7 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-// HealthRepository reaches the stores that pkgsilo depends on.
+// HealthRepository reaches the database.
 type HealthRepository interface {
 	// Ping verifies that the database accepts queries.
 	Ping(ctx context.Context) error
