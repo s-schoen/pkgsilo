@@ -514,6 +514,7 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
   No response holds a session's token.
 - Policies govern these with the actions `session:read`, `session:read:<field>` and `session:delete` on the entity type `Session`, whose `resource.owner` is the identity.
   Reading an identity's sessions also needs `identity:read` on the identity.
+- Agents use the MCP tools `session_list` and `session_delete`, under the same policies.
 - The seeded, editable policy `manage-own-sessions` lets every identity see and end its own sessions.
   Upgrading adds it to an existing database, unless a policy already has that name.
 - A policy that permits the action group `read` on every resource shows the sessions of everyone, with their IP addresses and user agents.

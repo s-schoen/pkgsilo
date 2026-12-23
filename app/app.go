@@ -66,6 +66,7 @@ import (
 	sessionapi "pkgsilo/feature/session/api"
 	sessionrepo "pkgsilo/feature/session/repository"
 	sessionservice "pkgsilo/feature/session/service"
+	sessiontools "pkgsilo/feature/session/tools"
 	signingkeyapi "pkgsilo/feature/signingkey/api"
 	signingkeyrepo "pkgsilo/feature/signingkey/repository"
 	signingkeyservice "pkgsilo/feature/signingkey/service"
@@ -163,7 +164,7 @@ func NewHandler(
 		identitytools.New(identities), grouptools.New(groups), policytools.New(policies),
 		apikeytools.New(apiKeys), passwordtools.New(passwords), permissiontools.New(permissions),
 		repositorytools.New(repositories), packagetools.New(packages), signingkeytools.New(signingKeys),
-		indextools.New(indexes),
+		indextools.New(indexes), sessiontools.New(sessions),
 	))
 	r.Route(apiPath, func(r chi.Router) {
 		// Only the API: MCP clients aren't browsers, and the session cookie authenticates only the API.

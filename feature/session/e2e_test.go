@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"pkgsilo/core/envelope"
+	"pkgsilo/core/mcpserver"
 	identityapi "pkgsilo/feature/identity/api"
 	sessionapi "pkgsilo/feature/session/api"
 	"pkgsilo/test/apitest"
@@ -32,6 +33,15 @@ var (
 	identityNotFound = envelope.DefineProblemType("identity-not-found", "Identity not found", http.StatusNotFound)
 	forbidden        = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
 	unauthorized     = envelope.UnauthorizedProblem.New(envelope.Occurrence{})
+)
+
+// The tool errors of the session tools, written out independently of the code: agents tell errors apart by their
+// codes and act on their messages, so a changed code or message must fail these tests.
+var (
+	errSessionNotFound = mcpserver.DefineError("session_not_found",
+		"The identity has no session with this ID, the session has expired, or the policies do not allow you to read it.")
+	errIdentityNotFound = mcpserver.DefineError("identity_not_found",
+		"The identity does not exist, or the policies do not allow you to read it.")
 )
 
 const (
@@ -480,4 +490,49 @@ func TestSessions_PoliciesDoNotBlockLogout(t *testing.T) {
 	assert.Equal(t, created, asAda.Get(currentPath).DecodeResource[session](http.StatusOK))
 	asAda.Delete(currentPath).AssertNoContent()
 	assertUnauthorized(t, asAda.Get(currentPath))
+}
+
+// TestSessions_MCP reviews and ends a session of ada through the session tools, as admin:
+//
+//  1. Log in as ada.
+//  2. List her sessions with session_list: that session alone, as the API lists it, without its token, and without a
+//     nextOffset.
+//  3. As ada, with an API key, list admin's sessions with session_list: identity_not_found, since she may not read
+//     admin.
+//  4. End her session with session_delete: an empty output, and her cookie stops working.
+//  5. End it again: session_not_found. List her sessions: none.
+func TestSessions_MCP(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	mcp := apptest.MCP(t, api)
+	ada, adaWithKey := apptest.NewIdentity(api, "ada")
+	apptest.SetPassword(api, ada.ID, adaPassword)
+	listArgs := `{"identityId":"` + ada.ID.String() + `"}`
+
+	// 1. Log in.
+	created, asAda := apptest.LogIn(t, api, "ada", adaPassword)
+	sessionArgs := `{"identityId":"` + ada.ID.String() + `","id":"` + created.ID.String() + `"}`
+
+	// 2. List. Decoding fails on a token or its hash in the output, which has no member for them.
+	type page struct {
+		Items      []identitySession `json:"items"`
+		NextOffset *int              `json:"nextOffset"`
+	}
+	listed := api.Get(sessionsPathOf(ada.ID)).DecodeCollection[identitySession](http.StatusOK).Data
+	require.Len(t, listed, 1)
+	assert.Equal(t, created.ID, listed[0].ID)
+	assert.Equal(t, page{Items: listed}, mcp.Call("session_list", listArgs).Decode[page]())
+
+	// 3. A hidden identity.
+	admin := api.Get("/api/v1/identities/me").DecodeResource[identity](http.StatusOK)
+	apptest.MCP(t, adaWithKey).Call("session_list", `{"identityId":"`+admin.ID.String()+`"}`).
+		AssertToolError(errIdentityNotFound)
+
+	// 4. End the session.
+	mcp.Call("session_delete", sessionArgs).AssertOutput(`{}`)
+	assertUnauthorized(t, asAda.Get(currentPath))
+
+	// 5. End and list again.
+	mcp.Call("session_delete", sessionArgs).AssertToolError(errSessionNotFound)
+	mcp.Call("session_list", listArgs).AssertOutput(`{"items":[]}`)
 }

@@ -25,7 +25,7 @@ A caching proxy for upstream repositories, as a modern alternative to apt-cacher
 - **REST API with an OpenAPI document** - mounted at `/api/v1`, with RFC 9457 Problem Details and a document at `/api/v1/openapi.json`.
 - **Repositories and packages** - deb and rpm repositories with their distributions, and `.deb` and `.rpm` uploads into a repository's pool, parsed, checked and never overwritten, then published into any of its distributions, such as `testing` and later `stable`, without uploading them again, one at a time or in a batch.
 - **Signing keys** - OpenPGP keys that sign the repositories they're linked to, generated as RSA-4096 keys or imported, with their private keys encrypted at rest under `SIGNING_KEY_SECRET`.
-- **MCP tools** - identities, groups, policies, API keys, passwords, repositories, packages, signing keys and indexes are also manageable through `/mcp`; packages are uploaded and downloaded, and signing keys imported and exported, over the REST API only.
+- **MCP tools** - identities, groups, policies, API keys, passwords, sessions, repositories, packages, signing keys and indexes are also manageable through `/mcp`; packages are uploaded and downloaded, and signing keys imported and exported, over the REST API only.
 - **Embedded web UI** - a React interface in English and German, served from the same origin as the API.
 - **PostgreSQL, metrics and traces** - tested against PostgreSQL 18, with Prometheus metrics and OTLP/HTTP spans.
 
