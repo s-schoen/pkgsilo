@@ -48,7 +48,7 @@ func TestIdentityRequests_Validate(t *testing.T) {
 			t.Parallel()
 			requests := map[string]validation.Validatable{
 				"create":  CreateIdentityRequest{Username: tt.username, DisplayName: tt.displayName},
-				"replace": ReplaceIdentityRequest{Username: tt.username, DisplayName: tt.displayName},
+				"replace": ReplaceIdentityRequest{Username: tt.username, DisplayName: tt.displayName, Disabled: new(false)},
 				"patch": PatchIdentityRequest{
 					Username:    request.Optional[string]{Value: tt.username, Set: true},
 					DisplayName: request.Optional[string]{Value: tt.displayName, Set: true},

@@ -67,6 +67,16 @@ export const fieldRules = {
   },
 };
 
+// Whether a replacement or a patch disables the identity: required in a replacement, and never
+// null. The API can't create a disabled identity.
+function validateDisabled(body: IdentityBody, required: boolean): Array<ValidationError> {
+  const { disabled } = body;
+  if (typeof disabled === "boolean" || (disabled === undefined && !required)) return [];
+  const missing = disabled === undefined || disabled === null;
+  const detail = missing ? (required ? "is required" : "cannot be null") : "must be a boolean";
+  return [{ pointer: memberPointer("disabled"), detail }];
+}
+
 type Field = keyof typeof fieldRules;
 const fields: ReadonlyArray<Field> = ["username", "displayName"];
 
@@ -125,6 +135,11 @@ export function createIdentitiesStore(options: IdentitiesStoreOptions): Identiti
       return { ok: false, problem: usernameTaken };
     }
     changed.updatedAt = now().toISOString();
+    if (typeof body.disabled === "boolean") {
+      changed.disabled = body.disabled;
+      // Disabling a disabled identity keeps the time that it was disabled at.
+      changed.disabledAt = body.disabled ? (current.disabledAt ?? changed.updatedAt) : null;
+    }
     identities.set(id, changed);
     return { ok: true, value: { ...changed } };
   };
@@ -162,6 +177,8 @@ export function createIdentitiesStore(options: IdentitiesStoreOptions): Identiti
         id: newId(),
         username,
         displayName: String(body.displayName),
+        disabled: false,
+        disabledAt: null,
         createdBy: actorId(),
         updatedBy: actorId(),
         createdAt: at,
@@ -174,12 +191,12 @@ export function createIdentitiesStore(options: IdentitiesStoreOptions): Identiti
     // The API checks the body before it looks the identity up, as its handler decodes the body
     // before it calls the service.
     replace: (id, body) => {
-      const errors = validate(body, true);
+      const errors = [...validateDisabled(body, true), ...validate(body, true)];
       return errors.length > 0 ? { ok: false, problem: invalidBody(errors) } : write(id, body);
     },
 
     patch: (id, body) => {
-      const errors = validate(body, false);
+      const errors = [...validateDisabled(body, false), ...validate(body, false)];
       return errors.length > 0 ? { ok: false, problem: invalidBody(errors) } : write(id, body);
     },
 

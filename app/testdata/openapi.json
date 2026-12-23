@@ -1926,7 +1926,7 @@
           "Identities"
         ],
         "summary": "Create an identity",
-        "description": "Creates an identity without API keys or groups.",
+        "description": "Creates an enabled identity without API keys or groups.",
         "operationId": "createIdentity",
         "requestBody": {
           "description": "The new identity.",
@@ -3856,7 +3856,7 @@
           "Identities"
         ],
         "summary": "Change an identity",
-        "description": "Changes the fields of an identity that the JSON Merge Patch sets, and keeps the others.",
+        "description": "Changes the fields of an identity that the JSON Merge Patch sets, and keeps the others. An identity whose disabled is set to true can't authenticate in any way, and its sessions end for good. Its password, API keys and groups stay, and work again once it's enabled.",
         "operationId": "patchIdentity",
         "parameters": [
           {
@@ -4136,7 +4136,7 @@
           "Identities"
         ],
         "summary": "Replace an identity",
-        "description": "Sets every settable field of an identity.",
+        "description": "Sets every settable field of an identity, whether it's disabled included. Disabling it ends its sessions, as patching it does.",
         "operationId": "replaceIdentity",
         "parameters": [
           {
@@ -11763,6 +11763,18 @@
             "type": "string",
             "description": "Its human-readable name."
           },
+          "disabled": {
+            "type": "boolean",
+            "description": "Whether it is disabled, so that it can't authenticate in any way."
+          },
+          "disabledAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When it was disabled, null while it is enabled.",
+            "format": "date-time"
+          },
           "createdBy": {
             "type": "string",
             "description": "The identity that created it, the nil UUID if pkgsilo did.",
@@ -11790,7 +11802,8 @@
               "enum": [
                 "identity:delete",
                 "identity:update:username",
-                "identity:update:displayName"
+                "identity:update:displayName",
+                "identity:update:disabled"
               ]
             },
             "description": "The actions that the policies allow the caller to do to it, such as identity:delete. Absent only from a new identity that the caller may not read."
@@ -12323,6 +12336,10 @@
           "displayName": {
             "type": "string",
             "description": "The new display name, with the rules of the display name of a new identity."
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "true to disable the identity, so that it can't authenticate in any way, and false to enable it. Disabling it ends its sessions; its password, API keys and groups stay, and work again once it's enabled."
           }
         },
         "additionalProperties": false
@@ -12510,11 +12527,16 @@
           "displayName": {
             "type": "string",
             "description": "The human-readable name of the identity, such as Ada Lovelace: 1 to 128 characters, without line breaks."
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "Whether the identity is disabled, so that it can't authenticate in any way. Disabling it ends its sessions; its password, API keys and groups stay, and work again once it's enabled."
           }
         },
         "required": [
           "username",
-          "displayName"
+          "displayName",
+          "disabled"
         ],
         "additionalProperties": false
       },

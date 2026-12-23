@@ -55,8 +55,9 @@ type SessionService interface {
 	// ErrSessionNotFound if the actor has none.
 	Delete(ctx context.Context, actor, id uuid.UUID) error
 	// EndSessions ends every session of the identity, whose tokens stop working at once. An identity without
-	// sessions is not an error. It isn't authorized: the password service calls it after it authorized the
-	// change of the identity's password, as the session terminator that it owns.
+	// sessions is not an error. It isn't authorized: the password and identity services call it after they
+	// authorized the change of the identity's password and disabling the identity, as the session terminators
+	// that they own.
 	EndSessions(ctx context.Context, identityID uuid.UUID) error
 }
 

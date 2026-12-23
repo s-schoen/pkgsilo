@@ -32,6 +32,8 @@ var (
 		ID:             uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4"),
 		Username:       authz.Visible("ada"),
 		DisplayName:    authz.Visible("Ada Lovelace"),
+		Disabled:       authz.Visible(false),
+		DisabledAt:     authz.Visible[*time.Time](nil),
 		CreatedBy:      authz.Visible(audit.SystemActor()),
 		UpdatedBy:      authz.Visible(uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")),
 		CreatedAt:      authz.Visible(time.Date(2026, time.October, 24, 10, 0, 0, 0, time.UTC)),
@@ -42,6 +44,8 @@ var (
 		"id": "0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4",
 		"username": "ada",
 		"displayName": "Ada Lovelace",
+		"disabled": false,
+		"disabledAt": null,
 		"createdBy": "00000000-0000-0000-0000-000000000000",
 		"updatedBy": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
 		"createdAt": "2026-10-24T10:00:00Z",
@@ -52,6 +56,9 @@ var (
 
 	adaInput = service.IdentityInput{Username: "ada", DisplayName: "Ada Lovelace"}
 	adaBody  = `{"username":"ada","displayName":"Ada Lovelace"}`
+
+	adaReplacement     = service.IdentityReplacement{Username: "ada", DisplayName: "Ada Lovelace", Disabled: true}
+	adaReplacementBody = `{"username":"ada","displayName":"Ada Lovelace","disabled":true}`
 )
 
 // newTestClient returns a client for a handler that is backed by a mock service and mounted on the
@@ -147,6 +154,21 @@ func TestHandler_Get_HiddenFields(t *testing.T) {
 		`{"id":"0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4","displayName":"Ada Lovelace","allowedActions":[]}`)
 }
 
+// TestHandler_Get_Disabled checks that a disabled identity says so, and since when.
+func TestHandler_Get_Disabled(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().Get(mock.Anything, apitest.Actor, ada.ID).Return(service.Identity{
+		ID:             ada.ID,
+		Disabled:       authz.Visible(true),
+		DisabledAt:     authz.Visible(new(time.Date(2026, time.December, 23, 10, 0, 0, 0, time.UTC))),
+		AllowedActions: authz.AllowedActions{},
+	}, nil)
+
+	api.Get(adaPath).AssertResource(`{"id":"0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4","disabled":true,` +
+		`"disabledAt":"2026-12-23T10:00:00Z","allowedActions":[]}`)
+}
+
 // TestHandler_Create_Unreadable checks that a new identity that the caller may not read is answered with
 // only its ID and Location, without allowed actions.
 func TestHandler_Create_Unreadable(t *testing.T) {
@@ -176,9 +198,9 @@ func TestHandler_AllowedActionsMember(t *testing.T) {
 func TestHandler_Replace(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().Replace(mock.Anything, apitest.Actor, ada.ID, adaInput).Return(ada, nil)
+	svc.EXPECT().Replace(mock.Anything, apitest.Actor, ada.ID, adaReplacement).Return(ada, nil)
 
-	api.Put(adaPath, adaBody).AssertResource(adaJSON)
+	api.Put(adaPath, adaReplacementBody).AssertResource(adaJSON)
 }
 
 func TestHandler_Patch(t *testing.T) {
@@ -197,6 +219,8 @@ func TestHandler_Patch(t *testing.T) {
 			name: "both", body: adaBody,
 			patch: service.IdentityPatch{Username: new("ada"), DisplayName: new("Ada Lovelace")},
 		},
+		{name: "disable", body: `{"disabled":true}`, patch: service.IdentityPatch{Disabled: new(true)}},
+		{name: "enable", body: `{"disabled":false}`, patch: service.IdentityPatch{Disabled: new(false)}},
 		{name: "none", body: `{}`, patch: service.IdentityPatch{}},
 	}
 	for _, tt := range tests {
@@ -217,7 +241,8 @@ func TestHandler_Patch_InvalidBody(t *testing.T) {
 	// The mock fails the test if the service is called.
 	api, _ := newTestClient(t, loggertest.Discard())
 
-	api.Patch(adaPath, `{"username":"ab","displayName":null}`).AssertInvalidBody(
+	api.Patch(adaPath, `{"username":"ab","displayName":null,"disabled":null}`).AssertInvalidBody(
+		envelope.ValidationError{Pointer: "#/disabled", Detail: "cannot be null"},
 		envelope.ValidationError{Pointer: "#/displayName", Detail: "cannot be null"},
 		envelope.ValidationError{Pointer: "#/username", Detail: "the length must be between 3 and 64"},
 	)
@@ -266,16 +291,30 @@ func TestHandler_InvalidBody(t *testing.T) {
 			// The mock fails the test if the service is called.
 			api, _ := newTestClient(t, loggertest.Discard())
 			target := "/identities"
+			var want []envelope.ValidationError
 			if method == http.MethodPut {
 				target = adaPath
+				want = append(want, envelope.ValidationError{Pointer: "#/disabled", Detail: "is required"})
 			}
-
-			api.Send(method, target, `{"username":"ab"}`).AssertInvalidBody(
+			want = append(want,
 				envelope.ValidationError{Pointer: "#/displayName", Detail: "cannot be blank"},
 				envelope.ValidationError{Pointer: "#/username", Detail: "the length must be between 3 and 64"},
 			)
+
+			api.Send(method, target, `{"username":"ab"}`).AssertInvalidBody(want...)
 		})
 	}
+}
+
+// TestHandler_Create_Disabled checks that a new identity can't be created disabled.
+func TestHandler_Create_Disabled(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	api, _ := newTestClient(t, loggertest.Discard())
+
+	api.Post("/identities", adaReplacementBody).AssertProblem(envelope.BadRequestProblem.New(envelope.Occurrence{
+		Detail: `The member "disabled" is not allowed.`,
+	}))
 }
 
 // TestHandler_SettableMembersHaveActions checks that every member that a request body sets has an action
@@ -327,9 +366,9 @@ func TestHandler_Me(t *testing.T) {
 			},
 		},
 		{
-			name: "replace", method: http.MethodPut, body: adaBody,
+			name: "replace", method: http.MethodPut, body: adaReplacementBody,
 			expect: func(svc *mocks.MockIdentityService) {
-				svc.EXPECT().Replace(mock.Anything, apitest.Actor, apitest.Actor, adaInput).Return(me, nil)
+				svc.EXPECT().Replace(mock.Anything, apitest.Actor, apitest.Actor, adaReplacement).Return(me, nil)
 			},
 		},
 		{
@@ -397,7 +436,7 @@ func TestHandler_ServiceErrors(t *testing.T) {
 			},
 		}
 		replace = endpoint{
-			method: http.MethodPut, target: adaPath, body: adaBody,
+			method: http.MethodPut, target: adaPath, body: adaReplacementBody,
 			expect: func(svc *mocks.MockIdentityService, err error) {
 				svc.EXPECT().Replace(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(service.Identity{}, err)
 			},

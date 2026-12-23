@@ -31,6 +31,7 @@ const everyIdentityAction = [
   "identity:delete",
   "identity:update:username",
   "identity:update:displayName",
+  "identity:update:disabled",
 ];
 
 // The handlers over a store of the fixed identities, through the generated client, as the UI calls
@@ -133,7 +134,11 @@ describe("createIdentitiesHandlers", () => {
 
   it("patches and replaces an identity", async () => {
     const patched = await patchIdentity(adminId, { displayName: "Root" });
-    const replaced = await replaceIdentity(adminId, { username: "root", displayName: "Root" });
+    const replaced = await replaceIdentity(adminId, {
+      username: "root",
+      displayName: "Root",
+      disabled: false,
+    });
 
     expect(patched.data.data).toMatchObject({ username: "admin", displayName: "Root" });
     expect(replaced.data.data).toMatchObject({ username: "root", displayName: "Root" });
@@ -173,8 +178,13 @@ describe("createIdentitiesHandlers for the reader", () => {
   it("denies every write", async () => {
     const created = await errorOf(createIdentity({ username: "new.user", displayName: "New" }));
     const patched = await errorOf(patchIdentity(readerId, { displayName: "Me" }));
+    const disabled = await errorOf(patchIdentity(adminId, { disabled: true }));
     const deleted = await errorOf(deleteIdentity(adminId));
 
+    expect(disabled).toMatchObject({
+      status: 403,
+      info: { errors: [{ pointer: "#/disabled" }] },
+    });
     expect(created).toMatchObject({
       status: 403,
       info: {
@@ -206,6 +216,7 @@ describe("createIdentitiesHandlers for self", () => {
     expect(own.data.data.allowedActions).toEqual([
       "identity:update:username",
       "identity:update:displayName",
+      "identity:update:disabled",
     ]);
     expect(other.data.data.allowedActions).toEqual([]);
   });

@@ -48,7 +48,7 @@ type identity = identityapi.IdentityResponse
 // allActions are the actions that an identity's allowedActions can hold, all of which the administrators group
 // allows, written out independently of the code: clients rely on their names.
 var allActions = []identityapi.IdentityAction{
-	"identity:delete", "identity:update:username", "identity:update:displayName",
+	"identity:delete", "identity:update:username", "identity:update:displayName", "identity:update:disabled",
 }
 
 // withActions returns the identity as a caller sees it who may do the given actions to it, and nothing else.
@@ -97,7 +97,7 @@ func TestIdentities_Lifecycle(t *testing.T) {
 	assert.Equal(t, envelope.Visible(listed[0].ID), ada.CreatedBy)
 
 	// 4. Replace.
-	replaced := api.Put(location, `{"username":"ada-lovelace","displayName":"Countess of Lovelace"}`).
+	replaced := api.Put(location, `{"username":"ada-lovelace","displayName":"Countess of Lovelace","disabled":false}`).
 		DecodeResource[identity](http.StatusOK)
 	assert.Equal(t, ada.ID, replaced.ID)
 	assert.Equal(t, envelope.Visible("ada-lovelace"), replaced.Username)
@@ -146,7 +146,8 @@ func TestIdentities_UsernameTaken(t *testing.T) {
 		t.Parallel()
 		api := api.For(t)
 
-		api.Put(gracePath, `{"username":"ada","displayName":"Grace Hopper"}`).AssertProblemType(usernameTaken)
+		api.Put(gracePath, `{"username":"ada","displayName":"Grace Hopper","disabled":false}`).
+			AssertProblemType(usernameTaken)
 		assert.Equal(t, grace, api.Get(gracePath).DecodeResource[identity](http.StatusOK))
 	})
 }
@@ -394,7 +395,7 @@ func TestIdentities_FailingWritePolicy(t *testing.T) {
 		`forbid (principal, action == Action::"identity:delete", resource) when { resource.missing == principal };`)
 
 	// 2. Get and list.
-	want := withActions(admin, "identity:update:username", "identity:update:displayName")
+	want := withActions(admin, "identity:update:username", "identity:update:displayName", "identity:update:disabled")
 	assert.Equal(t, want, api.Get(adminPath).DecodeResource[identity](http.StatusOK))
 	assert.Equal(t, []identity{want}, api.Get(identitiesPath).DecodeCollection[identity](http.StatusOK).Data)
 
@@ -426,8 +427,8 @@ func assertFieldsDenied(t *testing.T, resp *apitest.Response, pointers ...string
 //  1. Create ada and grace, each with an API key: 201 for each.
 //  2. As ada, create carol: 403 fields-denied pointing to username and displayName, and, as admin, no
 //     carol in the list.
-//  3. As ada, replace ada with her current values: 403 fields-denied pointing to both, even though nothing
-//     would change, and ada is unchanged.
+//  3. As ada, replace ada with her current values: 403 fields-denied pointing to every field, even though
+//     nothing would change, and ada is unchanged.
 //  4. As ada, delete ada: 403 Forbidden, and ada still exists.
 //  5. As ada, replace and delete grace, whom she can't read: the same 404 identity-not-found, to the byte,
 //     as for an identity that doesn't exist, rather than a 403 that would reveal grace.
@@ -452,8 +453,8 @@ func TestIdentities_WritesDeniedByDefault(t *testing.T) {
 	assert.Equal(t, []identity{ada, grace}, listed[1:])
 
 	// 3. Replace ada.
-	assertFieldsDenied(t, asAda.Put(adaPath, `{"username":"ada","displayName":"ada"}`),
-		"#/username", "#/displayName")
+	assertFieldsDenied(t, asAda.Put(adaPath, `{"username":"ada","displayName":"ada","disabled":false}`),
+		"#/username", "#/displayName", "#/disabled")
 	assert.Equal(t, ada, api.Get(adaPath).DecodeResource[identity](http.StatusOK))
 
 	// 4. Delete ada.
@@ -461,7 +462,7 @@ func TestIdentities_WritesDeniedByDefault(t *testing.T) {
 	assert.Equal(t, ada, api.Get(adaPath).DecodeResource[identity](http.StatusOK))
 
 	// 5. Replace and delete grace.
-	const body = `{"username":"grace","displayName":"grace"}`
+	const body = `{"username":"grace","displayName":"grace","disabled":false}`
 	hidden := asAda.Put(gracePath, body)
 	hidden.AssertProblemType(identityNotFound)
 	assert.Equal(t, asAda.Put(missingPath, body).Body.String(), hidden.Body.String())
@@ -480,12 +481,12 @@ func TestIdentities_WritesDeniedByDefault(t *testing.T) {
 //
 //  1. Create ada with an API key: 201.
 //  2. Add a policy that lets every identity update itself.
-//  3. As ada, replace ada: 200 with the new values, and both fields' update actions allowed.
+//  3. As ada, replace ada: 200 with the new values, and every field's update action allowed.
 //  4. As ada, create carol: 403 fields-denied pointing to username and displayName.
 //  5. Add a policy that forbids changing usernames.
 //  6. As ada, replace ada with a new display name and her username unchanged: 403 fields-denied pointing to
 //     username alone, and, as admin, ada is unchanged, with every action allowed but updating her username,
-//     which the forbid denies admin too. As ada, get ada: only the display name's update action allowed.
+//     which the forbid denies admin too. As ada, get ada: every update action allowed but the username's.
 func TestIdentities_UpdateSelf(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -499,12 +500,13 @@ func TestIdentities_UpdateSelf(t *testing.T) {
 		when { resource == principal };`)
 
 	// 3. Replace ada.
-	replaced := asAda.Put(adaPath, `{"username":"ada-lovelace","displayName":"Ada Lovelace"}`).
+	replaced := asAda.Put(adaPath, `{"username":"ada-lovelace","displayName":"Ada Lovelace","disabled":false}`).
 		DecodeResource[identity](http.StatusOK)
 	assert.Equal(t, envelope.Visible("ada-lovelace"), replaced.Username)
 	assert.Equal(t, envelope.Visible("Ada Lovelace"), replaced.DisplayName)
 	assert.Equal(t, envelope.Visible(ada.ID), replaced.UpdatedBy)
-	assert.Equal(t, withActions(replaced, "identity:update:username", "identity:update:displayName"), replaced)
+	assert.Equal(t, withActions(replaced, "identity:update:username", "identity:update:displayName",
+		"identity:update:disabled"), replaced)
 
 	// 4. Create carol.
 	assertFieldsDenied(t, asAda.Post(identitiesPath, `{"username":"carol","displayName":"Carol"}`),
@@ -514,12 +516,12 @@ func TestIdentities_UpdateSelf(t *testing.T) {
 	addPolicy(t, api, `forbid (principal, action == Action::"identity:update:username", resource);`)
 
 	// 6. Replace ada again.
-	assertFieldsDenied(t, asAda.Put(adaPath, `{"username":"ada-lovelace","displayName":"Countess of Lovelace"}`),
-		"#/username")
+	assertFieldsDenied(t, asAda.Put(adaPath,
+		`{"username":"ada-lovelace","displayName":"Countess of Lovelace","disabled":false}`), "#/username")
 	// The forbid applies to admin too.
-	assert.Equal(t, withActions(replaced, "identity:delete", "identity:update:displayName"),
+	assert.Equal(t, withActions(replaced, "identity:delete", "identity:update:displayName", "identity:update:disabled"),
 		api.Get(adaPath).DecodeResource[identity](http.StatusOK))
-	assert.Equal(t, withActions(replaced, "identity:update:displayName"),
+	assert.Equal(t, withActions(replaced, "identity:update:displayName", "identity:update:disabled"),
 		asAda.Get(adaPath).DecodeResource[identity](http.StatusOK))
 }
 
@@ -529,7 +531,7 @@ func TestIdentities_UpdateSelf(t *testing.T) {
 //  1. Create ada with an API key: 201.
 //  2. Add a policy that lets ada read, create and delete identities.
 //  3. As ada, create carol: 201 with carol, attributed to ada, at her Location.
-//  4. As ada, replace carol: 403 fields-denied pointing to username and displayName.
+//  4. As ada, replace carol: 403 fields-denied pointing to username, displayName and disabled.
 //  5. As ada, delete carol: 204, and, as admin, get her: 404 identity-not-found.
 func TestIdentities_CreateAndDeleteByPolicy(t *testing.T) {
 	t.Parallel()
@@ -554,8 +556,8 @@ func TestIdentities_CreateAndDeleteByPolicy(t *testing.T) {
 	assert.Equal(t, envelope.Visible(ada.ID), carol.CreatedBy)
 
 	// 4. Replace carol.
-	assertFieldsDenied(t, asAda.Put(carolPath, `{"username":"carol","displayName":"Carol"}`),
-		"#/username", "#/displayName")
+	assertFieldsDenied(t, asAda.Put(carolPath, `{"username":"carol","displayName":"Carol","disabled":false}`),
+		"#/username", "#/displayName", "#/disabled")
 
 	// 5. Delete carol.
 	asAda.Delete(carolPath).AssertNoContent()
@@ -826,8 +828,8 @@ func TestIdentities_PatchConcurrently(t *testing.T) {
 //
 //  1. Create ada and grace, each with an API key: 201 for each.
 //  2. Add a policy that lets every identity update itself, but forbids changing usernames: 201.
-//  3. As ada, patch her display name: 200 with the new display name, and only the display name's update action
-//     allowed.
+//  3. As ada, patch her display name: 200 with the new display name, and every update action allowed but the
+//     username's.
 //  4. As ada, patch her username, and her username and display name: 403 fields-denied pointing to username
 //     alone for both, and, as admin, ada is as step 3 left her, so nothing was written, with every action
 //     allowed but updating her username, which the forbid denies admin too.
@@ -854,17 +856,17 @@ func TestIdentities_PatchOneField(t *testing.T) {
 	patched := asAda.Patch(adaPath, `{"displayName":"Ada Lovelace"}`).DecodeResource[identity](http.StatusOK)
 	assert.Equal(t, envelope.Visible("Ada Lovelace"), patched.DisplayName)
 	assert.Equal(t, envelope.Visible(ada.ID), patched.UpdatedBy)
-	assert.Equal(t, withActions(patched, "identity:update:displayName"), patched)
+	assert.Equal(t, withActions(patched, "identity:update:displayName", "identity:update:disabled"), patched)
 
 	// 4. Patch the username.
 	assertFieldsDenied(t, asAda.Patch(adaPath, `{"username":"ada-lovelace"}`), "#/username")
 	assertFieldsDenied(t, asAda.Patch(adaPath, `{"username":"ada-lovelace","displayName":"Countess"}`), "#/username")
 	// The forbid applies to admin too.
-	assert.Equal(t, withActions(patched, "identity:delete", "identity:update:displayName"),
+	assert.Equal(t, withActions(patched, "identity:delete", "identity:update:displayName", "identity:update:disabled"),
 		api.Get(adaPath).DecodeResource[identity](http.StatusOK))
 
 	// 5. Replace.
-	assertFieldsDenied(t, asAda.Put(adaPath, `{"username":"ada","displayName":"Countess"}`), "#/username")
+	assertFieldsDenied(t, asAda.Put(adaPath, `{"username":"ada","displayName":"Countess","disabled":false}`), "#/username")
 
 	// 6. Patch grace.
 	for _, body := range []string{`{"displayName":"Grace"}`, `{}`} {
@@ -910,6 +912,7 @@ type identityPage struct {
 //  3. Change ada's display name with identity_update: ada with the new display name and the same username.
 //  4. Get ada with identity_get, and through the API: ada as identity_update returned it.
 //  5. Create another identity named ada with identity_create: username_taken.
+//  6. Disable ada with identity_update, and enable her again: disabledAt is set, then null.
 func TestIdentities_MCP(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -955,18 +958,28 @@ func TestIdentities_MCP(t *testing.T) {
 
 	// 5. Create another ada.
 	mcp.Call("identity_create", `{"username":"ada","displayName":"Another Ada"}`).AssertToolError(errUsernameTaken)
+
+	// 6. Disable and enable.
+	disabled := mcp.Call("identity_update", `{"id":"`+ada.ID.String()+`","disabled":true}`).Decode[identity]()
+	assert.Equal(t, envelope.Visible(true), disabled.Disabled)
+	assert.NotNil(t, disabled.DisabledAt.Value)
+	enabled := mcp.Call("identity_update", `{"id":"`+ada.ID.String()+`","disabled":false}`).Decode[identity]()
+	assert.Equal(t, envelope.Visible(false), enabled.Disabled)
+	assert.Equal(t, envelope.Visible[*time.Time](nil), enabled.DisabledAt)
 }
 
 // TestIdentities_DisabledCannotAuthenticate disables ada and tries every way to authenticate as her. A new
 // authentication method belongs in this test too:
 //
-//  1. Create ada with an API key, a password and a session, last seen five minutes ago. Each way in works: the key
-//     on the API, on MCP and on /repos, as X-API-Key and with Basic authentication, the session, and a login.
-//  2. Disable her in the database, and forget the last use of her key.
+//  1. Create ada with an API key, a password and a session. Each way in works: the key on the API, on MCP and on
+//     /repos, as X-API-Key and with Basic authentication, the session, and a login.
+//  2. Disable her: 200 with disabled and disabledAt. Her sessions are gone from the database. Forget the last use
+//     of her key, and put a session back, last seen five minutes ago, as if one had survived.
 //  3. Try each way again: 401.
 //  4. Read the key and the session in the database: neither use was recorded.
 //  5. Log in with a wrong password: the same 401 as with the right one.
-//  6. Enable her again: each way in works.
+//  6. Disable her again: the same disabledAt.
+//  7. Enable her again: 200 without disabledAt. Each way in works but the session from before, which ended for good.
 func TestIdentities_DisabledCannotAuthenticate(t *testing.T) {
 	t.Parallel()
 	api, db := apptest.NewWithDB(t)
@@ -985,7 +998,8 @@ func TestIdentities_DisabledCannotAuthenticate(t *testing.T) {
 	// 1. Create ada.
 	ada, withKey := apptest.NewIdentity(api, "ada")
 	apptest.SetPassword(api, ada.ID, password)
-	session, withSession := apptest.LogIn(t, api, "ada", password)
+	_, withSession := apptest.LogIn(t, api, "ada", password)
+	adaPath := identitiesPath + "/" + ada.ID.String()
 	lastSeenAt := time.Now().Add(-5 * time.Minute).Truncate(time.Microsecond)
 	basic := base64.StdEncoding.EncodeToString([]byte("token:" + withKey.Header().Get("X-Api-Key")))
 	withBasic := api.Anonymous().WithHeader("Authorization", "Basic "+basic)
@@ -1016,9 +1030,18 @@ func TestIdentities_DisabledCannotAuthenticate(t *testing.T) {
 	assertAllWork()
 
 	// 2. Disable her.
-	exec(`UPDATE identities SET disabled_at = now() WHERE id = $1`, ada.ID)
+	exec(`CREATE TABLE old_sessions AS TABLE sessions`)
+	disabled := api.Patch(adaPath, `{"disabled":true}`).DecodeResource[identity](http.StatusOK)
+	assert.Equal(t, envelope.Visible(true), disabled.Disabled)
+	require.NotNil(t, disabled.DisabledAt.Value)
+	assert.WithinDuration(t, time.Now(), *disabled.DisabledAt.Value, time.Minute)
+	var sessions int
+	require.NoError(t, db.GetContext(t.Context(), &sessions,
+		`SELECT count(*) FROM sessions WHERE identity_id = $1`, ada.ID))
+	assert.Zero(t, sessions, "disabling ends every session")
 	exec(`UPDATE api_keys SET last_used_at = NULL WHERE identity_id = $1`, ada.ID)
-	exec(`UPDATE sessions SET last_seen_at = $2 WHERE id = $1`, session.ID, lastSeenAt)
+	exec(`INSERT INTO sessions TABLE old_sessions`)
+	exec(`UPDATE sessions SET last_seen_at = $2 WHERE identity_id = $1`, ada.ID, lastSeenAt)
 
 	// 3. Try each way.
 	unauthorized := envelope.UnauthorizedProblem.New(envelope.Occurrence{})
@@ -1032,9 +1055,11 @@ func TestIdentities_DisabledCannotAuthenticate(t *testing.T) {
 	require.NoError(t, db.GetContext(t.Context(), &used,
 		`SELECT EXISTS (SELECT FROM api_keys WHERE identity_id = $1 AND last_used_at IS NOT NULL)`, ada.ID))
 	assert.False(t, used, "a rejected key isn't used")
-	var seenAt time.Time
-	require.NoError(t, db.GetContext(t.Context(), &seenAt, `SELECT last_seen_at FROM sessions WHERE id = $1`, session.ID))
-	assert.WithinDuration(t, lastSeenAt, seenAt, 0, "a rejected session isn't seen")
+	var seen bool
+	require.NoError(t, db.GetContext(t.Context(), &seen,
+		`SELECT EXISTS (SELECT FROM sessions WHERE identity_id = $1 AND last_seen_at <> $2)`, ada.ID, lastSeenAt))
+	assert.False(t, seen, "a rejected session isn't seen")
+	exec(`DELETE FROM sessions WHERE identity_id = $1`, ada.ID)
 
 	// 5. Log in with a wrong password.
 	right, wrong := logIn(password), logIn("wrong")
@@ -1044,7 +1069,45 @@ func TestIdentities_DisabledCannotAuthenticate(t *testing.T) {
 	assert.Equal(t, right.Header(), wrong.Header())
 	assert.Equal(t, right.Body.String(), wrong.Body.String())
 
-	// 6. Enable her.
-	exec(`UPDATE identities SET disabled_at = NULL WHERE id = $1`, ada.ID)
+	// 6. Disable her again.
+	again := api.Patch(adaPath, `{"disabled":true}`).DecodeResource[identity](http.StatusOK)
+	assert.Equal(t, disabled.DisabledAt, again.DisabledAt)
+
+	// 7. Enable her.
+	enabled := api.Patch(adaPath, `{"disabled":false}`).DecodeResource[identity](http.StatusOK)
+	assert.Equal(t, envelope.Visible(false), enabled.Disabled)
+	assert.Equal(t, envelope.Visible[*time.Time](nil), enabled.DisabledAt)
+	withSession.Get(identitiesPath).AssertProblem(unauthorized)
+	_, withSession = apptest.LogIn(t, api, "ada", password)
 	assertAllWork()
+}
+
+// TestIdentities_DisableRollsBack checks that an identity whose sessions can't be ended stays enabled:
+//
+//  1. Create ada with a password and a session: her session works.
+//  2. Make the database refuse to delete sessions.
+//  3. Replace ada with disabled set: 500, and she is unchanged and her session still works.
+func TestIdentities_DisableRollsBack(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+
+	// 1. Create ada.
+	ada, _ := apptest.NewIdentity(api, "ada")
+	adaPath := identitiesPath + "/" + ada.ID.String()
+	apptest.SetPassword(api, ada.ID, "correct horse")
+	_, withSession := apptest.LogIn(t, api, "ada", "correct horse")
+
+	// 2. Refuse to delete sessions.
+	for _, statement := range []string{
+		`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$`,
+		`CREATE TRIGGER refuse BEFORE DELETE ON sessions EXECUTE FUNCTION refuse()`,
+	} {
+		_, err := db.ExecContext(t.Context(), statement)
+		require.NoError(t, err)
+	}
+
+	// 3. Disable her.
+	api.Put(adaPath, `{"username":"ada2","displayName":"Ada","disabled":true}`).AssertInternalError()
+	assert.Equal(t, ada, api.Get(adaPath).DecodeResource[identity](http.StatusOK))
+	withSession.Get(identitiesPath).AssertStatus(http.StatusOK)
 }

@@ -690,7 +690,7 @@ func TestAuthentication_KeyActsAsItsIdentity(t *testing.T) {
 
 	// 3. Replace grace.
 	replaced := asAda.Put(identitiesPath+"/"+grace.ID.String(),
-		`{"username":"grace","displayName":"Grace Hopper"}`).DecodeResource[identity](http.StatusOK)
+		`{"username":"grace","displayName":"Grace Hopper","disabled":false}`).DecodeResource[identity](http.StatusOK)
 	assert.Equal(t, envelope.Visible(ada.ID), replaced.UpdatedBy)
 
 	// 4. Create a key of grace.

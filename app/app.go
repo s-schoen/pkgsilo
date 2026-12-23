@@ -38,7 +38,6 @@ import (
 	healthrepo "pkgsilo/feature/health/repository"
 	healthservice "pkgsilo/feature/health/service"
 	identityapi "pkgsilo/feature/identity/api"
-	identityrepo "pkgsilo/feature/identity/repository"
 	identityservice "pkgsilo/feature/identity/service"
 	identitytools "pkgsilo/feature/identity/tools"
 	indexapi "pkgsilo/feature/index/api"
@@ -123,15 +122,15 @@ func NewHandler(
 	authorizer := authz.New(db, meterProvider, tracerProvider)
 	owners := authz.NewOwners(db, identityservice.Actions().Read())
 	health := newHealthService(db, storage)
-	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authorizer, logger)
 	groups := groupservice.NewGroupService(grouprepo.NewPostgresGroupRepository(db), authorizer, logger)
 	apiKeys := apikeyservice.NewAPIKeyService(apikeyrepo.NewPostgresAPIKeyRepository(db), authorizer, owners,
 		secrets.APIKeyPepper, logger)
 	passwordRepo := passwordrepo.NewPostgresPasswordRepository(db)
 	sessions := sessionservice.NewSessionService(sessionrepo.NewPostgresSessionRepository(db),
 		passwordservice.NewVerifier(passwordRepo), sessionLifetimes)
-	// The verifier, then the sessions, then the passwords, which end the sessions of an identity whose password
-	// changes.
+	// The verifier, then the sessions, then the passwords and the identities, which end the sessions of an identity
+	// whose password changes or that's disabled.
+	identities := newIdentityService(db, sessions, authorizer, logger)
 	passwords := passwordservice.NewPasswordService(passwordRepo, authorizer, owners, sessions, logger)
 	policies := policyservice.NewPolicyService(policyrepo.NewPostgresPolicyRepository(db), authorizer, schema(), logger)
 	signingKeys := signingkeyservice.NewSigningKeyService(signingkeyrepo.NewPostgresRepository(db),

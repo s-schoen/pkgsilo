@@ -28,8 +28,8 @@ import { createSigningKeysStore } from "@/mocks/signing-keys-store.ts";
 // picks a persona by its username (admin, reader or self, personas.ts), which decides the
 // permissions, the allowedActions of identities, passwords, API keys, groups, policies,
 // repositories, packages and signing keys, and which of their writes answer 403. The other resources' generated handlers don't check them.
-// Setting or deleting the signed-in identity's password signs it out, as the API ends the
-// identity's sessions; deleting an identity drops its group memberships, deleting a repository its
+// Setting or deleting the signed-in identity's password, or disabling it, signs it out, as the API
+// ends the identity's sessions; deleting an identity drops its group memberships, deleting a repository its
 // packages, and deleting a distribution its publications; a signing key that a repository links
 // can't be deleted.
 //

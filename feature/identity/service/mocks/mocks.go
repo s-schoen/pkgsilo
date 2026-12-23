@@ -491,7 +491,7 @@ func (_c *MockIdentityService_Patch_Call) RunAndReturn(run func(ctx context.Cont
 }
 
 // Replace provides a mock function for the type MockIdentityService
-func (_mock *MockIdentityService) Replace(ctx context.Context, actor uuid.UUID, id uuid.UUID, in service.IdentityInput) (service.Identity, error) {
+func (_mock *MockIdentityService) Replace(ctx context.Context, actor uuid.UUID, id uuid.UUID, in service.IdentityReplacement) (service.Identity, error) {
 	ret := _mock.Called(ctx, actor, id, in)
 
 	if len(ret) == 0 {
@@ -500,15 +500,15 @@ func (_mock *MockIdentityService) Replace(ctx context.Context, actor uuid.UUID, 
 
 	var r0 service.Identity
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, service.IdentityInput) (service.Identity, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, service.IdentityReplacement) (service.Identity, error)); ok {
 		return returnFunc(ctx, actor, id, in)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, service.IdentityInput) service.Identity); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, service.IdentityReplacement) service.Identity); ok {
 		r0 = returnFunc(ctx, actor, id, in)
 	} else {
 		r0 = ret.Get(0).(service.Identity)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, service.IdentityInput) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, service.IdentityReplacement) error); ok {
 		r1 = returnFunc(ctx, actor, id, in)
 	} else {
 		r1 = ret.Error(1)
@@ -525,12 +525,12 @@ type MockIdentityService_Replace_Call struct {
 //   - ctx context.Context
 //   - actor uuid.UUID
 //   - id uuid.UUID
-//   - in service.IdentityInput
+//   - in service.IdentityReplacement
 func (_e *MockIdentityService_Expecter) Replace(ctx any, actor any, id any, in any) *MockIdentityService_Replace_Call {
 	return &MockIdentityService_Replace_Call{Call: _e.mock.On("Replace", ctx, actor, id, in)}
 }
 
-func (_c *MockIdentityService_Replace_Call) Run(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID, in service.IdentityInput)) *MockIdentityService_Replace_Call {
+func (_c *MockIdentityService_Replace_Call) Run(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID, in service.IdentityReplacement)) *MockIdentityService_Replace_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -544,9 +544,9 @@ func (_c *MockIdentityService_Replace_Call) Run(run func(ctx context.Context, ac
 		if args[2] != nil {
 			arg2 = args[2].(uuid.UUID)
 		}
-		var arg3 service.IdentityInput
+		var arg3 service.IdentityReplacement
 		if args[3] != nil {
-			arg3 = args[3].(service.IdentityInput)
+			arg3 = args[3].(service.IdentityReplacement)
 		}
 		run(
 			arg0,
@@ -563,7 +563,7 @@ func (_c *MockIdentityService_Replace_Call) Return(identity service.Identity, er
 	return _c
 }
 
-func (_c *MockIdentityService_Replace_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID, in service.IdentityInput) (service.Identity, error)) *MockIdentityService_Replace_Call {
+func (_c *MockIdentityService_Replace_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID, in service.IdentityReplacement) (service.Identity, error)) *MockIdentityService_Replace_Call {
 	_c.Call.Return(run)
 	return _c
 }

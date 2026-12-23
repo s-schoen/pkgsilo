@@ -27,6 +27,8 @@ var (
 		ID:             apitest.Actor,
 		Username:       authz.Visible("ada"),
 		DisplayName:    authz.Visible("Ada Lovelace"),
+		Disabled:       authz.Visible(true),
+		DisabledAt:     authz.Visible(new(time.Date(2026, time.December, 23, 10, 0, 0, 0, time.UTC))),
 		CreatedBy:      authz.Visible(audit.SystemActor()),
 		UpdatedBy:      authz.Visible(uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")),
 		CreatedAt:      authz.Visible(time.Date(2026, time.October, 24, 10, 0, 0, 0, time.UTC)),
@@ -37,6 +39,8 @@ var (
 		"id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
 		"username": "ada",
 		"displayName": "Ada Lovelace",
+		"disabled": true,
+		"disabledAt": "2026-12-23T10:00:00Z",
 		"createdBy": "00000000-0000-0000-0000-000000000000",
 		"updatedBy": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
 		"createdAt": "2026-10-24T10:00:00Z",
@@ -84,8 +88,9 @@ func TestTools_AllowedActions(t *testing.T) {
 			schema = schema.Properties["items"].Items
 		}
 
-		assert.Equal(t, []any{"identity:delete", "identity:update:username", "identity:update:displayName"},
-			schema.Properties["allowedActions"].Items.Enum, name)
+		assert.Equal(t, []any{
+			"identity:delete", "identity:update:username", "identity:update:displayName", "identity:update:disabled",
+		}, schema.Properties["allowedActions"].Items.Enum, name)
 	}
 }
 
@@ -211,6 +216,16 @@ func TestTools_Update(t *testing.T) {
 			name:  "display name only",
 			args:  `{"id":"` + ada.ID.String() + `","displayName":"Ada Lovelace"}`,
 			patch: service.IdentityPatch{DisplayName: new("Ada Lovelace")},
+		},
+		{
+			name:  "disable",
+			args:  `{"id":"` + ada.ID.String() + `","disabled":true}`,
+			patch: service.IdentityPatch{Disabled: new(true)},
+		},
+		{
+			name:  "enable",
+			args:  `{"id":"` + ada.ID.String() + `","disabled":false}`,
+			patch: service.IdentityPatch{Disabled: new(false)},
 		},
 		{
 			name:  "nothing",

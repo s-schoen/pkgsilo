@@ -104,7 +104,7 @@ func (h *Handler) replace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	identity, err := h.service.Replace(r.Context(), authn.Actor(r), id, body.toInput())
+	identity, err := h.service.Replace(r.Context(), authn.Actor(r), id, body.toReplacement())
 	if err != nil {
 		h.writeError(w, r, err)
 		return

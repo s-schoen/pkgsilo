@@ -131,22 +131,33 @@ func SetPassword(
 	return nil
 }
 
+// newIdentityService returns the identity service on db, a connection pool or a transaction, which asks authorizer. It
+// ends the sessions of an identity that it disables with sessions, in the same transaction, and logs to logger.
+func newIdentityService(
+	db database.Querier, sessions sessionservice.SessionService, authorizer authz.Authorizer, logger *slog.Logger,
+) identityservice.IdentityService {
+	return identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db),
+		database.NewPostgresTransactor(db), sessions, authorizer, logger)
+}
+
+// newSystemIdentityService returns the identity service on db, a connection pool or a transaction, that allows
+// everything.
+func newSystemIdentityService(db database.Querier) identityservice.IdentityService {
+	return newIdentityService(db, newSystemSessionService(db), authz.AllowAll(), discardLogger())
+}
+
 // newSystemPasswordService returns the password service on tx that allows everything. It ends the sessions of an
 // identity whose password it sets in tx too.
 func newSystemPasswordService(tx *sqlx.Tx) passwordservice.PasswordService {
-	repo := passwordrepo.NewPostgresPasswordRepository(tx)
-	// Only ends sessions, so it needs no lifetimes.
-	sessions := sessionservice.NewSessionService(sessionrepo.NewPostgresSessionRepository(tx),
-		passwordservice.NewVerifier(repo), sessionservice.Lifetimes{})
-
-	return passwordservice.NewPasswordService(repo, authz.AllowAll(),
-		authz.NewOwners(tx, identityservice.Actions().Read()), sessions, discardLogger())
+	return passwordservice.NewPasswordService(passwordrepo.NewPostgresPasswordRepository(tx), authz.AllowAll(),
+		authz.NewOwners(tx, identityservice.Actions().Read()), newSystemSessionService(tx), discardLogger())
 }
 
-// newSystemIdentityService returns the identity service on db that allows everything.
-func newSystemIdentityService(db database.Querier) identityservice.IdentityService {
-	return identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authz.AllowAll(),
-		discardLogger())
+// newSystemSessionService returns the session service on db, for services that end sessions.
+func newSystemSessionService(db database.Querier) sessionservice.SessionService {
+	// Only ends sessions, so it needs no lifetimes.
+	return sessionservice.NewSessionService(sessionrepo.NewPostgresSessionRepository(db),
+		passwordservice.NewVerifier(passwordrepo.NewPostgresPasswordRepository(db)), sessionservice.Lifetimes{})
 }
 
 // discardLogger returns the logger of the services that run in a transaction of this package: it drops their lines,

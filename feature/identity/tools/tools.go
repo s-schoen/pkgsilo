@@ -64,10 +64,13 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 	}, t.create)
 	reg.Add(mcpserver.Tool{
 		Name: "identity_update",
-		Description: "Changes the username or the display name of an identity, or both, and returns the " +
-			"identity. " + identityTerm +
+		Description: "Changes the username or the display name of an identity, or disables or enables it, and " +
+			"returns the identity. " + identityTerm +
 			"Set only the arguments to change: those that you leave out keep their values, even if they " +
-			"change at the same time. With neither set, it changes nothing. " + masking + notFound +
+			"change at the same time. With none set, it changes nothing. " +
+			"Disabling an identity, such as that of someone who left, ends its sessions for good and keeps it from " +
+			"authenticating in any way, also yourself if it is your own. Its password, API keys and groups stay, " +
+			"and work again once it is enabled. " + masking + notFound +
 			"Fails with username_taken if another identity has the new username. " +
 			mcpserver.WriteErrorsDescription,
 		Kind:       mcpserver.Write,

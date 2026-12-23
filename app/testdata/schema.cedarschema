@@ -31,6 +31,8 @@ action "identity:read" in ["read"] appliesTo { principal: Identity, resource: Id
 action "identity:delete" appliesTo { principal: Identity, resource: Identity, context: {} };
 action "identity:read:username" in ["identity:readFields", "read"] appliesTo { principal: Identity, resource: Identity, context: {} };
 action "identity:read:displayName" in ["identity:readFields", "read"] appliesTo { principal: Identity, resource: Identity, context: {} };
+action "identity:read:disabled" in ["identity:readFields", "read"] appliesTo { principal: Identity, resource: Identity, context: {} };
+action "identity:read:disabledAt" in ["identity:readFields", "read"] appliesTo { principal: Identity, resource: Identity, context: {} };
 action "identity:read:createdBy" in ["identity:readFields", "read"] appliesTo { principal: Identity, resource: Identity, context: {} };
 action "identity:read:updatedBy" in ["identity:readFields", "read"] appliesTo { principal: Identity, resource: Identity, context: {} };
 action "identity:read:createdAt" in ["identity:readFields", "read"] appliesTo { principal: Identity, resource: Identity, context: {} };
@@ -39,6 +41,7 @@ action "identity:create:username" in ["identity:create"] appliesTo { principal: 
 action "identity:create:displayName" in ["identity:create"] appliesTo { principal: Identity, resource: Identity, context: {} };
 action "identity:update:username" in ["identity:update"] appliesTo { principal: Identity, resource: Identity, context: {} };
 action "identity:update:displayName" in ["identity:update"] appliesTo { principal: Identity, resource: Identity, context: {} };
+action "identity:update:disabled" in ["identity:update"] appliesTo { principal: Identity, resource: Identity, context: {} };
 action "group:read" in ["read"] appliesTo { principal: Identity, resource: Group, context: {} };
 action "group:delete" appliesTo { principal: Identity, resource: Group, context: {} };
 action "group:readMembers" in ["read"] appliesTo { principal: Identity, resource: Group, context: {} };

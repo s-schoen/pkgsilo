@@ -70,6 +70,7 @@ type UpdateInput struct {
 	ID          uuid.UUID `json:"id"                    jsonschema:"The ID of the identity to change."`
 	Username    *string   `json:"username,omitempty"    jsonschema:"The new username, with the rules of identity_create. Leave it out to keep the current one."`
 	DisplayName *string   `json:"displayName,omitempty" jsonschema:"The new display name, with the rules of identity_create. Leave it out to keep the current one."`
+	Disabled    *bool     `json:"disabled,omitempty"    jsonschema:"true to disable the identity, so that it can't authenticate in any way, and false to enable it. Leave it out to keep its state."`
 }
 
 // Validate reports the invalid members of in that it sets as validation.Errors, with the rules of the
@@ -82,7 +83,7 @@ func (in UpdateInput) Validate() error {
 }
 
 func (in UpdateInput) toPatch() service.IdentityPatch {
-	return service.IdentityPatch{Username: in.Username, DisplayName: in.DisplayName}
+	return service.IdentityPatch{Username: in.Username, DisplayName: in.DisplayName, Disabled: in.Disabled}
 }
 
 // IdentityOutput is an identity in the output of a tool, as IdentityResponse is in the HTTP API. A field
@@ -92,6 +93,8 @@ type IdentityOutput struct {
 	ID             uuid.UUID                        `json:"id" jsonschema:"The identity's ID."`
 	Username       envelope.Field[string]           `json:"username,omitzero" jsonschema:"The unique name it is known by."`
 	DisplayName    envelope.Field[string]           `json:"displayName,omitzero" jsonschema:"Its human-readable name."`
+	Disabled       envelope.Field[bool]             `json:"disabled,omitzero" jsonschema:"Whether it is disabled, so that it can't authenticate in any way."`
+	DisabledAt     envelope.Field[*time.Time]       `json:"disabledAt,omitzero" jsonschema:"When it was disabled, null while it is enabled."`
 	CreatedBy      envelope.Field[uuid.UUID]        `json:"createdBy,omitzero" jsonschema:"The identity that created it."`
 	UpdatedBy      envelope.Field[uuid.UUID]        `json:"updatedBy,omitzero" jsonschema:"The identity that last changed it."`
 	CreatedAt      envelope.Field[time.Time]        `json:"createdAt,omitzero" jsonschema:"When it was created."`
@@ -113,6 +116,8 @@ func toIdentityOutput(i service.Identity) IdentityOutput {
 		ID:             i.ID,
 		Username:       envelope.NewField(i.Username.Get()),
 		DisplayName:    envelope.NewField(i.DisplayName.Get()),
+		Disabled:       envelope.NewField(i.Disabled.Get()),
+		DisabledAt:     envelope.NewField(i.DisabledAt.Get()),
 		CreatedBy:      envelope.NewField(i.CreatedBy.Get()),
 		UpdatedBy:      envelope.NewField(i.UpdatedBy.Get()),
 		CreatedAt:      envelope.NewField(i.CreatedAt.Get()),
