@@ -5,10 +5,14 @@ import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts"
 import type { RepositoryResponseFormat } from "@/api/gen/client/model/repositoryResponseFormat.ts";
 
 // A package of a repository, as the mock API stores it: the API's PackageResponse, every field
-// set, with the repository it belongs to. Its distributions are sorted by name, as the API's are.
+// set, with the repository it belongs to. Its distributions and its publications, which name the same
+// ones, are sorted by name, as the API's are.
 export type PackageRecord = Required<Omit<PackageResponse, "allowedActions">> & {
   repositoryId: string;
 };
+
+// Who published a package into a distribution, and when.
+export type PublicationRecord = PackageRecord["publications"][number];
 
 // The name of a package's file, as the API derives it (A2): deb name_version_architecture.deb
 // without the epoch, rpm name-version-release.architecture.rpm.
@@ -39,6 +43,8 @@ type Seed = {
   distributions: Array<string>;
   createdBy?: string;
   createdAt: string;
+  // Who published it into its distributions and when: by default, its uploader with the upload.
+  published?: { createdBy: string | null; createdAt: string | null };
 };
 
 // The record of a fixed package, with a SHA-256 made of its id, so that each one differs.
@@ -48,8 +54,13 @@ function seed({
   maintainer = "",
   homepage = "",
   createdBy = adminId,
+  published,
   ...rest
 }: Seed): PackageRecord {
+  const { createdBy: publisher, createdAt: publishedAt } = published ?? {
+    createdBy,
+    createdAt: rest.createdAt,
+  };
   return {
     ...rest,
     repositoryId: repository.id,
@@ -59,6 +70,9 @@ function seed({
     maintainer,
     homepage,
     distributions: rest.distributions.toSorted(),
+    publications: rest.distributions
+      .toSorted()
+      .map((distribution) => ({ distribution, createdBy: publisher, createdAt: publishedAt })),
     createdBy,
   };
 }
@@ -86,6 +100,8 @@ export const fixedPackages: ReadonlyArray<PackageRecord> = [
     homepage: "https://www.gnu.org/software/hello/",
     distributions: ["bookworm"],
     createdAt: "2026-01-07T09:00:00Z",
+    // Published before pkgsilo recorded who did it.
+    published: { createdBy: null, createdAt: null },
   }),
   seed({
     id: "00000000-0000-4000-8000-000000000502",
@@ -100,6 +116,7 @@ export const fixedPackages: ReadonlyArray<PackageRecord> = [
     homepage: "https://www.gnu.org/software/hello/",
     distributions: ["bookworm", "trixie"],
     createdAt: "2026-02-03T11:30:00Z",
+    published: { createdBy: idOf("grace.hopper"), createdAt: "2026-02-10T08:00:00Z" },
   }),
   seed({
     id: "00000000-0000-4000-8000-000000000503",

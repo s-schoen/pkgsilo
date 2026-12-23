@@ -92,6 +92,7 @@ export const allActions: ReadonlyArray<string> = [
   "package:read:maintainer",
   "package:read:homepage",
   "package:read:distributions",
+  "package:read:publications",
   "package:read:createdBy",
   "package:read:createdAt",
   "signingkey:read",

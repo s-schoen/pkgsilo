@@ -15,9 +15,10 @@ import (
 
 // PackageRepository stores package records.
 type PackageRepository interface {
-	// Insert stores a new record, published into the distributions of its repository that rec names, and
-	// returns it as stored. It returns ErrDuplicate if the repository already has a record with the name, version
-	// and architecture, without failing the transaction that it runs in.
+	// Insert stores a new record, published into the distributions of its repository that rec.Distributions
+	// names, by rec.CreatedBy at rec.CreatedAt, and returns it as stored. It ignores rec.Publications. It returns
+	// ErrDuplicate if the repository already has a record with the name, version and architecture, without failing
+	// the transaction that it runs in.
 	Insert(ctx context.Context, rec Record) (Record, error)
 	// Get returns the record with the given ID from the repository.
 	Get(ctx context.Context, repositoryID, id uuid.UUID) (Record, error)
@@ -32,29 +33,36 @@ type PackageRepository interface {
 	// Delete deletes the record with the given ID from the repository.
 	Delete(ctx context.Context, repositoryID, id uuid.UUID) error
 	// Publish publishes the package with the given ID of the repository into the distributions of the
-	// repository with the given names, and returns the names of those that didn't hold it yet, in order. A
-	// distribution that already holds it keeps it.
-	Publish(ctx context.Context, repositoryID, id uuid.UUID, distributions []string) ([]string, error)
-	// ChangePublications publishes the packages with the IDs of publish into the distribution of the repository
-	// with the name, and takes those of unpublish out of it, all or nothing, and reports whether that changed what
-	// the distribution holds. A package that the distribution already holds stays in it. It returns
-	// ErrNotPublished if the distribution doesn't hold a package of unpublish, ErrNotFound if the repository has no
-	// package of publish, and ErrDistributionNotFound if it has no distribution with the name. No ID may be in both
-	// lists.
-	ChangePublications(
-		ctx context.Context, repositoryID uuid.UUID, distribution string, publish, unpublish []uuid.UUID,
-	) (bool, error)
+	// repository with the given names, and returns the new publications as stored, in the order of the
+	// distributions. A distribution that already holds it keeps it, with its attribution, and isn't returned.
+	Publish(
+		ctx context.Context, repositoryID, id uuid.UUID, distributions []string, attribution Attribution,
+	) ([]Publication, error)
+	// ChangePublications publishes the packages of change.Publish into the distribution, and takes those of
+	// change.Unpublish out of it, all or nothing, and returns those that it published and unpublished. A package
+	// that the distribution already holds stays in it, with its attribution. It returns ErrNotPublished if the
+	// distribution doesn't hold a package of change.Unpublish, ErrNotFound if the repository has no package of
+	// change.Publish, and ErrDistributionNotFound if it has no distribution with the name.
+	ChangePublications(ctx context.Context, change PublicationChange) (ChangedPublications, error)
 }
 
 // packageColumns are the columns of the packages table.
 const packageColumns = "id, repository_id, name, version, architecture, filename, size, sha256, summary, " +
 	"description, maintainer, homepage, created_by, created_at"
 
-// recordColumns are the columns of a record: those of the packages table, and the names of the distributions
-// that the package is published in, in order.
+// publicationsColumn is the column of a record's publications, a JSON array in the order of the distributions, out
+// of the rows named publications. It holds the times in UTC, whatever the time zone of the session.
+const publicationsColumn = "COALESCE(json_agg(json_build_object('distribution', distribution, " +
+	"'createdBy', created_by, 'createdAt', to_char(created_at AT TIME ZONE 'UTC', " +
+	`'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) ORDER BY distribution), '[]')`
+
+// recordColumns are the columns of a record: those of the packages table, the names of the distributions that the
+// package is published in, in order, and its publications in them.
 const recordColumns = packageColumns + ", ARRAY(" +
 	"SELECT distribution FROM publications WHERE package_id = packages.id ORDER BY distribution" +
-	") AS distributions"
+	") AS distributions, (" +
+	"SELECT " + publicationsColumn + " FROM publications WHERE package_id = packages.id" +
+	") AS publications"
 
 // PostgresPackageRepository stores package records in the packages table of PostgreSQL.
 type PostgresPackageRepository struct {
@@ -68,10 +76,10 @@ func NewPostgresPackageRepository(db database.Querier) *PostgresPackageRepositor
 	return &PostgresPackageRepository{db: db}
 }
 
-// Insert stores a new record, published into the distributions of its repository that rec names, and returns
-// it as stored. The record and its publications are one statement, so that a distribution that doesn't exist
-// stores neither. A duplicate inserts nothing rather than violating the constraint, so that the transaction that
-// the insert runs in goes on, for the caller to use the existing record.
+// Insert stores a new record, published into the distributions of its repository that rec.Distributions names, by
+// rec.CreatedBy at rec.CreatedAt, and returns it as stored. The record and its publications are one statement, so that
+// a distribution that doesn't exist stores neither. A duplicate inserts nothing rather than violating the constraint,
+// so that the transaction that the insert runs in goes on, for the caller to use the existing record.
 func (r *PostgresPackageRepository) Insert(ctx context.Context, rec Record) (Record, error) {
 	distributions := slices.Sorted(slices.Values(rec.Distributions))
 	distributions = slices.Compact(distributions)
@@ -84,10 +92,13 @@ func (r *PostgresPackageRepository) Insert(ctx context.Context, rec Record) (Rec
 			ON CONFLICT ON CONSTRAINT packages_repository_id_name_version_architecture_key DO NOTHING
 			RETURNING `+packageColumns+`
 		), published AS (
-			INSERT INTO publications (repository_id, package_id, distribution)
-			SELECT repository_id, id, unnest($15::text[]) FROM inserted
+			INSERT INTO publications (repository_id, package_id, distribution, created_by, created_at)
+			SELECT repository_id, id, unnest($15::text[]), created_by, created_at FROM inserted
+			RETURNING distribution, created_by, created_at
 		)
-		SELECT `+packageColumns+`, COALESCE($15::text[], '{}') AS distributions FROM inserted`,
+		SELECT `+packageColumns+`, COALESCE($15::text[], '{}') AS distributions,
+			(SELECT `+publicationsColumn+` FROM published) AS publications
+		FROM inserted`,
 		rec.ID, rec.RepositoryID, rec.Name, rec.Version, rec.Architecture, rec.Filename, rec.Size, rec.SHA256,
 		rec.Summary, rec.Description, rec.Maintainer, rec.Homepage, rec.CreatedBy, rec.CreatedAt, distributions,
 	)
@@ -175,21 +186,21 @@ func (r *PostgresPackageRepository) Delete(ctx context.Context, repositoryID, id
 }
 
 // Publish publishes the package with the given ID of the repository into the distributions of the repository with
-// the given names, and returns the names of those that didn't hold it yet, in order. A distribution that already
-// holds it keeps it.
+// the given names, and returns the new publications as stored, in the order of the distributions. A distribution that
+// already holds it keeps it, with its attribution, and isn't returned.
 func (r *PostgresPackageRepository) Publish(
-	ctx context.Context, repositoryID, id uuid.UUID, distributions []string,
-) ([]string, error) {
-	published := []string{}
+	ctx context.Context, repositoryID, id uuid.UUID, distributions []string, attribution Attribution,
+) ([]Publication, error) {
+	published := []Publication{}
 	err := r.querier(ctx).SelectContext(ctx, &published, `
 		WITH published AS (
-			INSERT INTO publications (repository_id, package_id, distribution)
-			SELECT $1, $2, unnest($3::text[])
+			INSERT INTO publications (repository_id, package_id, distribution, created_by, created_at)
+			SELECT $1, $2, unnest($3::text[]), $4, $5
 			ON CONFLICT DO NOTHING
-			RETURNING distribution
+			RETURNING distribution, created_by, created_at
 		)
-		SELECT distribution FROM published ORDER BY distribution`,
-		repositoryID, id, distributions,
+		SELECT distribution, created_by, created_at FROM published ORDER BY distribution`,
+		repositoryID, id, distributions, attribution.CreatedBy, attribution.CreatedAt,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("publish package: %w", translateError(err))
@@ -198,20 +209,20 @@ func (r *PostgresPackageRepository) Publish(
 	return published, nil
 }
 
-// ChangePublications publishes the packages with the IDs of publish into the distribution of the repository with
-// the name, and takes those of unpublish out of it, in one transaction, and reports whether that changed what the
-// distribution holds. A package that the distribution already holds stays in it.
+// ChangePublications publishes the packages of change.Publish into the distribution, and takes those of
+// change.Unpublish out of it, in one transaction, and returns those that it published and unpublished. A package
+// that the distribution already holds stays in it, with its attribution.
 func (r *PostgresPackageRepository) ChangePublications(
-	ctx context.Context, repositoryID uuid.UUID, distribution string, publish, unpublish []uuid.UUID,
-) (bool, error) {
-	publish, unpublish = distinct(publish), distinct(unpublish)
+	ctx context.Context, change PublicationChange,
+) (ChangedPublications, error) {
+	publish, unpublish := distinct(change.Publish), distinct(change.Unpublish)
 
-	changed := false
+	var changed ChangedPublications
 	err := database.InTx(ctx, r.querier(ctx), func(ctx context.Context, tx database.Querier) error {
 		res, err := tx.ExecContext(ctx, `
 			DELETE FROM publications
 			WHERE repository_id = $1 AND distribution = $2 AND package_id = ANY($3::uuid[])`,
-			repositoryID, distribution, unpublish,
+			change.RepositoryID, change.Distribution, unpublish,
 		)
 		if err != nil {
 			return fmt.Errorf("unpublish packages: %w", translateError(err))
@@ -224,25 +235,31 @@ func (r *PostgresPackageRepository) ChangePublications(
 			return fmt.Errorf("unpublish packages: %w", ErrNotPublished)
 		}
 
-		res, err = tx.ExecContext(ctx, `
-			INSERT INTO publications (repository_id, package_id, distribution)
-			SELECT $1, unnest($3::uuid[]), $2
-			ON CONFLICT DO NOTHING`,
-			repositoryID, distribution, publish,
+		var published []uuid.UUID
+		err = tx.SelectContext(ctx, &published, `
+			INSERT INTO publications (repository_id, package_id, distribution, created_by, created_at)
+			SELECT $1, unnest($3::uuid[]), $2, $4, $5
+			ON CONFLICT DO NOTHING
+			RETURNING package_id`,
+			change.RepositoryID, change.Distribution, publish, change.Attribution.CreatedBy,
+			change.Attribution.CreatedAt,
 		)
 		if err != nil {
 			return fmt.Errorf("publish packages: %w", translateError(err))
 		}
-		published, err := res.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("publish packages: %w", err)
-		}
 
-		changed = unpublished > 0 || published > 0
+		changed = ChangedPublications{
+			// In the order of the change, which RETURNING doesn't promise.
+			Published: slices.DeleteFunc(publish, func(id uuid.UUID) bool {
+				return !slices.Contains(published, id)
+			}),
+			// All of them, or the change failed above.
+			Unpublished: unpublish,
+		}
 		return nil
 	})
 	if err != nil {
-		return false, fmt.Errorf("change publications: %w", err)
+		return ChangedPublications{}, fmt.Errorf("change publications: %w", err)
 	}
 
 	return changed, nil

@@ -360,25 +360,25 @@ func (_m *MockPackageRepository) EXPECT() *MockPackageRepository_Expecter {
 }
 
 // ChangePublications provides a mock function for the type MockPackageRepository
-func (_mock *MockPackageRepository) ChangePublications(ctx context.Context, repositoryID uuid.UUID, distribution string, publish []uuid.UUID, unpublish []uuid.UUID) (bool, error) {
-	ret := _mock.Called(ctx, repositoryID, distribution, publish, unpublish)
+func (_mock *MockPackageRepository) ChangePublications(ctx context.Context, change repository.PublicationChange) (repository.ChangedPublications, error) {
+	ret := _mock.Called(ctx, change)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ChangePublications")
 	}
 
-	var r0 bool
+	var r0 repository.ChangedPublications
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string, []uuid.UUID, []uuid.UUID) (bool, error)); ok {
-		return returnFunc(ctx, repositoryID, distribution, publish, unpublish)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.PublicationChange) (repository.ChangedPublications, error)); ok {
+		return returnFunc(ctx, change)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string, []uuid.UUID, []uuid.UUID) bool); ok {
-		r0 = returnFunc(ctx, repositoryID, distribution, publish, unpublish)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.PublicationChange) repository.ChangedPublications); ok {
+		r0 = returnFunc(ctx, change)
 	} else {
-		r0 = ret.Get(0).(bool)
+		r0 = ret.Get(0).(repository.ChangedPublications)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, string, []uuid.UUID, []uuid.UUID) error); ok {
-		r1 = returnFunc(ctx, repositoryID, distribution, publish, unpublish)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.PublicationChange) error); ok {
+		r1 = returnFunc(ctx, change)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -392,53 +392,35 @@ type MockPackageRepository_ChangePublications_Call struct {
 
 // ChangePublications is a helper method to define mock.On call
 //   - ctx context.Context
-//   - repositoryID uuid.UUID
-//   - distribution string
-//   - publish []uuid.UUID
-//   - unpublish []uuid.UUID
-func (_e *MockPackageRepository_Expecter) ChangePublications(ctx any, repositoryID any, distribution any, publish any, unpublish any) *MockPackageRepository_ChangePublications_Call {
-	return &MockPackageRepository_ChangePublications_Call{Call: _e.mock.On("ChangePublications", ctx, repositoryID, distribution, publish, unpublish)}
+//   - change repository.PublicationChange
+func (_e *MockPackageRepository_Expecter) ChangePublications(ctx any, change any) *MockPackageRepository_ChangePublications_Call {
+	return &MockPackageRepository_ChangePublications_Call{Call: _e.mock.On("ChangePublications", ctx, change)}
 }
 
-func (_c *MockPackageRepository_ChangePublications_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, distribution string, publish []uuid.UUID, unpublish []uuid.UUID)) *MockPackageRepository_ChangePublications_Call {
+func (_c *MockPackageRepository_ChangePublications_Call) Run(run func(ctx context.Context, change repository.PublicationChange)) *MockPackageRepository_ChangePublications_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 uuid.UUID
+		var arg1 repository.PublicationChange
 		if args[1] != nil {
-			arg1 = args[1].(uuid.UUID)
-		}
-		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
-		var arg3 []uuid.UUID
-		if args[3] != nil {
-			arg3 = args[3].([]uuid.UUID)
-		}
-		var arg4 []uuid.UUID
-		if args[4] != nil {
-			arg4 = args[4].([]uuid.UUID)
+			arg1 = args[1].(repository.PublicationChange)
 		}
 		run(
 			arg0,
 			arg1,
-			arg2,
-			arg3,
-			arg4,
 		)
 	})
 	return _c
 }
 
-func (_c *MockPackageRepository_ChangePublications_Call) Return(b bool, err error) *MockPackageRepository_ChangePublications_Call {
-	_c.Call.Return(b, err)
+func (_c *MockPackageRepository_ChangePublications_Call) Return(changedPublications repository.ChangedPublications, err error) *MockPackageRepository_ChangePublications_Call {
+	_c.Call.Return(changedPublications, err)
 	return _c
 }
 
-func (_c *MockPackageRepository_ChangePublications_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, distribution string, publish []uuid.UUID, unpublish []uuid.UUID) (bool, error)) *MockPackageRepository_ChangePublications_Call {
+func (_c *MockPackageRepository_ChangePublications_Call) RunAndReturn(run func(ctx context.Context, change repository.PublicationChange) (repository.ChangedPublications, error)) *MockPackageRepository_ChangePublications_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -859,27 +841,27 @@ func (_c *MockPackageRepository_ListOverview_Call) RunAndReturn(run func(ctx con
 }
 
 // Publish provides a mock function for the type MockPackageRepository
-func (_mock *MockPackageRepository) Publish(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string) ([]string, error) {
-	ret := _mock.Called(ctx, repositoryID, id, distributions)
+func (_mock *MockPackageRepository) Publish(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string, attribution repository.Attribution) ([]repository.Publication, error) {
+	ret := _mock.Called(ctx, repositoryID, id, distributions, attribution)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Publish")
 	}
 
-	var r0 []string
+	var r0 []repository.Publication
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, []string) ([]string, error)); ok {
-		return returnFunc(ctx, repositoryID, id, distributions)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, []string, repository.Attribution) ([]repository.Publication, error)); ok {
+		return returnFunc(ctx, repositoryID, id, distributions, attribution)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, []string) []string); ok {
-		r0 = returnFunc(ctx, repositoryID, id, distributions)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, []string, repository.Attribution) []repository.Publication); ok {
+		r0 = returnFunc(ctx, repositoryID, id, distributions, attribution)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]string)
+			r0 = ret.Get(0).([]repository.Publication)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, []string) error); ok {
-		r1 = returnFunc(ctx, repositoryID, id, distributions)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, []string, repository.Attribution) error); ok {
+		r1 = returnFunc(ctx, repositoryID, id, distributions, attribution)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -896,11 +878,12 @@ type MockPackageRepository_Publish_Call struct {
 //   - repositoryID uuid.UUID
 //   - id uuid.UUID
 //   - distributions []string
-func (_e *MockPackageRepository_Expecter) Publish(ctx any, repositoryID any, id any, distributions any) *MockPackageRepository_Publish_Call {
-	return &MockPackageRepository_Publish_Call{Call: _e.mock.On("Publish", ctx, repositoryID, id, distributions)}
+//   - attribution repository.Attribution
+func (_e *MockPackageRepository_Expecter) Publish(ctx any, repositoryID any, id any, distributions any, attribution any) *MockPackageRepository_Publish_Call {
+	return &MockPackageRepository_Publish_Call{Call: _e.mock.On("Publish", ctx, repositoryID, id, distributions, attribution)}
 }
 
-func (_c *MockPackageRepository_Publish_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string)) *MockPackageRepository_Publish_Call {
+func (_c *MockPackageRepository_Publish_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string, attribution repository.Attribution)) *MockPackageRepository_Publish_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -918,22 +901,27 @@ func (_c *MockPackageRepository_Publish_Call) Run(run func(ctx context.Context, 
 		if args[3] != nil {
 			arg3 = args[3].([]string)
 		}
+		var arg4 repository.Attribution
+		if args[4] != nil {
+			arg4 = args[4].(repository.Attribution)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
 }
 
-func (_c *MockPackageRepository_Publish_Call) Return(strings []string, err error) *MockPackageRepository_Publish_Call {
-	_c.Call.Return(strings, err)
+func (_c *MockPackageRepository_Publish_Call) Return(publications []repository.Publication, err error) *MockPackageRepository_Publish_Call {
+	_c.Call.Return(publications, err)
 	return _c
 }
 
-func (_c *MockPackageRepository_Publish_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string) ([]string, error)) *MockPackageRepository_Publish_Call {
+func (_c *MockPackageRepository_Publish_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string, attribution repository.Attribution) ([]repository.Publication, error)) *MockPackageRepository_Publish_Call {
 	_c.Call.Return(run)
 	return _c
 }

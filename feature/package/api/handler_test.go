@@ -35,18 +35,27 @@ var (
 	internalID = uuid.MustParse("0b6d7c1e-2f3a-4b5c-9d6e-7f8091a2b3c4")
 
 	hello = service.Package{
-		ID:             uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
-		Name:           authz.Visible("hello"),
-		Version:        authz.Visible("1:2.10-3"),
-		Architecture:   authz.Visible("amd64"),
-		Filename:       authz.Visible("hello_2.10-3_amd64.deb"),
-		Size:           authz.Visible(int64(1234)),
-		SHA256:         authz.Visible(strings.Repeat("ab", 32)),
-		Summary:        authz.Visible("Says hello"),
-		Description:    authz.Visible("Says hello\nto the world."),
-		Maintainer:     authz.Visible("Jane Doe <jane@example.com>"),
-		Homepage:       authz.Visible("https://example.com/hello"),
-		Distributions:  authz.Visible([]string{"stable", "testing"}),
+		ID:            uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+		Name:          authz.Visible("hello"),
+		Version:       authz.Visible("1:2.10-3"),
+		Architecture:  authz.Visible("amd64"),
+		Filename:      authz.Visible("hello_2.10-3_amd64.deb"),
+		Size:          authz.Visible(int64(1234)),
+		SHA256:        authz.Visible(strings.Repeat("ab", 32)),
+		Summary:       authz.Visible("Says hello"),
+		Description:   authz.Visible("Says hello\nto the world."),
+		Maintainer:    authz.Visible("Jane Doe <jane@example.com>"),
+		Homepage:      authz.Visible("https://example.com/hello"),
+		Distributions: authz.Visible([]string{"stable", "testing"}),
+		Publications: authz.Visible([]service.Publication{
+			{
+				Distribution: "stable",
+				CreatedBy:    new(uuid.MustParse("7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d")),
+				CreatedAt:    new(time.Date(2026, time.December, 6, 11, 0, 0, 0, time.UTC)),
+			},
+			// Published before publishers were recorded.
+			{Distribution: "testing"},
+		}),
 		CreatedBy:      authz.Visible(uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e")),
 		CreatedAt:      authz.Visible(time.Date(2026, time.December, 6, 10, 0, 0, 0, time.UTC)),
 		AllowedActions: authz.AllowedActions{"package:delete", "package:download"},
@@ -64,6 +73,14 @@ var (
 		"maintainer": "Jane Doe <jane@example.com>",
 		"homepage": "https://example.com/hello",
 		"distributions": ["stable", "testing"],
+		"publications": [
+			{
+				"distribution": "stable",
+				"createdBy": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+				"createdAt": "2026-12-06T11:00:00Z"
+			},
+			{"distribution": "testing", "createdBy": null, "createdAt": null}
+		],
 		"createdBy": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
 		"createdAt": "2026-12-06T10:00:00Z",
 		"allowedActions": ["package:delete", "package:download"]

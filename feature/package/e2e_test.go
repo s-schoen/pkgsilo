@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
@@ -22,6 +23,7 @@ import (
 	"pkgsilo/core/envelope"
 	"pkgsilo/core/mcpserver"
 	groupapi "pkgsilo/feature/group/api"
+	identityapi "pkgsilo/feature/identity/api"
 	packageapi "pkgsilo/feature/package/api"
 	permissionapi "pkgsilo/feature/permission/api"
 	repositoryapi "pkgsilo/feature/repository/api"
@@ -581,6 +583,77 @@ func TestPackages_Delete(t *testing.T) {
 	assert.NoDirExists(t, filepath.Dir(file(byePath)))
 	api.Get(otherHelloPath).AssertStatus(http.StatusOK)
 	assert.FileExists(t, file(otherHelloPath))
+}
+
+// publishersOf returns who published the package at path into each of its distributions, as the client sees it, and
+// checks that each publication has a time.
+func publishersOf(t *testing.T, api *apitest.Client, path string) map[string]uuid.UUID {
+	t.Helper()
+
+	publishers := map[string]uuid.UUID{}
+	for _, p := range api.Get(path).DecodeResource[pkg](http.StatusOK).Publications.Value {
+		require.NotNil(t, p.CreatedBy, p.Distribution)
+		require.NotNil(t, p.CreatedAt, p.Distribution)
+		assert.WithinDuration(t, time.Now(), *p.CreatedAt, time.Minute)
+		publishers[p.Distribution] = *p.CreatedBy
+	}
+
+	return publishers
+}
+
+// TestPackages_Publishers tells who published a package into which distribution:
+//
+//  1. As admin, create ada, who may do everything, and internal (deb) with the distributions stable and testing.
+//     Upload hello 1.0 into testing: published by admin.
+//  2. As ada, publish it into stable, and into testing again: stable by ada, testing still by admin. MCP and the list
+//     tell the same.
+//  3. As admin, unpublish it from stable and publish it again: stable by admin.
+//  4. As ada, upload the same bytes into testing and stable after unpublishing it from testing: 200, testing by ada,
+//     stable still by admin.
+//  5. Forbid ada reading distributions: neither distributions nor publications.
+func TestPackages_Publishers(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Upload.
+	admin := api.Get("/api/v1/identities/me").DecodeResource[identityapi.IdentityResponse](http.StatusOK).ID
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	addPolicy(t, api, `permit (principal == Identity::"`+ada.ID.String()+`", action, resource);`)
+	internal := createRepository(api, "internal", "deb")
+	createDistributions(api, internal, "stable", "testing")
+	deb := packagetest.NewDeb("hello", "1.0", "amd64").Build(t)
+	path := internal + "/" + upload(t, api, internal+"?distribution=testing", "application/octet-stream", deb).
+		DecodeResource[pkg](http.StatusCreated).ID.String()
+	assert.Equal(t, map[string]uuid.UUID{"testing": admin}, publishersOf(t, api, path))
+
+	// 2. Publish as another identity.
+	asAda.Put(path+"/distributions/stable", "").AssertNoContent()
+	asAda.Put(path+"/distributions/testing", "").AssertNoContent()
+	assert.Equal(t, map[string]uuid.UUID{"stable": ada.ID, "testing": admin}, publishersOf(t, api, path))
+	got := api.Get(path).DecodeResource[pkg](http.StatusOK)
+	assert.Equal(t, []pkg{got}, api.Get(internal).DecodeCollection[pkg](http.StatusOK).Data)
+	repositoryID := internal[len("/api/v1/repositories/") : len(internal)-len("/packages")]
+	assert.Equal(t, got, apptest.MCP(t, api).
+		Call("package_get", `{"repositoryId":"`+repositoryID+`","id":"`+got.ID.String()+`"}`).Decode[pkg]())
+
+	// 3. Unpublish and publish again.
+	api.Delete(path + "/distributions/stable").AssertNoContent()
+	api.Put(path+"/distributions/stable", "").AssertNoContent()
+	assert.Equal(t, map[string]uuid.UUID{"stable": admin, "testing": admin}, publishersOf(t, api, path))
+
+	// 4. Upload again.
+	api.Delete(path + "/distributions/testing").AssertNoContent()
+	again := upload(t, asAda, internal+"?distribution=testing&distribution=stable", "application/octet-stream", deb).
+		DecodeResource[pkg](http.StatusOK)
+	assert.Equal(t, map[string]uuid.UUID{"stable": admin, "testing": ada.ID}, publishersOf(t, api, path))
+	assert.Equal(t, api.Get(path).DecodeResource[pkg](http.StatusOK), again)
+
+	// 5. Hide the distributions.
+	addPolicy(t, api, `forbid (principal == Identity::"`+ada.ID.String()+
+		`", action == Action::"package:read:distributions", resource);`)
+	hidden := asAda.Get(path).DecodeResource[pkg](http.StatusOK)
+	assert.False(t, hidden.Distributions.Visible)
+	assert.False(t, hidden.Publications.Visible)
 }
 
 // distributionsOf returns the distributions of the package at path, as the client sees them.

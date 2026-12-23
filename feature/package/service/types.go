@@ -36,11 +36,24 @@ type Package struct {
 	// Distributions are the names of the distributions of the repository that the package is published in, in
 	// order.
 	Distributions authz.Field[[]string] `authz:"distributions"`
+	// Publications say who published the package into each of Distributions and when, in the same order. They name
+	// the distributions, so they're hidden too from an actor that may not read Distributions.
+	Publications authz.Field[[]Publication] `authz:"publications"`
 	// CreatedBy is the identity that uploaded the package, and CreatedAt is when.
 	CreatedBy authz.Field[uuid.UUID] `authz:"createdBy"`
 	CreatedAt authz.Field[time.Time] `authz:"createdAt"`
 	// AllowedActions are the actions that the actor may do to the package.
 	AllowedActions authz.AllowedActions
+}
+
+// Publication says who published a package into a distribution and when.
+type Publication struct {
+	// Distribution is the name of the distribution.
+	Distribution string
+	// CreatedBy is the identity that published the package, and CreatedAt is when, both nil for a publication from
+	// before they were recorded. Publishing the package again keeps them.
+	CreatedBy *uuid.UUID
+	CreatedAt *time.Time
 }
 
 // Upload is the outcome of an upload: the package, and whether the upload created it or found it with the same

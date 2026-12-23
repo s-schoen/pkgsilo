@@ -4,7 +4,7 @@ import { pageOf } from "@/mocks/requests.ts";
 import type { Pagination } from "@/api/gen/client/model/pagination.ts";
 import type { Problem } from "@/api/gen/client/model/problem.ts";
 import type { RepositoryResponseFormat } from "@/api/gen/client/model/repositoryResponseFormat.ts";
-import type { PackageRecord } from "@/mocks/packages-data.ts";
+import type { PackageRecord, PublicationRecord } from "@/mocks/packages-data.ts";
 import type { StoreResult } from "@/mocks/problems.ts";
 import type { PageRequest } from "@/mocks/requests.ts";
 
@@ -52,7 +52,8 @@ export type PackagesStore = {
   upload: (candidate: PackageRecord, distributions: ReadonlyArray<string>) => StoreResult<Uploaded>;
   // Deletes the package and its publications.
   remove: (repositoryId: string, id: string) => StoreResult<undefined>;
-  // Publishes the package into the distribution; publishing it again changes nothing.
+  // Publishes the package into the distribution; publishing it again changes nothing,
+  // not even who published it.
   publish: (repositoryId: string, id: string, distribution: string) => StoreResult<undefined>;
   // Takes the package out of the distribution, package-not-published if it isn't there.
   unpublish: (repositoryId: string, id: string, distribution: string) => StoreResult<undefined>;
@@ -68,9 +69,9 @@ export type PackagesStore = {
 export type PackagesStoreOptions = {
   // The packages that the store starts with: fixedPackages by default.
   packages?: ReadonlyArray<PackageRecord>;
-  // The identity that uploads: the signed-in one, which a sign-in changes.
+  // The identity that uploads and publishes: the signed-in one, which a sign-in changes.
   actorId: () => string;
-  // The time of an upload: the clock by default.
+  // The time of an upload or a publish: the clock by default.
   now?: () => Date;
   // The id of a new package: a random UUID by default.
   newId?: () => string;
@@ -131,6 +132,18 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
     return pkg === undefined ? { ok: false, problem: packageNotFound } : { ok: true, value: pkg };
   };
 
+  // Publishes pkg into the distributions that it isn't in yet, by the actor, now.
+  const publishInto = (pkg: PackageRecord, distributions: ReadonlyArray<string>) => {
+    const added = [...new Set(distributions)]
+      .filter((distribution) => !pkg.distributions.includes(distribution))
+      .map((distribution) => ({
+        distribution,
+        createdBy: actorId(),
+        createdAt: now().toISOString(),
+      }));
+    setPublications(pkg, [...pkg.publications, ...added]);
+  };
+
   const derive = (repositoryId: string, upload: Upload): PackageRecord => {
     const { name, version, architecture } = derivePackage(upload);
     return {
@@ -148,6 +161,7 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
       maintainer: "",
       homepage: "",
       distributions: [],
+      publications: [],
       createdBy: actorId(),
       createdAt: now().toISOString(),
     };
@@ -198,10 +212,11 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
         if (existing.sha256 !== candidate.sha256) {
           return { ok: false, problem: packageExists };
         }
-        existing.distributions = merge(existing.distributions, distributions);
+        publishInto(existing, distributions);
         return { ok: true, value: { package: copy(existing), created: false } };
       }
-      const created = { ...copy(candidate), distributions: merge([], distributions) };
+      const created = copy(candidate);
+      publishInto(created, distributions);
       packages.push(created);
       return { ok: true, value: { package: copy(created), created: true } };
     },
@@ -220,7 +235,7 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
       if (!result.ok) {
         return result;
       }
-      result.value.distributions = merge(result.value.distributions, [distribution]);
+      publishInto(result.value, [distribution]);
       return { ok: true, value: undefined };
     },
 
@@ -232,9 +247,7 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
       if (!result.value.distributions.includes(distribution)) {
         return { ok: false, problem: packageNotPublished };
       }
-      result.value.distributions = result.value.distributions.filter(
-        (name) => name !== distribution,
-      );
+      unpublishFrom(result.value, distribution);
       return { ok: true, value: undefined };
     },
 
@@ -250,9 +263,9 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
       }
       for (const pkg of packages) {
         if (publish.includes(pkg.id)) {
-          pkg.distributions = merge(pkg.distributions, [distribution]);
+          publishInto(pkg, [distribution]);
         } else if (unpublish.includes(pkg.id)) {
-          pkg.distributions = pkg.distributions.filter((name) => name !== distribution);
+          unpublishFrom(pkg, distribution);
         }
       }
       return { ok: true, value: undefined };
@@ -265,7 +278,7 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
     removeDistribution: (repositoryId, name) => {
       for (const pkg of packages) {
         if (pkg.repositoryId === repositoryId) {
-          pkg.distributions = pkg.distributions.filter((distribution) => distribution !== name);
+          unpublishFrom(pkg, name);
         }
       }
     },
@@ -274,10 +287,26 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
 
 // A copy of a package that a change of the store's doesn't reach.
 function copy(pkg: PackageRecord): PackageRecord {
-  return { ...pkg, distributions: [...pkg.distributions] };
+  return {
+    ...pkg,
+    distributions: [...pkg.distributions],
+    publications: pkg.publications.map((publication) => ({ ...publication })),
+  };
 }
 
-// The distributions of both, each once, sorted by name, as the API lists a package's.
-function merge(current: ReadonlyArray<string>, added: ReadonlyArray<string>): Array<string> {
-  return [...new Set([...current, ...added])].toSorted();
+// Takes pkg out of the distribution.
+function unpublishFrom(pkg: PackageRecord, distribution: string) {
+  setPublications(
+    pkg,
+    pkg.publications.filter((publication) => publication.distribution !== distribution),
+  );
+}
+
+// Sets the publications of pkg and its distributions, which name the same ones, both sorted by the
+// distribution's name, as the API lists a package's.
+function setPublications(pkg: PackageRecord, publications: ReadonlyArray<PublicationRecord>) {
+  pkg.distributions = publications.map(({ distribution }) => distribution).toSorted();
+  pkg.publications = pkg.distributions.flatMap((name) =>
+    publications.filter(({ distribution }) => distribution === name),
+  );
 }
