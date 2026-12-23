@@ -53,6 +53,27 @@ func TestRpm_Build(t *testing.T) {
 			},
 		},
 		{
+			name: "with dependencies",
+			rpm: Rpm{
+				Name: "foo", Version: "1.0", Release: "1", Architecture: "noarch",
+				Requires: []RpmDependency{
+					{Name: "/bin/sh"}, {Name: "bar", Version: "2", Flags: uint32(rpm.SenseGreater | rpm.SenseEqual)},
+				},
+				Recommends: []RpmDependency{{Name: "foo-doc"}},
+			},
+			want: func(t *testing.T, m rpm.Metadata) {
+				t.Helper()
+				requires, err := m.Dependencies(rpm.Requires)
+				require.NoError(t, err)
+				assert.Equal(t, []rpm.Dependency{
+					{Name: "/bin/sh"}, {Name: "bar", Flags: rpm.SenseGreater | rpm.SenseEqual, Version: "2"},
+				}, requires)
+				recommends, err := m.Dependencies(rpm.Recommends)
+				require.NoError(t, err)
+				assert.Equal(t, []rpm.Dependency{{Name: "foo-doc"}}, recommends)
+			},
+		},
+		{
 			name: "epoch 0 left out",
 			rpm:  Rpm{Name: "foo", Epoch: new(uint32(0)), Version: "1.0", Release: "1", Architecture: "noarch"},
 			want: func(t *testing.T, m rpm.Metadata) {

@@ -22,8 +22,18 @@ type Rpm struct {
 	Epoch *uint32
 	// Summary, Description, Packager and URL are the tags of the same names, left out if empty.
 	Summary, Description, Packager, URL string
+	// Requires and Recommends are the dependencies of these kinds, left out if empty.
+	Requires, Recommends []RpmDependency
 	// Source builds a source package: the lead says so, and the header has no SOURCERPM.
 	Source bool
+}
+
+// RpmDependency is a dependency of an Rpm.
+type RpmDependency struct {
+	// Name is what the package depends on, and Version the version compared with, if any.
+	Name, Version string
+	// Flags are rpm's RPMSENSE_* bits, such as the comparison of the version.
+	Flags uint32
 }
 
 // NewRpm returns an Rpm with the given name, version, release and architecture, without an epoch and further tags.
@@ -48,10 +58,16 @@ const (
 	rpmTagOS                = 1021
 	rpmTagArch              = 1022
 	rpmTagSourceRPM         = 1044
+	rpmTagRequireFlags      = 1048
+	rpmTagRequireName       = 1049
+	rpmTagRequireVersion    = 1050
 	rpmTagSourcePackage     = 1106
 	rpmTagPayloadFormat     = 1124
 	rpmTagPayloadCompressor = 1125
 	rpmTagPayloadFlags      = 1126
+	rpmTagRecommendName     = 5046
+	rpmTagRecommendVersion  = 5047
+	rpmTagRecommendFlags    = 5048
 	rpmSigTagSize           = 1000
 	rpmSigTagSHA256         = 273
 )
@@ -78,6 +94,24 @@ func rpmString(tag, typ uint32, value string) rpmEntry {
 
 func rpmInt32(tag, value uint32) rpmEntry {
 	return rpmEntry{tag: tag, typ: rpmTypeInt32, count: 1, data: binary.BigEndian.AppendUint32(nil, value)}
+}
+
+// rpmDependencies returns the three tags that hold the dependencies of a kind, none if there are none.
+func rpmDependencies(nameTag, flagsTag, versionTag uint32, dependencies []RpmDependency) []rpmEntry {
+	if len(dependencies) == 0 {
+		return nil
+	}
+	count := uint32(len(dependencies)) //nolint:gosec // Small.
+	names := rpmEntry{tag: nameTag, typ: rpmTypeStringArray, count: count}
+	flags := rpmEntry{tag: flagsTag, typ: rpmTypeInt32, count: count}
+	versions := rpmEntry{tag: versionTag, typ: rpmTypeStringArray, count: count}
+	for _, d := range dependencies {
+		names.data = append(append(names.data, d.Name...), 0)
+		flags.data = binary.BigEndian.AppendUint32(flags.data, d.Flags)
+		versions.data = append(append(versions.data, d.Version...), 0)
+	}
+
+	return []rpmEntry{names, flags, versions}
 }
 
 // Build returns the .rpm: the lead, a signature header with the size and the SHA-256 of the header, the header, and a
@@ -119,6 +153,10 @@ func (r Rpm) Build(tb testing.TB) []byte {
 			entries = append(entries, rpmString(text.tag, text.typ, text.value))
 		}
 	}
+	entries = append(entries,
+		rpmDependencies(rpmTagRequireName, rpmTagRequireFlags, rpmTagRequireVersion, r.Requires)...)
+	entries = append(entries,
+		rpmDependencies(rpmTagRecommendName, rpmTagRecommendFlags, rpmTagRecommendVersion, r.Recommends)...)
 	if r.Source {
 		entries = append(entries, rpmInt32(rpmTagSourcePackage, 1))
 	} else {
