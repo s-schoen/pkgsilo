@@ -25,6 +25,9 @@ type SessionRepository interface {
 	// GetByHash returns the record with the given token hash, whatever its identity, and whether that identity
 	// is disabled.
 	GetByHash(ctx context.Context, tokenHash []byte) (CredentialRecord, error)
+	// ListAll returns all records of the given identity, ordered by creation time, including those of sessions
+	// that have expired but aren't deleted yet.
+	ListAll(ctx context.Context, identityID uuid.UUID) ([]SessionRecord, error)
 	// UpdateLastSeen sets the last use of the record with the given ID. A record that no longer exists is
 	// not an error: its session ended while it was in use.
 	UpdateLastSeen(ctx context.Context, id uuid.UUID, lastSeenAt time.Time) error
@@ -119,6 +122,23 @@ func (r *PostgresSessionRepository) GetByHash(ctx context.Context, tokenHash []b
 	}
 
 	return rec, nil
+}
+
+// ListAll returns all records of the given identity, ordered by creation time, including those of sessions that
+// have expired but aren't deleted yet.
+func (r *PostgresSessionRepository) ListAll(ctx context.Context, identityID uuid.UUID) ([]SessionRecord, error) {
+	var recs []SessionRecord
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
+		SELECT `+selectColumns+` FROM sessions
+		WHERE identity_id = $1
+		ORDER BY created_at, id`,
+		identityID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list all sessions: %w", err)
+	}
+
+	return recs, nil
 }
 
 // UpdateLastSeen sets the last use of the record with the given ID. A record that no longer exists is not an

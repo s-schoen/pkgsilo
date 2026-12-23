@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"pkgsilo/core/authz"
+	authzmocks "pkgsilo/core/authz/mocks"
 	passwordservice "pkgsilo/feature/password/service"
 	passwordmocks "pkgsilo/feature/password/service/mocks"
 	"pkgsilo/feature/session/repository"
@@ -47,7 +49,9 @@ func newTestService(t *testing.T) (*sessionService, *mocks.MockSessionRepository
 	repo := mocks.NewMockSessionRepository(t)
 	verifier := passwordmocks.NewMockVerifier(t)
 
-	return newSessionService(repo, verifier, lifetimes, func() time.Time { return now }), repo, verifier
+	// The owner loader fails the test on any call: only the sessions of an identity are governed by policies.
+	return newSessionService(repo, verifier, authz.AllowAll(), authzmocks.NewMockOwnerLoader(t), lifetimes,
+		func() time.Time { return now }), repo, verifier
 }
 
 // hashOf returns the SHA-256 of token.
@@ -120,9 +124,9 @@ func TestSessionService_Login(t *testing.T) {
 				ID: rec.ID, IdentityID: identityID, TokenHash: rec.TokenHash, CreatedAt: now, LastSeenAt: now,
 				ExpiresAt: now.Add(24 * time.Hour), ClientIP: tt.wantIP, UserAgent: "Mozilla/5.0",
 			}, rec)
-			assert.Equal(t, Session{
+			assert.Equal(t, CurrentSession{
 				ID: rec.ID, IdentityID: identityID, CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(24 * time.Hour),
-			}, got.Session)
+			}, got.CurrentSession)
 		})
 	}
 }
@@ -506,45 +510,45 @@ func TestSessionService_ErrorsHoldNoSecrets(t *testing.T) {
 	}
 }
 
-func TestSessionService_Get(t *testing.T) {
+func TestSessionService_GetCurrent(t *testing.T) {
 	t.Parallel()
 	svc, repo, _ := newTestService(t)
 	rec := storedRecord(now.Add(-time.Hour), now)
 	repo.EXPECT().Get(mock.Anything, identityID, sessionID).Return(rec, nil)
 
-	got, err := svc.Get(t.Context(), identityID, sessionID)
+	got, err := svc.GetCurrent(t.Context(), identityID, sessionID)
 	require.NoError(t, err)
 
-	assert.Equal(t, Session{
+	assert.Equal(t, CurrentSession{
 		ID: sessionID, IdentityID: identityID, CreatedAt: rec.CreatedAt, LastSeenAt: now, ExpiresAt: rec.ExpiresAt,
 	}, got)
 }
 
-func TestSessionService_Get_NotFound(t *testing.T) {
+func TestSessionService_GetCurrent_NotFound(t *testing.T) {
 	t.Parallel()
 	svc, repo, _ := newTestService(t)
 	repo.EXPECT().Get(mock.Anything, identityID, sessionID).
 		Return(repository.SessionRecord{}, fmt.Errorf("get: %w", repository.ErrNotFound))
 
-	_, err := svc.Get(t.Context(), identityID, sessionID)
+	_, err := svc.GetCurrent(t.Context(), identityID, sessionID)
 
 	servicetest.AssertTranslated(t, err, ErrSessionNotFound, repository.ErrNotFound)
 }
 
-func TestSessionService_Delete(t *testing.T) {
+func TestSessionService_DeleteCurrent(t *testing.T) {
 	t.Parallel()
 	svc, repo, _ := newTestService(t)
 	repo.EXPECT().Delete(mock.Anything, identityID, sessionID).Return(nil)
 
-	require.NoError(t, svc.Delete(t.Context(), identityID, sessionID))
+	require.NoError(t, svc.DeleteCurrent(t.Context(), identityID, sessionID))
 }
 
-func TestSessionService_Delete_NotFound(t *testing.T) {
+func TestSessionService_DeleteCurrent_NotFound(t *testing.T) {
 	t.Parallel()
 	svc, repo, _ := newTestService(t)
 	repo.EXPECT().Delete(mock.Anything, identityID, sessionID).Return(fmt.Errorf("delete: %w", repository.ErrNotFound))
 
-	err := svc.Delete(t.Context(), identityID, sessionID)
+	err := svc.DeleteCurrent(t.Context(), identityID, sessionID)
 
 	servicetest.AssertTranslated(t, err, ErrSessionNotFound, repository.ErrNotFound)
 }

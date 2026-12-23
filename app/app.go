@@ -77,16 +77,18 @@ const (
 	// apiPath is the path under which the API is mounted.
 	apiPath = "/api/v1"
 	// healthPath is the path of the health check, under apiPath, like the paths of the other features below.
-	healthPath       = "/health"
-	identitiesPath   = "/identities"
-	apiKeysPath      = "/identities/{identityID}/api-keys"
-	passwordPath     = "/identities/{identityID}/password"
-	permissionPath   = "/identities/{identityID}/permissions"
-	sessionsPath     = "/sessions"
-	groupsPath       = "/groups"
-	policiesPath     = "/policies"
-	repositoriesPath = "/repositories"
-	packagesPath     = "/repositories/{repositoryID}/packages"
+	healthPath     = "/health"
+	identitiesPath = "/identities"
+	apiKeysPath    = "/identities/{identityID}/api-keys"
+	passwordPath   = "/identities/{identityID}/password"
+	permissionPath = "/identities/{identityID}/permissions"
+	sessionsPath   = "/sessions"
+	// identitySessionsPath is the path of the sessions of an identity, which policies govern, unlike sessionsPath.
+	identitySessionsPath = "/identities/{identityID}/sessions"
+	groupsPath           = "/groups"
+	policiesPath         = "/policies"
+	repositoriesPath     = "/repositories"
+	packagesPath         = "/repositories/{repositoryID}/packages"
 	// packageOverviewPath is the path of the overview of the packages of all repositories.
 	packageOverviewPath = "/packages"
 	indexPath           = "/repositories/{repositoryID}/distributions/{name}/index"
@@ -127,7 +129,7 @@ func NewHandler(
 		secrets.APIKeyPepper, logger)
 	passwordRepo := passwordrepo.NewPostgresPasswordRepository(db)
 	sessions := sessionservice.NewSessionService(sessionrepo.NewPostgresSessionRepository(db),
-		passwordservice.NewVerifier(passwordRepo), sessionLifetimes)
+		passwordservice.NewVerifier(passwordRepo), authorizer, owners, sessionLifetimes)
 	// The verifier, then the sessions, then the passwords and the identities, which end the sessions of an identity
 	// whose password changes or that's disabled.
 	identities := newIdentityService(db, sessions, authorizer, logger)
@@ -168,8 +170,7 @@ func NewHandler(
 		r.Use(middleware.CrossOriginProtection)
 		r.Mount(healthPath, healthapi.NewHandler(health, logger).Routes())
 		r.Get(specPath, Docs().ServeHTTP)
-		// The login is public, and the routes of the current session are behind authenticate.
-		r.Mount(sessionsPath, sessionapi.NewHandler(sessions, logins, logger).Routes(authenticate))
+		mountSessions(r, sessionapi.NewHandler(sessions, logins, logger), authenticate)
 		r.Group(func(r chi.Router) {
 			r.Use(authenticate)
 			r.Mount(identitiesPath, identityapi.NewHandler(identities, logger).Routes())
@@ -195,6 +196,13 @@ func NewHandler(
 func newHealthService(db *sqlx.DB, storage Storage) healthservice.HealthService {
 	return healthservice.NewHealthService(healthrepo.NewPostgresHealthRepository(db),
 		healthrepo.NewBlobStorageRepository(storage.Files))
+}
+
+// mountSessions mounts the routes of h on r: the login, which is public, and those of the current session and of the
+// sessions of an identity, behind authenticate.
+func mountSessions(r chi.Router, h *sessionapi.Handler, authenticate func(http.Handler) http.Handler) {
+	r.Mount(sessionsPath, h.Routes(authenticate))
+	r.With(authenticate).Mount(identitySessionsPath, h.IdentityRoutes())
 }
 
 // mountPackages mounts the routes of packages on r: those on the packages of one repository, and the overview of the
@@ -391,6 +399,7 @@ func Docs() *openapi.Document {
 	spec.Mount(apiPath+passwordPath, passwordapi.Docs())
 	spec.Mount(apiPath+permissionPath, permissionapi.Docs())
 	spec.Mount(apiPath+sessionsPath, sessionapi.Docs())
+	spec.Mount(apiPath+identitySessionsPath, sessionapi.IdentityDocs())
 	spec.Mount(apiPath+groupsPath, groupapi.Docs())
 	spec.Mount(apiPath+policiesPath, policyapi.Docs())
 	spec.Mount(apiPath+repositoriesPath, repositoryapi.Docs())
@@ -427,6 +436,7 @@ func typeActions() []authz.TypeActions {
 		groupservice.Actions(),
 		apikeyservice.Actions(),
 		passwordservice.Actions(),
+		sessionservice.Actions(),
 		policyservice.Actions(),
 		repositoryservice.Actions(),
 		packageservice.Actions(),

@@ -28,7 +28,11 @@
     },
     {
       "name": "Sessions",
-      "description": "A session keeps a browser logged in as an identity, in an HttpOnly cookie that a login with a password sets. It ends after an hour without a request or a day after the login, as the operator configures, or when it's deleted. No policy applies to logging in, nor to reading or ending your own session, so that no policy can block a logout."
+      "description": "A session keeps a browser logged in as an identity, in an HttpOnly cookie that a login with a password sets. It ends after an hour without a request or a day after the login, as the operator configures, or when it's deleted. No policy applies to logging in, nor to reading or ending the current session, so that no policy can block a logout."
+    },
+    {
+      "name": "Identity sessions",
+      "description": "The sessions that an identity is logged in with, as far as the policies allow the caller to read and end them. The IP address and the user agent are those of the login. A session that has expired, also by being idle for too long, is answered like a missing one. Fields that the policies don't allow the caller to read are absent from a response, and none holds a session's token."
     },
     {
       "name": "Groups",
@@ -3556,6 +3560,462 @@
                     "type": {
                       "enum": [
                         "https://pkgsilo/problems/identity-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/identities/{identityID}/sessions": {
+      "get": {
+        "tags": [
+          "Identity sessions"
+        ],
+        "summary": "List sessions",
+        "description": "Lists the sessions of an identity that the caller may read, oldest login first. The others are left out, as if they didn't exist.",
+        "operationId": "listSessions",
+        "parameters": [
+          {
+            "name": "identityID",
+            "in": "path",
+            "description": "The ID of the identity that the sessions belong to. \"me\" stands for the caller's own.",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "me"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "The zero-based position of the first resource of the page.",
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The maximum number of resources in the page.",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SessionResponse"
+                      }
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "pagination"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A problem of one of these types:\n\n- Invalid query parameters: `https://pkgsilo/problems/invalid-query`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 400
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/invalid-query"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Identity not found: `https://pkgsilo/problems/identity-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/identity-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/identities/{identityID}/sessions/{id}": {
+      "delete": {
+        "tags": [
+          "Identity sessions"
+        ],
+        "summary": "End a session",
+        "description": "Ends a session, whose cookie no longer authenticates requests from then on. It may be the session that the request is authenticated with; logging out also deletes its cookie.",
+        "operationId": "deleteSession",
+        "parameters": [
+          {
+            "name": "identityID",
+            "in": "path",
+            "description": "The ID of the identity that the sessions belong to. \"me\" stands for the caller's own.",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "me"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ID of the session.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The session has ended."
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A problem of one of these types:\n\n- Forbidden: `about:blank`\n- Cross-origin request: `https://pkgsilo/problems/cross-origin-request`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 403
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank",
+                        "https://pkgsilo/problems/cross-origin-request"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Identity not found: `https://pkgsilo/problems/identity-not-found`\n- Session not found: `https://pkgsilo/problems/session-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/identity-not-found",
+                        "https://pkgsilo/problems/session-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Identity sessions"
+        ],
+        "summary": "Get a session",
+        "description": "Returns a session. One that the caller may not read is answered like a missing one.",
+        "operationId": "getSession",
+        "parameters": [
+          {
+            "name": "identityID",
+            "in": "path",
+            "description": "The ID of the identity that the sessions belong to. \"me\" stands for the caller's own.",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "me"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ID of the session.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SessionResponse"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Identity not found: `https://pkgsilo/problems/identity-not-found`\n- Session not found: `https://pkgsilo/problems/session-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/identity-not-found",
+                        "https://pkgsilo/problems/session-not-found"
                       ]
                     }
                   },
@@ -9423,7 +9883,7 @@
                   "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/SessionResponse"
+                      "$ref": "#/components/schemas/CurrentSessionResponse"
                     }
                   },
                   "required": [
@@ -9732,7 +10192,7 @@
                   "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/SessionResponse"
+                      "$ref": "#/components/schemas/CurrentSessionResponse"
                     }
                   },
                   "required": [
@@ -11596,6 +12056,35 @@
         ],
         "additionalProperties": false
       },
+      "CurrentSessionResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The session's ID.",
+            "format": "uuid"
+          },
+          "identityId": {
+            "type": "string",
+            "description": "The identity that the session is logged in as.",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When the session was created by a login.",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When the session ends at the latest, however often it's used. It ends earlier if it's idle for too long.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
       "DistributionResponse": {
         "type": "object",
         "properties": {
@@ -12684,10 +13173,36 @@
             "description": "When the session was created by a login.",
             "format": "date-time"
           },
+          "lastSeenAt": {
+            "type": "string",
+            "description": "When the session was last used, accurate to about a minute.",
+            "format": "date-time"
+          },
           "expiresAt": {
             "type": "string",
             "description": "When the session ends at the latest, however often it's used. It ends earlier if it's idle for too long.",
             "format": "date-time"
+          },
+          "clientIp": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The client's IP address at the login, or null if it was unknown. Later addresses aren't tracked."
+          },
+          "userAgent": {
+            "type": "string",
+            "description": "The User-Agent header of the login, without control characters and cut to 512 bytes. Empty if the login sent none."
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "session:delete"
+              ]
+            },
+            "description": "The actions that the policies allow the caller to do to it: session:delete."
           }
         },
         "required": [

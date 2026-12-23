@@ -53,6 +53,9 @@ var (
 		"apikey:read:lastUsedAt", "apikey:read:createdBy", "apikey:read:createdAt",
 		"apikey:create:name", "apikey:create:expiresAt",
 		"password:read", "password:delete", "password:change", "password:reset", "password:read:setAt",
+		"session:read", "session:delete",
+		"session:read:identityId", "session:read:createdAt", "session:read:lastSeenAt", "session:read:expiresAt",
+		"session:read:clientIp", "session:read:userAgent",
 		"policy:read", "policy:delete", "policy:readSchema",
 		"policy:read:name", "policy:read:source", "policy:read:createdBy", "policy:read:updatedBy",
 		"policy:read:createdAt", "policy:read:updatedAt",
@@ -87,8 +90,8 @@ var (
 		"password:read", "password:delete", "password:change", "password:reset", "password:read:setAt",
 	}
 	// selfServiceActions are the actions that the seeded self-service policies allow an identity outside the
-	// administrators group on some resource: reading its own identity, managing its own API keys and reading
-	// and changing its own password.
+	// administrators group on some resource: reading its own identity, managing its own API keys, reading
+	// and changing its own password, and reading and ending its own sessions.
 	selfServiceActions = []string{
 		"identity:read",
 		"identity:read:username", "identity:read:displayName", "identity:read:disabled", "identity:read:disabledAt",
@@ -99,6 +102,9 @@ var (
 		"apikey:read:lastUsedAt", "apikey:read:createdBy", "apikey:read:createdAt",
 		"apikey:create:name", "apikey:create:expiresAt",
 		"password:read", "password:change", "password:read:setAt",
+		"session:read", "session:delete",
+		"session:read:identityId", "session:read:createdAt", "session:read:lastSeenAt", "session:read:expiresAt",
+		"session:read:clientIp", "session:read:userAgent",
 	}
 	// ownSelfServiceActions are the actions that the seeded self-service policies allow an identity outside
 	// the administrators group for itself as the owner.
@@ -161,7 +167,8 @@ func TestPermissions_Admin(t *testing.T) {
 // whom only the seeded self-service policies allow anything:
 //
 //  1. Get ada's permissions by her ID and by "me": reading her identity, managing her API keys, reading and
-//     changing her password. No create of an identity, group or policy, since those are exact.
+//     changing her password, reading and ending her sessions. No create of an identity, group or policy, since
+//     those are exact.
 //  2. Get them for herself as the owner: creating her API keys, reading and changing her password, but no
 //     reset or delete.
 //  3. Get them for admin as the owner, whom she may not read: 404 identity-not-found.
@@ -208,6 +215,9 @@ func TestPermissions_Restricted(t *testing.T) {
 		"apikey:read:lastUsedAt", "apikey:read:createdBy", "apikey:read:createdAt",
 		"apikey:create:name", "apikey:create:expiresAt",
 		"password:read", "password:change", "password:read:setAt",
+		"session:read", "session:delete",
+		"session:read:identityId", "session:read:createdAt", "session:read:lastSeenAt", "session:read:expiresAt",
+		"session:read:clientIp", "session:read:userAgent",
 	})
 }
 

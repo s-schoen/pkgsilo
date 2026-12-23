@@ -186,9 +186,10 @@ func newSystemPasswordService(tx *sqlx.Tx) passwordservice.PasswordService {
 
 // newSystemSessionService returns the session service on db, for services that end sessions.
 func newSystemSessionService(db database.Querier) sessionservice.SessionService {
-	// Only ends sessions, so it needs no lifetimes.
+	// Only ends all sessions of an identity, so it needs no lifetimes.
 	return sessionservice.NewSessionService(sessionrepo.NewPostgresSessionRepository(db),
-		passwordservice.NewVerifier(passwordrepo.NewPostgresPasswordRepository(db)), sessionservice.Lifetimes{})
+		passwordservice.NewVerifier(passwordrepo.NewPostgresPasswordRepository(db)), authz.AllowAll(),
+		authz.NewOwners(db, identityservice.Actions().Read()), sessionservice.Lifetimes{})
 }
 
 // discardLogger returns the logger of the services that run in a transaction of this package: it drops their lines,

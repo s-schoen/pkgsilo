@@ -4,12 +4,17 @@ import (
 	"errors"
 	"uuid"
 
+	"pkgsilo/core/authz"
 	"pkgsilo/feature/session/repository"
 )
 
 var (
-	// ErrSessionNotFound is returned when the actor has no session with the requested ID.
+	// ErrSessionNotFound is returned when the identity has no session with the requested ID, the session has
+	// expired, or the actor may not read it.
 	ErrSessionNotFound = errors.New("session not found")
+	// ErrIdentityNotFound is returned when the identity of a session doesn't exist, or the actor may not read
+	// it.
+	ErrIdentityNotFound = errors.New("identity not found")
 	// ErrMalformedToken is returned when a presented token doesn't have the format of a token.
 	ErrMalformedToken = errors.New("malformed token")
 	// ErrUnknownToken is returned when a presented token belongs to no session.
@@ -45,11 +50,14 @@ func (e *RejectedError) Unwrap() error {
 	return e.Reason
 }
 
-// translateError replaces repository errors with their domain errors.
+// translateError replaces the errors of the repository and of the owner loader with their domain errors.
 func translateError(err error) error {
-	if errors.Is(err, repository.ErrNotFound) {
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
 		return ErrSessionNotFound
+	case errors.Is(err, authz.ErrOwnerNotFound):
+		return ErrIdentityNotFound
+	default:
+		return err
 	}
-
-	return err
 }

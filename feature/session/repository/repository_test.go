@@ -448,3 +448,33 @@ func TestPostgresSessionRepository_IdentityDeleteCascades(t *testing.T) {
 
 	assertGone(t, repo, rec)
 }
+
+func TestPostgresSessionRepository_ListAll(t *testing.T) {
+	t.Parallel()
+	repo, db := newTestRepo(t)
+	identityID := insertIdentity(t, db)
+	first, second, third := newRecord(identityID), newRecord(identityID), newRecord(identityID)
+	first.ClientIP = nil
+	second.CreatedAt = baseTime.Add(time.Minute)
+	third.CreatedAt = baseTime.Add(2 * time.Minute)
+	// Inserted out of order, so the result order can only come from the creation time. The session of another
+	// identity must not show up.
+	for _, rec := range []SessionRecord{second, third, first, newRecord(insertIdentity(t, db))} {
+		insertRecord(t, repo, rec)
+	}
+
+	got, err := repo.ListAll(t.Context(), identityID)
+	require.NoError(t, err)
+
+	assert.Equal(t, []SessionRecord{first, second, third}, got)
+}
+
+func TestPostgresSessionRepository_ListAll_None(t *testing.T) {
+	t.Parallel()
+	repo, _ := newTestRepo(t)
+
+	got, err := repo.ListAll(t.Context(), uuid.NewV4())
+	require.NoError(t, err)
+
+	assert.Empty(t, got)
+}

@@ -7,9 +7,11 @@ package session_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,20 +29,25 @@ var (
 	sessionNotFound    = envelope.DefineProblemType("session-not-found", "Session not found", http.StatusNotFound)
 	crossOriginRequest = envelope.DefineProblemType("cross-origin-request", "Cross-origin request",
 		http.StatusForbidden)
-	unauthorized = envelope.UnauthorizedProblem.New(envelope.Occurrence{})
+	identityNotFound = envelope.DefineProblemType("identity-not-found", "Identity not found", http.StatusNotFound)
+	forbidden        = envelope.ProblemType{Type: "about:blank", Title: "Forbidden", Status: http.StatusForbidden}
+	unauthorized     = envelope.UnauthorizedProblem.New(envelope.Occurrence{})
 )
 
 const (
 	sessionsPath = "/api/v1/sessions"
 	currentPath  = "/api/v1/sessions/current"
-	adaPassword  = "correct horse"
+	// mySessionsPath is the path of the caller's own sessions.
+	mySessionsPath = "/api/v1/identities/me/sessions"
+	adaPassword    = "correct horse"
 	// expiredCookie is the Set-Cookie header of a logout.
 	expiredCookie = "__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict"
 )
 
 type (
-	session  = sessionapi.SessionResponse
-	identity = identityapi.IdentityResponse
+	session         = sessionapi.CurrentSessionResponse
+	identitySession = sessionapi.SessionResponse
+	identity        = identityapi.IdentityResponse
 )
 
 // newAda creates the identity ada with the password adaPassword through the client admin and returns it.
@@ -49,6 +56,28 @@ func newAda(admin *apitest.Client) identity {
 	apptest.SetPassword(admin, ada.ID, adaPassword)
 
 	return ada
+}
+
+// sessionsPathOf returns the path of the sessions of the identity with the given ID.
+func sessionsPathOf(id uuid.UUID) string {
+	return "/api/v1/identities/" + id.String() + "/sessions"
+}
+
+// sessionIDs returns the IDs of the sessions at path that the client may read, in order.
+func sessionIDs(client *apitest.Client, path string) []uuid.UUID {
+	sessions := client.Get(path).DecodeCollection[identitySession](http.StatusOK).Data
+	ids := make([]uuid.UUID, len(sessions))
+	for i, s := range sessions {
+		ids[i] = s.ID
+	}
+
+	return ids
+}
+
+// addPolicy creates a policy with the given name and source through the client admin.
+func addPolicy(admin *apitest.Client, name, source string) {
+	admin.Post("/api/v1/policies", `{"name":`+strconv.Quote(name)+`,"source":`+strconv.Quote(source)+`}`).
+		AssertStatus(http.StatusCreated)
 }
 
 // assertUnauthorized asserts the 401 of a request with a rejected or no session cookie, which challenges only
@@ -272,4 +301,183 @@ func TestSessions_NotOnMCP(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	assertUnauthorized(t, asAda.Do(req))
+}
+
+// TestSessions_ListAndEnd takes ada, whom only the seeded policies allow anything, through her sessions:
+//
+//  1. Log in twice as ada, as from a laptop and a phone.
+//  2. From the laptop, list her sessions by "me" and by her ID: both, oldest first, with the client of each login,
+//     and no token.
+//  3. Page through them one by one: the laptop's with a next page, then the phone's.
+//  4. From the laptop, get and end the phone's session: 200, 204. The phone's cookie stops working at once, and the
+//     session is gone: 404 session-not-found to get or end it again.
+//  5. From the laptop, end its own session: 204, and its cookie stops working too.
+func TestSessions_ListAndEnd(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	ada := newAda(api)
+
+	// 1. Log in twice.
+	logInWith := func(userAgent string) (session, *apitest.Client) {
+		resp := api.Anonymous().WithHeader("User-Agent", userAgent).
+			Post(sessionsPath, `{"username":"ada","password":"correct horse"}`)
+		return resp.DecodeResource[session](http.StatusCreated),
+			api.Anonymous().WithHeader("Cookie", apptest.SessionCookie(t, resp))
+	}
+	first, laptop := logInWith("Laptop/1.0")
+	second, phone := logInWith("Phone/2.0")
+	phonePath := mySessionsPath + "/" + second.ID.String()
+
+	// 2. List.
+	resp := laptop.Get(mySessionsPath)
+	assert.NotContains(t, resp.Body.String(), "pss_")
+	assert.NotContains(t, strings.ToLower(resp.Body.String()), "token")
+	listed := resp.DecodeCollection[identitySession](http.StatusOK).Data
+	require.Len(t, listed, 2)
+	for i, want := range []struct {
+		session   session
+		userAgent string
+	}{{first, "Laptop/1.0"}, {second, "Phone/2.0"}} {
+		assert.Equal(t, identitySession{
+			ID:         want.session.ID,
+			IdentityID: envelope.Visible(ada.ID),
+			CreatedAt:  want.session.CreatedAt,
+			// Written at most once a minute, so still the time of the login.
+			LastSeenAt:     want.session.CreatedAt,
+			ExpiresAt:      want.session.ExpiresAt,
+			ClientIP:       envelope.Visible(new("192.0.2.1")),
+			UserAgent:      envelope.Visible(want.userAgent),
+			AllowedActions: envelope.Visible([]sessionapi.SessionAction{"session:delete"}),
+		}, listed[i])
+	}
+	assert.Equal(t, []uuid.UUID{first.ID, second.ID}, sessionIDs(laptop, sessionsPathOf(ada.ID)))
+
+	// 3. Page.
+	page := laptop.Get(mySessionsPath + "?limit=1").DecodeCollection[identitySession](http.StatusOK)
+	assert.Equal(t, listed[:1], page.Data)
+	assert.Equal(t, new(1), page.Pagination.NextOffset)
+	page = laptop.Get(mySessionsPath + "?limit=1&offset=1").DecodeCollection[identitySession](http.StatusOK)
+	assert.Equal(t, listed[1:], page.Data)
+	assert.Nil(t, page.Pagination.NextOffset)
+
+	// 4. End the phone's session.
+	assert.Equal(t, listed[1], laptop.Get(phonePath).DecodeResource[identitySession](http.StatusOK))
+	laptop.Delete(phonePath).AssertNoContent()
+	assertUnauthorized(t, phone.Get(currentPath))
+	laptop.Get(phonePath).AssertProblemType(sessionNotFound)
+	laptop.Delete(phonePath).AssertProblemType(sessionNotFound)
+
+	// 5. End the laptop's own session.
+	laptop.Delete(mySessionsPath + "/" + first.ID.String()).AssertNoContent()
+	assertUnauthorized(t, laptop.Get(currentPath))
+}
+
+// TestSessions_OthersSessions checks what an identity may do to the sessions of another:
+//
+//  1. Log in as ada, and create grace, whom only the seeded policies allow anything.
+//  2. As grace, list, get and end ada's sessions: 404 identity-not-found, since she may not read ada.
+//  3. As grace, get and end ada's session under her own ID: 404 session-not-found.
+//  4. Let grace read identities, but not sessions: ada's list is empty, and her session 404 session-not-found.
+//  5. Let grace read sessions, but no IP address: the list has ada's session without it and without allowed actions,
+//     and ending it is 403 Forbidden.
+//  6. As admin, end ada's session: 204, and her cookie stops working.
+func TestSessions_OthersSessions(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	ada := newAda(api)
+
+	// 1. Log in as ada, and create grace.
+	created, asAda := apptest.LogIn(t, api, "ada", adaPassword)
+	_, asGrace := apptest.NewIdentity(api, "grace")
+	adaSessions := sessionsPathOf(ada.ID)
+	adaSession := adaSessions + "/" + created.ID.String()
+
+	// 2. A hidden identity.
+	asGrace.Get(adaSessions).AssertProblemType(identityNotFound)
+	asGrace.Get(adaSession).AssertProblemType(identityNotFound)
+	asGrace.Delete(adaSession).AssertProblemType(identityNotFound)
+
+	// 3. The session of another identity.
+	asGrace.Get(mySessionsPath + "/" + created.ID.String()).AssertProblemType(sessionNotFound)
+	asGrace.Delete(mySessionsPath + "/" + created.ID.String()).AssertProblemType(sessionNotFound)
+
+	// 4. A hidden session of a readable identity.
+	addPolicy(api, "read-identities", `permit (principal, action == Action::"identity:read", resource);`)
+	assert.Empty(t, sessionIDs(asGrace, adaSessions))
+	asGrace.Get(adaSession).AssertProblemType(sessionNotFound)
+	asGrace.Delete(adaSession).AssertProblemType(sessionNotFound)
+
+	// 5. A readable session.
+	addPolicy(api, "read-sessions", `permit (principal, action in [Action::"session:read", Action::"session:readFields"],
+		resource) unless { action == Action::"session:read:clientIp" };`)
+	listed := asGrace.Get(adaSessions).DecodeCollection[identitySession](http.StatusOK).Data
+	require.Len(t, listed, 1)
+	assert.Equal(t, created.ID, listed[0].ID)
+	assert.True(t, listed[0].UserAgent.Visible)
+	assert.False(t, listed[0].ClientIP.Visible, "the IP address is hidden")
+	assert.Equal(t, envelope.Visible([]sessionapi.SessionAction{}), listed[0].AllowedActions)
+	asGrace.Delete(adaSession).AssertProblemType(forbidden)
+	asAda.Get(currentPath).AssertStatus(http.StatusOK)
+
+	// 6. As admin.
+	api.Delete(adaSession).AssertNoContent()
+	assertUnauthorized(t, asAda.Get(currentPath))
+}
+
+// TestSessions_ExpiredAreMissing checks that a session that has expired, but is still stored, is answered like a
+// missing one:
+//
+//  1. Log in three times as ada. Age the first session past the idle timeout and the second past the maximum age.
+//  2. From the third, list her sessions: only the third.
+//  3. Get and end the others: 404 session-not-found.
+func TestSessions_ExpiredAreMissing(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+	newAda(api)
+
+	// 1. Log in and age.
+	idle, _ := apptest.LogIn(t, api, "ada", adaPassword)
+	tooOld, _ := apptest.LogIn(t, api, "ada", adaPassword)
+	live, asAda := apptest.LogIn(t, api, "ada", adaPassword)
+	_, err := db.ExecContext(t.Context(), `UPDATE sessions SET last_seen_at = $2 WHERE id = $1`, idle.ID,
+		time.Now().Add(-apptest.DefaultSessionLifetimes.IdleTimeout))
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `UPDATE sessions SET expires_at = $2 WHERE id = $1`, tooOld.ID, time.Now())
+	require.NoError(t, err)
+
+	// 2. List.
+	assert.Equal(t, []uuid.UUID{live.ID}, sessionIDs(asAda, mySessionsPath))
+
+	// 3. Get and end.
+	for _, id := range []uuid.UUID{idle.ID, tooOld.ID} {
+		asAda.Get(mySessionsPath + "/" + id.String()).AssertProblemType(sessionNotFound)
+		asAda.Delete(mySessionsPath + "/" + id.String()).AssertProblemType(sessionNotFound)
+	}
+}
+
+// TestSessions_PoliciesDoNotBlockLogout checks that a policy that forbids everything on sessions governs neither
+// logging in nor the current session:
+//
+//  1. Forbid every action on sessions to everyone.
+//  2. Log in as ada: 201.
+//  3. List her sessions: empty.
+//  4. Get the current session: 200. Log out: 204, and the cookie stops working.
+func TestSessions_PoliciesDoNotBlockLogout(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	newAda(api)
+
+	// 1. Forbid.
+	addPolicy(api, "no-sessions", `forbid (principal, action, resource is Session);`)
+
+	// 2. Log in.
+	created, asAda := apptest.LogIn(t, api, "ada", adaPassword)
+
+	// 3. List.
+	assert.Empty(t, sessionIDs(asAda, mySessionsPath))
+
+	// 4. Get the current session and log out.
+	assert.Equal(t, created, asAda.Get(currentPath).DecodeResource[session](http.StatusOK))
+	asAda.Delete(currentPath).AssertNoContent()
+	assertUnauthorized(t, asAda.Get(currentPath))
 }
