@@ -8,12 +8,13 @@ import { identityGroupsTabId } from "@/features/groups/hooks/use-identity-groups
 import { preloadAPIKeys } from "@/features/identities/api/api-keys-collection.ts";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
 import { preloadPassword } from "@/features/identities/api/password-query.ts";
+import { preloadSessions } from "@/features/identities/api/sessions-collection.ts";
 import { loadCollection } from "@/lib/load-collection.ts";
 
-// The selected tab, by the ids of the page's own tab and of the tabs that the features add; a
+// The selected tab, by the ids of the page's own tabs and of the tabs that the features add; a
 // malformed one is dropped, which selects the first visible tab.
 const searchSchema = z.object({
-  tab: z.enum(["api-keys", identityGroupsTabId]).optional().catch(undefined),
+  tab: z.enum(["api-keys", "sessions", identityGroupsTabId]).optional().catch(undefined),
 });
 
 // An identity that the API doesn't find is a page that doesn't exist (preloadPassword), which its
@@ -25,6 +26,7 @@ export const Route = createFileRoute("/_authenticated/identities/$id")({
       loadCollection(context.dbClient.collection(identitiesCollection)),
       preloadPassword(context.queryClient, params.id),
       preloadAPIKeys(context.queryClient, context.dbClient, params.id),
+      preloadSessions(context.queryClient, context.dbClient, params.id),
       preloadIdentityGroups(context.queryClient, context.dbClient, params.id),
     ]);
   },

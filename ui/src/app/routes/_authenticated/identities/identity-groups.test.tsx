@@ -40,7 +40,7 @@ const ops: GroupResponse = {
   allowedActions: [],
 };
 
-// The identities, and grace's API keys, which the page loads with its groups: none.
+// The identities, and grace's API keys and sessions, which the page loads with its groups: none.
 function listIdentities() {
   return [
     getListIdentitiesMockHandler({
@@ -52,6 +52,9 @@ function listIdentities() {
         { type: "about:blank", title: "Not Found", status: 404 },
         { status: 404, headers: { "Content-Type": "application/problem+json" } },
       ),
+    ),
+    http.get("/api/v1/identities/:id/sessions", () =>
+      HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
     ),
     http.get("/api/v1/identities/:id/api-keys", () =>
       HttpResponse.json({

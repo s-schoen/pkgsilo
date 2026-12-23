@@ -10,6 +10,7 @@ import type { PackageResponseAllowedActionsItem } from "@/api/gen/client/model/p
 import type { PasswordResponseAllowedActionsItem } from "@/api/gen/client/model/passwordResponseAllowedActionsItem.ts";
 import type { PolicyResponseAllowedActionsItem } from "@/api/gen/client/model/policyResponseAllowedActionsItem.ts";
 import type { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
+import type { SessionResponseAllowedActionsItem } from "@/api/gen/client/model/sessionResponseAllowedActionsItem.ts";
 import type { SigningKeyResponseAllowedActionsItem } from "@/api/gen/client/model/signingKeyResponseAllowedActionsItem.ts";
 
 // The resource types of the API's policies (app/testdata/schema.cedarschema).
@@ -18,6 +19,7 @@ type ResourceType =
   | "group"
   | "apikey"
   | "password"
+  | "session"
   | "policy"
   | "repository"
   | "package"
@@ -39,6 +41,7 @@ export type Action =
   | GroupResponseAllowedActionsItem
   | KeyResponseAllowedActionsItem
   | PasswordResponseAllowedActionsItem
+  | SessionResponseAllowedActionsItem
   | PolicyResponseAllowedActionsItem
   | RepositoryResponseAllowedActionsItem
   | PackageResponseAllowedActionsItem

@@ -78,7 +78,10 @@ function listIdentities() {
         { status: 404, headers: { "Content-Type": "application/problem+json" } },
       ),
     ),
-    // The page's groups tab loads grace's groups too; these tests don't look at them.
+    // The page loads grace's sessions and groups for their tabs too; these tests don't look at them.
+    http.get("/api/v1/identities/:id/sessions", () =>
+      HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
+    ),
     http.get("/api/v1/groups", () =>
       HttpResponse.json({ data: [], pagination: { offset: 0, limit: 100, nextOffset: null } }),
     ),

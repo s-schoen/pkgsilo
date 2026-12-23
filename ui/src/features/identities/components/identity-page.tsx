@@ -1,3 +1,4 @@
+import IconDevices from "@tabler/icons-react/icons/IconDevices";
 import IconKey from "@tabler/icons-react/icons/IconKey";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { getRouteApi } from "@tanstack/react-router";
@@ -13,11 +14,13 @@ import { APIKeysTab } from "@/features/identities/components/api-keys-tab.tsx";
 import { IdentityActions } from "@/features/identities/components/identity-actions.tsx";
 import { IdentityPageTitle } from "@/features/identities/components/identity-page-title.tsx";
 import { IdentityProperties } from "@/features/identities/components/identity-properties.tsx";
+import { SessionsTab } from "@/features/identities/components/sessions-tab.tsx";
 import { useAPIKeyPermissions } from "@/features/identities/hooks/use-api-key-permissions.ts";
 import { useIdentityPermissions } from "@/features/identities/hooks/use-identity-permissions.ts";
 import { usePasswordPermissions } from "@/features/identities/hooks/use-password-permissions.ts";
 import { usePassword } from "@/features/identities/hooks/use-password.ts";
 import { useSaveIdentityField } from "@/features/identities/hooks/use-save-identity-field.ts";
+import { useSessionPermissions } from "@/features/identities/hooks/use-session-permissions.ts";
 import { identityName } from "@/features/identities/utils/identity-name.ts";
 import { m } from "@/paraglide/messages.js";
 
@@ -34,7 +37,8 @@ const route = getRouteApi("/_authenticated/identities/$id");
 // display name and the username in place, where the actor may update them; each save patches that
 // one field. An identity that isn't there, since it doesn't exist or the actor can't read it, is a
 // page that doesn't exist. Below the title, the identity's tabs: its API keys, where the actor may
-// read or create them (useAPIKeyPermissions), then the extra tabs that the route passes in; the
+// read or create them (useAPIKeyPermissions), its sessions, where the actor may read them
+// (useSessionPermissions), then the extra tabs that the route passes in; the
 // selected tab is the URL's ?tab=, and without a visible tab there's no tab bar. The header's ⋯ menu
 // deletes, disables or enables the identity, where the actor may (useIdentityPermissions), and resets
 // or changes its password, where the actor may (usePasswordPermissions); without a visible item,
@@ -63,7 +67,7 @@ export function IdentityPage({ extraTabs = [] }: { extraTabs?: ReadonlyArray<Ext
 
 type IdentityDetailsProps = {
   identity: IdentityResponse;
-  // The tabs that the route adds after the API keys tab.
+  // The tabs that the route adds after the page's own.
   extraTabs: ReadonlyArray<ExtraIdentityTab>;
   // Gets the identity while its delete runs, and undefined once it failed.
   onDeletingChange: (identity: IdentityResponse | undefined) => void;
@@ -136,8 +140,8 @@ function IdentityDetails({ identity, extraTabs, onDeletingChange }: IdentityDeta
   );
 }
 
-// The tabs of an identity's page: the API keys, where the actor may read or create them, then the
-// extra tabs. The URL's ?tab= selects one that's visible; a missing or hidden one selects the first
+// The tabs of an identity's page: the API keys, where the actor may read or create them, the
+// sessions, where it may read them, then the extra tabs. The URL's ?tab= selects one that's visible; a missing or hidden one selects the first
 // visible tab. Without a visible tab, it renders nothing.
 function IdentityTabs({
   identityId,
@@ -149,6 +153,7 @@ function IdentityTabs({
   const { tab } = route.useSearch();
   const navigate = route.useNavigate();
   const apiKeyPermissions = useAPIKeyPermissions(identityId);
+  const sessionPermissions = useSessionPermissions();
   const visibleTabs = [
     {
       id: "api-keys",
@@ -156,6 +161,13 @@ function IdentityTabs({
       icon: IconKey,
       isVisible: apiKeyPermissions.canView,
       panel: <APIKeysTab identityId={identityId} />,
+    },
+    {
+      id: "sessions",
+      label: m.sessions(),
+      icon: IconDevices,
+      isVisible: sessionPermissions.canRead,
+      panel: <SessionsTab identityId={identityId} />,
     },
     ...extraTabs,
   ].filter((candidate) => candidate.isVisible);
