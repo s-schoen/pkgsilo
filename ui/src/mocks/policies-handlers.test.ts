@@ -63,6 +63,14 @@ describe("createPoliciesHandlers", () => {
     expect(response.data.pagination).toEqual({ offset: 0, limit: 3, nextOffset: 3 });
   });
 
+  it("finds a policy by its exact name", async () => {
+    const found = await listPolicies({ name: "read-own-identity" });
+
+    expect(found.data.data.map(({ id }) => id)).toEqual([readOwnIdentity.id]);
+    expect((await listPolicies({ name: "read-own" })).data.data).toEqual([]);
+    expect((await listPolicies({ name: "" })).data.data).toEqual([]);
+  });
+
   it("creates a policy with its Location, which later requests find", async () => {
     const created = await createPolicy({ name: "qa", source: permitAll });
 

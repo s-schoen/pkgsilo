@@ -121,10 +121,12 @@ export function createGroupsHandlers(
       const visible = (group: GroupResponse) =>
         allows("group:read", group.id) &&
         (memberId === undefined || allows("group:readMembers", group.id));
+      // Every persona may read the names of the groups that it may read.
+      const name = url.searchParams.get("name") ?? undefined;
       const { data, pagination } =
         memberId !== undefined && !isReadableIdentity(memberId)
           ? pageOf([], page.value)
-          : groups.list(page.value, { member: memberId, visible });
+          : groups.list(page.value, { name, member: memberId, visible });
       return HttpResponse.json({ data: data.map(withActions), pagination });
     }),
 

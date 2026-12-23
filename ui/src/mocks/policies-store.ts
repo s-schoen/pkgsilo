@@ -19,9 +19,13 @@ type PolicyBody = Record<string, unknown>;
 // The policies, as the API stores them, in the order of creation. Who may do what, the handlers
 // check (policies-handlers.ts).
 export type PoliciesStore = {
-  // A page of the policies, oldest first: with visible, only those that it keeps, before the page
-  // is cut.
-  list: (page: PageRequest, visible?: (policy: PolicyResponse) => boolean) => PolicyPage;
+  // A page of the policies, oldest first: with visible, only those that it keeps, and with name,
+  // only the one with exactly that name, before the page is cut.
+  list: (
+    page: PageRequest,
+    visible?: (policy: PolicyResponse) => boolean,
+    name?: string,
+  ) => PolicyPage;
   get: (id: string) => StoreResult<PolicyResponse>;
   // The problem of an invalid body of a create or replace (partial false) or of a merge patch
   // (partial true), which the write would answer, if any: the API checks the body first, before
@@ -166,9 +170,12 @@ export function createPoliciesStore(options: PoliciesStoreOptions): PoliciesStor
   };
 
   return {
-    list: (page, visible = () => true) =>
+    list: (page, visible = () => true, name) =>
       pageOf(
-        [...policies.values()].filter(visible).map((policy) => ({ ...policy })),
+        [...policies.values()]
+          .filter((policy) => visible(policy))
+          .filter((policy) => name === undefined || policy.name === name)
+          .map((policy) => ({ ...policy })),
         page,
       ),
 

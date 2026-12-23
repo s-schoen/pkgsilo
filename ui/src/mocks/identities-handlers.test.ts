@@ -61,6 +61,17 @@ describe("createIdentitiesHandlers", () => {
     expect(all.data.pagination.nextOffset).toBeNull();
   });
 
+  it("finds an identity by its exact username", async () => {
+    const [identity] = fixedIdentities;
+
+    const found = await listIdentities({ username: identity.username });
+
+    expect(found.data.data.map(({ id }) => id)).toEqual([identity.id]);
+    expect(found.data.pagination.nextOffset).toBeNull();
+    expect((await listIdentities({ username: "adm" })).data.data).toEqual([]);
+    expect((await listIdentities({ username: "" })).data.data).toEqual([]);
+  });
+
   it("answers an invalid page with 400", async () => {
     const error = await errorOf(listIdentities({ offset: -1, limit: 101 }));
 

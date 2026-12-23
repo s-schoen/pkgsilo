@@ -31,7 +31,7 @@ function deniedFields(
 // The handlers of the identities endpoints over store, for the mock API of `task ui:dev:mock`, as
 // actor: every identity carries the actions that actor may do to it (allowedActions), and a write
 // that actor may not do answers 403, a write of fields with fields-denied. Every identity is
-// readable to every persona. me in a path stands for actor. onDelete hears of each deleted identity,
+// readable to every persona, and so is its username, which ?username= looks up. me in a path stands for actor. onDelete hears of each deleted identity,
 // so that the stores that refer to identities drop what the API deletes with it.
 export function createIdentitiesHandlers(
   store: IdentitiesStore,
@@ -71,11 +71,15 @@ export function createIdentitiesHandlers(
 
   return [
     http.get(collectionPath, ({ request }) => {
-      const page = parsePage(new URL(request.url));
+      const url = new URL(request.url);
+      const page = parsePage(url);
       if (!page.ok) {
         return problemResponse(page.problem);
       }
-      const { data, pagination } = store.list(page.value);
+      const { data, pagination } = store.list(
+        page.value,
+        url.searchParams.get("username") ?? undefined,
+      );
       return HttpResponse.json({ data: data.map(withActions), pagination });
     }),
 

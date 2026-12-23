@@ -86,6 +86,16 @@ describe("createIdentitiesStore", () => {
       });
       expect(store.list({ offset: 5, limit: 1 }).data).toEqual([]);
     });
+
+    it("lists only the identity with the username", () => {
+      const store = storeOf();
+
+      expect(store.list({ offset: 0, limit: 1 }, grace.username)).toEqual({
+        data: [grace],
+        pagination: { offset: 0, limit: 1, nextOffset: null },
+      });
+      expect(store.list({ offset: 0, limit: 1 }, "missing").data).toEqual([]);
+    });
   });
 
   describe("get", () => {
