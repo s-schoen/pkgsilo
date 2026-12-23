@@ -293,3 +293,32 @@ func TestParse_InvalidTags(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalid)
 	require.ErrorContains(t, err, "REQUIREFLAGS has 14 values, not 13")
 }
+
+func TestDependency_String(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		dependency Dependency
+		want       string
+	}{
+		"any version": {dependency: Dependency{Name: "/bin/sh", Flags: SenseInterp}, want: "/bin/sh"},
+		"less":        {dependency: Dependency{Name: "a", Flags: SenseLess, Version: "3"}, want: "a < 3"},
+		"at most": {
+			dependency: Dependency{Name: "a", Flags: SenseLess | SenseEqual, Version: "1.0-5"}, want: "a <= 1.0-5",
+		},
+		"equal": {dependency: Dependency{Name: "a", Flags: SenseEqual, Version: "2:3.1-2"}, want: "a = 2:3.1-2"},
+		"at least of a scriptlet": {
+			dependency: Dependency{Name: "a", Flags: SenseGreater | SenseEqual | SenseScriptPre, Version: "1:2.10"},
+			want:       "a >= 1:2.10",
+		},
+		"greater":               {dependency: Dependency{Name: "a", Flags: SenseGreater, Version: "1"}, want: "a > 1"},
+		"comparison of nothing": {dependency: Dependency{Name: "a", Flags: SenseEqual}, want: "a"},
+		"not UTF-8":             {dependency: Dependency{Name: "caf\xe9"}, want: "caf\uFFFD"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.dependency.String())
+		})
+	}
+}

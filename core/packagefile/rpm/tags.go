@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -272,6 +273,24 @@ func (f DependencyFlags) Pre() bool {
 	return f&(SensePreReq|SenseScriptPre|SenseScriptPost|SensePreTrans|SensePostTrans) != 0
 }
 
+// sign returns the flags' comparison as rpm prints it, empty for a dependency on any version.
+func (f DependencyFlags) sign() string {
+	switch f.Comparison() {
+	case SenseLess:
+		return "<"
+	case SenseGreater:
+		return ">"
+	case SenseEqual:
+		return "="
+	case SenseLess | SenseEqual:
+		return "<="
+	case SenseGreater | SenseEqual:
+		return ">="
+	default:
+		return ""
+	}
+}
+
 // Dependency is a dependency of a package, such as a requirement.
 type Dependency struct {
 	// Name is what the package depends on: a capability, a file path, or a rich dependency in parentheses.
@@ -280,6 +299,17 @@ type Dependency struct {
 	Flags DependencyFlags
 	// Version is the version compared with, [epoch:]version[-release], or empty for any version.
 	Version string
+}
+
+// String returns the dependency as rpm prints it, such as `hello >= 1:2.10`: its name, with the version compared with
+// if it has one. A header's strings may hold any bytes: those that aren't UTF-8 are replaced, so that it's always text.
+func (d Dependency) String() string {
+	text := d.Name
+	if sign := d.Flags.sign(); sign != "" && d.Version != "" {
+		text += " " + sign + " " + d.Version
+	}
+
+	return strings.ToValidUTF8(text, "\uFFFD")
 }
 
 // Dependencies returns the package's dependencies of the kind, in the header's order, which rpmbuild sorts by name.
