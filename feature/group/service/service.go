@@ -29,6 +29,9 @@ type GroupService interface {
 	// List returns the page of up to limit groups that skips the first offset, out of those that the
 	// actor may read and that the filter keeps, ordered by creation time. Only the last page can be short.
 	//
+	// With a name, it keeps only the groups whose name the actor may read too, so that the filter never matches a
+	// hidden name.
+	//
 	// With a member, it keeps only the groups whose members the actor may read too, so that the filter
 	// reveals no membership that the group's member list would hide. An identity that the actor may not
 	// read, or that doesn't exist, is a member of no group.
@@ -432,8 +435,7 @@ func (s *groupService) readableIdentityGroups(
 
 // listReadable returns the records of the groups that the decider allows to read and that the filter
 // keeps, ordered by creation time. It checks every group, so that the time it takes doesn't depend on where
-// the hidden rows sit. With a member, it checks the members of every readable group too, and only then
-// keeps the member's groups, so that the time doesn't depend on how many groups the member is in either.
+// the hidden rows sit.
 func (s *groupService) listReadable(
 	ctx context.Context, decider authz.Decider, filter ListFilter,
 ) ([]repository.GroupRecord, error) {
@@ -461,19 +463,37 @@ func (s *groupService) listReadable(
 		return nil, fmt.Errorf("check group reads: %w", err)
 	}
 
-	if filter.Member == nil {
-		return readable, nil
+	return keepMatching(ctx, decider, readable, filter, memberOf)
+}
+
+// keepMatching returns those of the readable groups that the filter keeps, in their order, where memberOf holds the
+// IDs of the groups that the filter's member is in. With a name or a member, it checks the name or the members of
+// every group, and only then compares them, so that the time it takes doesn't depend on whether the name exists or
+// on how many groups the member is in.
+func keepMatching(
+	ctx context.Context, decider authz.Decider, readable []repository.GroupRecord, filter ListFilter,
+	memberOf []uuid.UUID,
+) ([]repository.GroupRecord, error) {
+	var err error
+	// The filter compares the name, so the actor must be allowed to read it.
+	if filter.Name != nil {
+		readable, err = authz.Filter(ctx, decider, actionReadName, readable, groupResource)
+		if err != nil {
+			return nil, fmt.Errorf("check group name reads: %w", err)
+		}
 	}
 
 	// A membership is part of the group's member list, so the actor must be allowed to read that too.
-	readable, err = authz.Filter(ctx, decider, actionReadMembers, readable, groupResource)
-	if err != nil {
-		return nil, fmt.Errorf("check group member reads: %w", err)
+	if filter.Member != nil {
+		readable, err = authz.Filter(ctx, decider, actionReadMembers, readable, groupResource)
+		if err != nil {
+			return nil, fmt.Errorf("check group member reads: %w", err)
+		}
 	}
 
-	// Filtering ListAll's records keeps its order.
 	return slices.DeleteFunc(readable, func(rec repository.GroupRecord) bool {
-		return !slices.Contains(memberOf, rec.ID)
+		return filter.Name != nil && rec.Name != *filter.Name ||
+			filter.Member != nil && !slices.Contains(memberOf, rec.ID)
 	}), nil
 }
 

@@ -41,7 +41,8 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 		Name: "identity_list",
 		Description: "Lists the identities that the policies allow you to read, oldest first, one page at a " +
 			"time. " + identityTerm +
-			"Use it to find an identity, such as by its username, since there is no search. " +
+			"With username, it lists only the identity with exactly that username, if the policies allow you to " +
+			"read its username, so that you can find an identity by its username. " +
 			mcpserver.PagingDescription +
 			"Identities that you may not read are left out, as if they did not exist. " + masking,
 		Kind: mcpserver.Read,
@@ -82,10 +83,10 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 }
 
 func (t *Tools) list(
-	ctx context.Context, actor uuid.UUID, in mcpserver.ListInput,
+	ctx context.Context, actor uuid.UUID, in ListInput,
 ) (mcpserver.ListOutput[IdentityOutput], error) {
 	page := in.Pagination()
-	identities, err := t.service.List(ctx, actor, page.Offset, page.Limit)
+	identities, err := t.service.List(ctx, actor, in.toFilter(), page.Offset, page.Limit)
 	if err != nil {
 		return mcpserver.ListOutput[IdentityOutput]{}, translateError(err)
 	}

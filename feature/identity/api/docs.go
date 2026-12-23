@@ -25,7 +25,11 @@ func Docs() openapi.Section {
 			{
 				Method: http.MethodGet, Pattern: "/", ID: "listIdentities", Summary: "List identities",
 				Description: "Lists the identities that the caller may read, oldest first. The others are left out, " +
-					"as if they didn't exist.",
+					"as if they didn't exist. With username, it lists only the identity with exactly that username, " +
+					"if the caller may read its username.",
+				Parameters: []openapi.Parameter{
+					openapi.QueryString(usernameParam, "The exact username of the identity to list."),
+				},
 				Responses: []openapi.Response{openapi.Collection[IdentityResponse]("A page of identities.")},
 			},
 			{

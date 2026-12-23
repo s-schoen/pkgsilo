@@ -73,7 +73,8 @@ func (t *Tools) Register(reg *mcpserver.Registry) {
 	reg.Add(mcpserver.Tool{
 		Name: "policy_list",
 		Description: "Lists the policies that the policies allow you to read, oldest first, one page at a time. " +
-			policyTerm + "Use it to find a policy, such as by its name, since there is no search. " +
+			policyTerm + "With name, it lists only the policy with exactly that name, if the policies allow you to " +
+			"read its name, so that you can find a policy by its name. " +
 			mcpserver.PagingDescription +
 			"Policies that you may not read are left out, as if they did not exist, though they still apply. " +
 			masking,
@@ -125,10 +126,10 @@ func (t *Tools) getSchema(ctx context.Context, actor uuid.UUID, _ GetSchemaInput
 }
 
 func (t *Tools) list(
-	ctx context.Context, actor uuid.UUID, in mcpserver.ListInput,
+	ctx context.Context, actor uuid.UUID, in ListInput,
 ) (mcpserver.ListOutput[PolicyOutput], error) {
 	page := in.Pagination()
-	policies, err := t.service.List(ctx, actor, page.Offset, page.Limit)
+	policies, err := t.service.List(ctx, actor, in.toFilter(), page.Offset, page.Limit)
 	if err != nil {
 		return mcpserver.ListOutput[PolicyOutput]{}, translateError(err)
 	}

@@ -72,3 +72,10 @@ type IdentityPatch struct {
 	Username    *string `authz:"username"`
 	DisplayName *string `authz:"displayName"`
 }
+
+// ListFilter narrows the identities that List returns. Its zero value lists every identity that the actor may
+// read.
+type ListFilter struct {
+	// Username, if set, keeps only the identity with exactly this username, if the actor may read its username.
+	Username *string
+}

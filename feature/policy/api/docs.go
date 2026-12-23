@@ -26,7 +26,11 @@ func Docs() openapi.Section {
 			{
 				Method: http.MethodGet, Pattern: "/", ID: "listPolicies", Summary: "List policies",
 				Description: "Lists the policies that the caller may read, oldest first. The others are left out, " +
-					"as if they didn't exist.",
+					"as if they didn't exist. With name, it lists only the policy with exactly that name, if the " +
+					"caller may read its name.",
+				Parameters: []openapi.Parameter{
+					openapi.QueryString(nameParam, "The exact name of the policy to list."),
+				},
 				Responses: []openapi.Response{openapi.Collection[PolicyResponse]("A page of policies.")},
 			},
 			{

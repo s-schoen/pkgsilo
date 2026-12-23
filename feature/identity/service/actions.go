@@ -18,6 +18,9 @@ var actions = authz.DeclareType(authz.TypeSpec{
 	Patch:  reflect.TypeFor[IdentityPatch](),
 })
 
+// actionReadUsername is the action of reading the username of an identity, which the username filter of List checks.
+var actionReadUsername = actions.ReadFields().Only("username").Actions()[0]
+
 // Actions returns the actions on identities, for the schema that policies are validated against, for the
 // handler tests, and for other features: they check its Read action on an identity that a request refers
 // to, such as a new group member, and report an identity that the actor may not read like a missing one.

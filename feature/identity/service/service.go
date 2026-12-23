@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 	"uuid"
 
@@ -27,8 +28,14 @@ type IdentityService interface {
 	// or whose username it may not read, is reported like a missing one.
 	GetByUsername(ctx context.Context, actor uuid.UUID, username string) (Identity, error)
 	// List returns the page of up to limit identities that skips the first offset, out of those that
-	// the actor may read, ordered by creation time. Only the last page can be short.
-	List(ctx context.Context, actor uuid.UUID, offset, limit int) (pagination.Page[Identity], error)
+	// the actor may read and that the filter keeps, ordered by creation time. Only the last page can be
+	// short.
+	//
+	// With a username, it keeps only the identities whose username the actor may read too, so that the filter
+	// never matches a hidden username.
+	List(
+		ctx context.Context, actor uuid.UUID, filter ListFilter, offset, limit int,
+	) (pagination.Page[Identity], error)
 	// Replace overwrites all caller-set fields of the identity with the given ID. An identity that the
 	// actor may not read is reported like a missing one. It returns an *authz.FieldsDeniedError, without
 	// writing anything, if the actor may not set any of the fields, even to their current values.
@@ -152,26 +159,14 @@ func (s *identityService) GetByUsername(ctx context.Context, actor uuid.UUID, us
 }
 
 func (s *identityService) List(
-	ctx context.Context, actor uuid.UUID, offset, limit int,
+	ctx context.Context, actor uuid.UUID, filter ListFilter, offset, limit int,
 ) (pagination.Page[Identity], error) {
 	decider, err := s.authorizer.For(ctx, actor)
 	if err != nil {
 		return pagination.Page[Identity]{}, fmt.Errorf("list identities: %w", err)
 	}
 
-	recs, err := s.repo.ListAll(ctx)
-	if err != nil {
-		return pagination.Page[Identity]{}, fmt.Errorf("list identities: %w", err)
-	}
-
-	groups, err := s.groupsOf(ctx, recs)
-	if err != nil {
-		return pagination.Page[Identity]{}, fmt.Errorf("list identities: %w", err)
-	}
-
-	readable, err := authz.Filter(ctx, decider, actions.Read(), recs, func(rec repository.IdentityRecord) authz.Resource {
-		return toResource(rec, groups)
-	})
+	readable, groups, err := s.listReadable(ctx, decider, filter)
 	if err != nil {
 		return pagination.Page[Identity]{}, fmt.Errorf("list identities: %w", err)
 	}
@@ -320,6 +315,48 @@ func (s *identityService) getReadable(
 	}
 
 	return rec, resource, nil
+}
+
+// listReadable returns the records of the identities that the decider allows to read and that the filter keeps,
+// ordered by creation time, and the groups of every identity. It checks every identity, so that the time it
+// takes doesn't depend on where the hidden rows sit. With a username, it checks the username of every readable
+// identity too, and only then compares it, so that the time doesn't depend on whether the username exists
+// either.
+func (s *identityService) listReadable(
+	ctx context.Context, decider authz.Decider, filter ListFilter,
+) ([]repository.IdentityRecord, map[uuid.UUID][]uuid.UUID, error) {
+	recs, err := s.repo.ListAll(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load identities: %w", err)
+	}
+
+	groups, err := s.groupsOf(ctx, recs)
+	if err != nil {
+		return nil, nil, err
+	}
+	resource := func(rec repository.IdentityRecord) authz.Resource {
+		return toResource(rec, groups)
+	}
+
+	readable, err := authz.Filter(ctx, decider, actions.Read(), recs, resource)
+	if err != nil {
+		return nil, nil, fmt.Errorf("check identity reads: %w", err)
+	}
+
+	if filter.Username == nil {
+		return readable, groups, nil
+	}
+
+	// The filter compares the username, so the actor must be allowed to read it.
+	readable, err = authz.Filter(ctx, decider, actionReadUsername, readable, resource)
+	if err != nil {
+		return nil, nil, fmt.Errorf("check identity username reads: %w", err)
+	}
+
+	// Filtering ListAll's records keeps its order.
+	return slices.DeleteFunc(readable, func(rec repository.IdentityRecord) bool {
+		return rec.Username != *filter.Username
+	}), groups, nil
 }
 
 // checkReadable returns the identity of the record as a resource of decisions, or ErrIdentityNotFound if the

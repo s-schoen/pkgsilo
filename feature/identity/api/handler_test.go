@@ -68,7 +68,7 @@ func newTestClient(t *testing.T, logger *slog.Logger) (*apitest.Client, *mocks.M
 func TestHandler_List(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().List(mock.Anything, apitest.Actor, 0, 50).
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 0, 50).
 		Return(pagination.Page[service.Identity]{Items: []service.Identity{ada}}, nil)
 
 	api.Get("/identities").AssertCollection(`[`+adaJSON+`]`, envelope.Pagination{Offset: 0, Limit: 50})
@@ -78,7 +78,7 @@ func TestHandler_List_NextPage(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
 	page := pagination.Page[service.Identity]{Items: []service.Identity{ada}, HasMore: true}
-	svc.EXPECT().List(mock.Anything, apitest.Actor, 2, 1).Return(page, nil)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 2, 1).Return(page, nil)
 
 	api.Get("/identities?offset=2&limit=1").
 		AssertCollection(`[`+adaJSON+`]`, envelope.Pagination{Offset: 2, Limit: 1, NextOffset: new(3)})
@@ -87,9 +87,28 @@ func TestHandler_List_NextPage(t *testing.T) {
 func TestHandler_List_Empty(t *testing.T) {
 	t.Parallel()
 	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().List(mock.Anything, apitest.Actor, 0, 50).Return(pagination.Page[service.Identity]{}, nil)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 0, 50).
+		Return(pagination.Page[service.Identity]{}, nil)
 
 	api.Get("/identities").AssertCollection(`[]`, envelope.Pagination{Offset: 0, Limit: 50})
+}
+
+// TestHandler_List_Username checks that the username reaches the service exactly as sent, even one that no identity can
+// have, which then matches nothing.
+func TestHandler_List_Username(t *testing.T) {
+	t.Parallel()
+	for query, want := range map[string]string{
+		"username=ada": "ada", "username=Not%20a%0Aname": "Not a\nname", "username=": "",
+	} {
+		t.Run(query, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Username: &want}, 0, 50).
+				Return(pagination.Page[service.Identity]{}, nil)
+
+			api.For(t).Get("/identities?"+query).AssertCollection(`[]`, envelope.Pagination{Offset: 0, Limit: 50})
+		})
+	}
 }
 
 func TestHandler_List_InvalidPagination(t *testing.T) {
@@ -361,7 +380,7 @@ func TestHandler_ServiceErrors(t *testing.T) {
 		list = endpoint{
 			method: http.MethodGet, target: "/identities",
 			expect: func(svc *mocks.MockIdentityService, err error) {
-				svc.EXPECT().List(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+				svc.EXPECT().List(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 					Return(pagination.Page[service.Identity]{}, err)
 			},
 		}

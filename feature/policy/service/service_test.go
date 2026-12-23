@@ -65,6 +65,9 @@ var (
 	ada         = uuid.MustParse("5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b")
 	grace       = uuid.MustParse("6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c")
 
+	// readName is the action of reading the name of a policy, which the name filter of List checks.
+	readName = authz.NewAction("policy:read:name", "read", "policy:readFields")
+
 	errDB = errors.New("connection refused")
 )
 
@@ -145,6 +148,7 @@ func newRecords(lastBytes ...byte) []repository.PolicyRecord {
 	for i, lastByte := range lastBytes {
 		recs[i] = stored
 		recs[i].ID = uuid.UUID{15: lastByte}
+		recs[i].Name = fmt.Sprintf("policy-%d", lastByte)
 	}
 
 	return recs
@@ -693,7 +697,7 @@ func TestPolicyService_List_Pages(t *testing.T) {
 				},
 			).Maybe()
 
-			got, err := svc.List(t.Context(), actor, tt.offset, tt.limit)
+			got, err := svc.List(t.Context(), actor, ListFilter{}, tt.offset, tt.limit)
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
@@ -714,10 +718,78 @@ func TestPolicyService_List_TranslatesRecords(t *testing.T) {
 	svc, repo, _ := newTestService(t)
 	repo.EXPECT().ListAll(mock.Anything).Return([]repository.PolicyRecord{stored}, nil)
 
-	got, err := svc.List(t.Context(), actor, 0, 10)
+	got, err := svc.List(t.Context(), actor, ListFilter{}, 0, 10)
 	require.NoError(t, err)
 
 	assert.Equal(t, pagination.Page[Policy]{Items: []Policy{storedPolicy}}, got)
+}
+
+// TestPolicyService_List_Name checks that the name filter keeps only the policy with the name, and only if
+// the actor may read both the policy and its name. It checks the name of every readable policy, so that the
+// time it takes doesn't reveal whether the name exists.
+func TestPolicyService_List_Name(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		filter   string
+		readable []byte
+		// hidden is the readable policy whose name is hidden, or 0 for none.
+		hidden  byte
+		wantIDs []byte
+	}{
+		{name: "match", filter: "policy-4", readable: []byte{2, 4, 6}, wantIDs: []byte{4}},
+		{name: "no match", filter: "policy-9", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "other case", filter: "Policy-4", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "empty", filter: "", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "hidden policy", filter: "policy-3", readable: []byte{2, 4, 6}, wantIDs: []byte{}},
+		{name: "hidden name", filter: "policy-4", readable: []byte{2, 4, 6}, hidden: 4, wantIDs: []byte{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo, _ := newTestServiceWith(t, authorizer)
+			repo.EXPECT().ListAll(mock.Anything).Return(newRecords(1, 2, 3, 4, 5, 6, 7), nil)
+			decider.EXPECT().Can(actions.Read(), mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					return slices.Contains(tt.readable, resource.ID[15]), nil
+				},
+			).Times(7)
+			var checks []byte
+			decider.EXPECT().Can(readName, mock.Anything).RunAndReturn(
+				func(_ authz.Action, resource authz.Resource) (bool, error) {
+					checks = append(checks, resource.ID[15])
+					return resource.ID[15] != tt.hidden, nil
+				},
+			)
+			decider.EXPECT().Can(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+			decider.EXPECT().Hint(mock.Anything, mock.Anything).Return(true, nil).Maybe()
+
+			got, err := svc.List(t.Context(), actor, ListFilter{Name: &tt.filter}, 0, 5)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantIDs, idsOf(got.Items))
+			assert.False(t, got.HasMore)
+			// The filter checks the name of every readable policy once, and the row on the page is checked again.
+			assert.Equal(t, slices.Concat(tt.readable, tt.wantIDs), checks)
+		})
+	}
+}
+
+// TestPolicyService_List_NameFails checks that failing to decide on reading a policy's name is an error, never an
+// empty list.
+func TestPolicyService_List_NameFails(t *testing.T) {
+	t.Parallel()
+	errDecision := errors.New("policy failed")
+	authorizer, decider := newDeciding(t)
+	svc, repo, _ := newTestServiceWith(t, authorizer)
+	repo.EXPECT().ListAll(mock.Anything).Return([]repository.PolicyRecord{stored}, nil)
+	decider.EXPECT().Can(actions.Read(), storedResource).Return(true, nil)
+	decider.EXPECT().Can(readName, storedResource).Return(false, errDecision)
+
+	_, err := svc.List(t.Context(), actor, ListFilter{Name: &stored.Name}, 0, 5)
+
+	assert.ErrorIs(t, err, errDecision)
 }
 
 func TestPolicyService_List_ChecksContextBetweenRows(t *testing.T) {
@@ -734,7 +806,7 @@ func TestPolicyService_List_ChecksContextBetweenRows(t *testing.T) {
 		},
 	).Once()
 
-	_, err := svc.List(ctx, actor, 0, 5)
+	_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -1035,7 +1107,7 @@ func repoCalls() map[string]repoCall {
 		},
 		"list": func(ctx context.Context, svc *policyService, repo *mockRepo, _ *mockWriter, repoErr error) error {
 			repo.EXPECT().ListAll(mock.Anything).Return(nil, repoErr)
-			_, err := svc.List(ctx, actor, 0, 5)
+			_, err := svc.List(ctx, actor, ListFilter{}, 0, 5)
 			return err
 		},
 		"replace get": func(ctx context.Context, svc *policyService, repo *mockRepo, _ *mockWriter, repoErr error) error {
@@ -1157,7 +1229,7 @@ func TestPolicyService_AuthorizationFails(t *testing.T) {
 			return err
 		},
 		"list": func(svc *policyService) error {
-			_, err := svc.List(t.Context(), actor, 0, 5)
+			_, err := svc.List(t.Context(), actor, ListFilter{}, 0, 5)
 			return err
 		},
 		"replace": func(svc *policyService) error {

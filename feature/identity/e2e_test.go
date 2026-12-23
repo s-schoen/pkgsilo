@@ -596,6 +596,58 @@ func TestIdentities_DisplayNameOnly(t *testing.T) {
 		listed[1:])
 }
 
+// TestIdentities_ListByUsername checks that the username filter finds only an identity whose username the caller may
+// read:
+//
+//  1. Create ada with an API key, and grace: 201 for each.
+//  2. As admin, list by grace: grace alone. By Grace, by gra, by a username that nobody has and by an empty one: none.
+//  3. As ada, list by ada: ada. By grace, whom ada may not read: none.
+//  4. Add a policy that lets ada read identities and their displayName: 201. As ada, list by grace: still none,
+//     though ada now sees her in the list of all.
+//  5. Add a policy that lets ada read usernames: 201. As ada, list by grace: grace, without her hidden fields.
+func TestIdentities_ListByUsername(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	grace, _ := apptest.NewIdentity(api, "grace")
+
+	// 2. List as admin.
+	assert.Equal(t, []identity{grace}, listByUsername(api, "grace"))
+	for _, username := range []string{"Grace", "gra", "margaret", ""} {
+		assert.Empty(t, listByUsername(api, username), username)
+	}
+
+	// 3. List as ada.
+	assert.Equal(t, []identity{withActions(ada)}, listByUsername(asAda, "ada"))
+	assert.Empty(t, listByUsername(asAda, "grace"))
+
+	// 4. Read grace, but not her username.
+	addPolicy(t, api, `permit (
+		principal == Identity::"`+ada.ID.String()+`",
+		action in [Action::"identity:read", Action::"identity:read:displayName"],
+		resource is Identity
+	);`)
+	assert.Len(t, asAda.Get(identitiesPath).DecodeCollection[identity](http.StatusOK).Data, 3)
+	assert.Empty(t, listByUsername(asAda, "grace"))
+
+	// 5. Read her username.
+	addPolicy(t, api, `permit (
+		principal == Identity::"`+ada.ID.String()+`",
+		action == Action::"identity:read:username",
+		resource is Identity
+	);`)
+	assert.Equal(t,
+		[]identity{withActions(identity{ID: grace.ID, Username: grace.Username, DisplayName: grace.DisplayName})},
+		listByUsername(asAda, "grace"))
+}
+
+// listByUsername returns the identities that the username filter finds for the client.
+func listByUsername(api *apitest.Client, username string) []identity {
+	return api.Get(identitiesPath + "?username=" + username).DecodeCollection[identity](http.StatusOK).Data
+}
+
 // TestIdentities_ForbidOneField checks that a forbid on reading one field hides it, even where another
 // policy grants it:
 //
@@ -852,7 +904,8 @@ type identityPage struct {
 //
 //  1. Create ada with identity_create: ada, with its audit fields set by the server and every action allowed.
 //  2. Page through identity_list one identity at a time, from the first page on, copying each nextOffset into
-//     the next call: admin, whom apptest.New created, then ada on the last page, without a nextOffset.
+//     the next call: admin, whom apptest.New created, then ada on the last page, without a nextOffset. Find ada
+//     by her username: ada alone. Find a username that nobody has: none.
 //  3. Change ada's display name with identity_update: ada with the new display name and the same username.
 //  4. Get ada with identity_get, and through the API: ada as identity_update returned it.
 //  5. Create another identity named ada with identity_create: username_taken.
@@ -885,6 +938,9 @@ func TestIdentities_MCP(t *testing.T) {
 	assert.Equal(t, envelope.Visible("admin"), pages[0].Items[0].Username)
 	assert.Equal(t, new(1), pages[0].NextOffset)
 	assert.Equal(t, identityPage{Items: []identity{ada}}, pages[1])
+	assert.Equal(t, identityPage{Items: []identity{ada}},
+		mcp.Call("identity_list", `{"username":"ada"}`).Decode[identityPage]())
+	mcp.Call("identity_list", `{"username":"grace"}`).AssertOutput(`{"items":[]}`)
 
 	// 3. Update.
 	updated := mcp.Call("identity_update", `{"id":"`+ada.ID.String()+`","displayName":"Countess of Lovelace"}`).

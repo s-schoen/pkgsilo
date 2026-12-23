@@ -146,11 +146,24 @@ func TestTools_List(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mcp, svc := newTestClient(t)
-			svc.EXPECT().List(mock.Anything, apitest.Actor, tt.offset, tt.limit).Return(tt.page, nil)
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, tt.offset, tt.limit).Return(tt.page, nil)
 
 			mcp.Call("policy_list", tt.args).AssertOutput(tt.want)
 		})
 	}
+}
+
+// TestTools_List_Name checks that policy_list passes the name to the service, even an empty one.
+func TestTools_List_Name(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Name: new("administrators")}, 0, 50).
+		Return(pagination.Page[service.Policy]{Items: []service.Policy{administrators}}, nil)
+	svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Name: new("")}, 0, 50).
+		Return(pagination.Page[service.Policy]{}, nil)
+
+	mcp.Call("policy_list", `{"name":"administrators"}`).AssertOutput(`{"items":[` + administratorsJSON + `]}`)
+	mcp.Call("policy_list", `{"name":""}`).AssertOutput(`{"items":[]}`)
 }
 
 func TestTools_Get(t *testing.T) {
@@ -392,7 +405,8 @@ func TestTools_ServiceErrors(t *testing.T) {
 		wantInternal     = func(r *mcptest.Result) { r.AssertInternalError() }
 
 		expectList = func(svc *mocks.MockPolicyService, err error) {
-			svc.EXPECT().List(mock.Anything, apitest.Actor, 0, 50).Return(pagination.Page[service.Policy]{}, err)
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{}, 0, 50).
+				Return(pagination.Page[service.Policy]{}, err)
 		}
 		expectGet = func(svc *mocks.MockPolicyService, err error) {
 			svc.EXPECT().Get(mock.Anything, apitest.Actor, readIdentities.ID).Return(service.Policy{}, err)

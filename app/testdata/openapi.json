@@ -66,9 +66,17 @@
           "Groups"
         ],
         "summary": "List groups",
-        "description": "Lists the groups that the caller may read, oldest first. The others are left out, as if they didn't exist. With member, it lists only the groups that the identity is a member of and whose members the caller may read too; an identity that the caller may not read, or that doesn't exist, is a member of none.",
+        "description": "Lists the groups that the caller may read, oldest first. The others are left out, as if they didn't exist. With name, it lists only the group with exactly that name, if the caller may read its name. With member, it lists only the groups that the identity is a member of and whose members the caller may read too; an identity that the caller may not read, or that doesn't exist, is a member of none. With both, a group must match both.",
         "operationId": "listGroups",
         "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "The exact name of the group to list.",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "member",
             "in": "query",
@@ -1779,9 +1787,17 @@
           "Identities"
         ],
         "summary": "List identities",
-        "description": "Lists the identities that the caller may read, oldest first. The others are left out, as if they didn't exist.",
+        "description": "Lists the identities that the caller may read, oldest first. The others are left out, as if they didn't exist. With username, it lists only the identity with exactly that username, if the caller may read its username.",
         "operationId": "listIdentities",
         "parameters": [
+          {
+            "name": "username",
+            "in": "query",
+            "description": "The exact username of the identity to list.",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "offset",
             "in": "query",
@@ -4481,9 +4497,17 @@
           "Policies"
         ],
         "summary": "List policies",
-        "description": "Lists the policies that the caller may read, oldest first. The others are left out, as if they didn't exist.",
+        "description": "Lists the policies that the caller may read, oldest first. The others are left out, as if they didn't exist. With name, it lists only the policy with exactly that name, if the caller may read its name.",
         "operationId": "listPolicies",
         "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "The exact name of the policy to list.",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "offset",
             "in": "query",

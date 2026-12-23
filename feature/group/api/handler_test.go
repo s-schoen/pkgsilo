@@ -108,6 +108,35 @@ func TestHandler_List_Empty(t *testing.T) {
 	api.Get("/groups").AssertCollection(`[]`, envelope.Pagination{Offset: 0, Limit: 50})
 }
 
+// TestHandler_List_Name checks that the name reaches the service exactly as sent, even one that no group can have,
+// which then matches nothing.
+func TestHandler_List_Name(t *testing.T) {
+	t.Parallel()
+	for query, want := range map[string]string{
+		"name=ada": "ada", "name=Not%20a%0Aname": "Not a\nname", "name=": "",
+	} {
+		t.Run(query, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().List(mock.Anything, apitest.Actor, service.ListFilter{Name: &want}, 0, 50).
+				Return(pagination.Page[service.Group]{}, nil)
+
+			api.For(t).Get("/groups?"+query).AssertCollection(`[]`, envelope.Pagination{Offset: 0, Limit: 50})
+		})
+	}
+}
+
+func TestHandler_List_NameAndMember(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	filter := service.ListFilter{Name: new("maintainers"), Member: new(apitest.Actor)}
+	svc.EXPECT().List(mock.Anything, apitest.Actor, filter, 0, 50).
+		Return(pagination.Page[service.Group]{Items: []service.Group{maintainers}}, nil)
+
+	api.Get("/groups?name=maintainers&member=me").
+		AssertCollection(`[`+maintainersJSON+`]`, envelope.Pagination{Offset: 0, Limit: 50})
+}
+
 func TestHandler_List_Member(t *testing.T) {
 	t.Parallel()
 	member := uuid.MustParse("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f")

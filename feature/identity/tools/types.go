@@ -9,6 +9,7 @@ import (
 	validation "github.com/go-ozzo/ozzo-validation/v4"
 
 	"pkgsilo/core/envelope"
+	"pkgsilo/core/mcpserver"
 	"pkgsilo/feature/identity/service"
 )
 
@@ -18,6 +19,19 @@ type WhoamiInput struct{}
 // Validate reports no error: there's nothing to validate.
 func (WhoamiInput) Validate() error {
 	return nil
+}
+
+// ListInput is the input of identity_list: the page, and an optional username. Its Validate is mcpserver.ListInput's,
+// since any username can be looked up.
+type ListInput struct {
+	mcpserver.ListInput
+
+	// Username is nil if the call leaves it out.
+	Username *string `json:"username,omitempty" jsonschema:"The exact username of an identity, to list only that one. Leave it out to list every identity."`
+}
+
+func (in ListInput) toFilter() service.ListFilter {
+	return service.ListFilter{Username: in.Username}
 }
 
 // GetInput is the input of identity_get.
