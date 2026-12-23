@@ -80,6 +80,21 @@ describe("createGroupsHandlers", () => {
     expect(byMe.data.data.map(({ id }) => id)).toEqual(groupsOf(adminId).map(({ id }) => id));
   });
 
+  it("finds a group by its exact name, and only among a member's groups with both", async () => {
+    const other = fixedGroups.find(({ id }) => !groupsOf(adminId).some((group) => group.id === id));
+
+    const found = await listGroups({ name: maintainers.name });
+
+    expect(found.data.data.map(({ id }) => id)).toEqual([maintainers.id]);
+    expect((await listGroups({ name: "maintain" })).data.data).toEqual([]);
+    expect((await listGroups({ name: "" })).data.data).toEqual([]);
+    expect(
+      (await listGroups({ name: administrators.name, member: "me" })).data.data.map(({ id }) => id),
+    ).toEqual([administrators.id]);
+    expect(other).toBeDefined();
+    expect((await listGroups({ name: other?.name, member: "me" })).data.data).toEqual([]);
+  });
+
   it("answers an unknown member with an empty page, and an invalid one with 400", async () => {
     expect((await listGroups({ member: unknownId })).data.data).toEqual([]);
     expect(await errorOf(listGroups({ member: "someone" }))).toMatchObject({

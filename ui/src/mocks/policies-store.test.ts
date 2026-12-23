@@ -66,7 +66,7 @@ describe("createPoliciesStore", () => {
     expect(store.list({ offset: 0, limit: 100 }).data).toEqual(fixedPolicies);
   });
 
-  it("lists a page in the order of creation, with only the visible ones", () => {
+  it("lists a page in the order of creation, with only the visible ones and the name", () => {
     const store = storeOf();
 
     expect(store.list({ offset: 1, limit: 1 })).toEqual({
@@ -74,6 +74,9 @@ describe("createPoliciesStore", () => {
       pagination: { offset: 1, limit: 1, nextOffset: null },
     });
     expect(store.list(page, ({ id }) => id === dev.id).data).toEqual([dev]);
+    expect(store.list(page, undefined, ops.name).data).toEqual([ops]);
+    expect(store.list(page, ({ id }) => id === dev.id, ops.name).data).toEqual([]);
+    expect(store.list(page, undefined, "missing").data).toEqual([]);
   });
 
   it("gets a policy, and answers a missing one with policy-not-found", () => {

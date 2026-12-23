@@ -22,7 +22,9 @@ const fields = ["name", "source"] as const;
 // actor: every policy carries the actions that actor may do to it (allowedActions), a policy that
 // actor may not read answers like a missing one, a delete that it may not do 403, a write of a field
 // that it may not set fields-denied. They check in the API's order: the body, the policy, the
-// fields, then the source and the name's uniqueness, which the store checks.
+// fields, then the source and the name's uniqueness, which the store checks. ?name= keeps only the
+// policy with that name, as the API's filter does for an actor that may read the names, as every
+// persona may.
 export function createPoliciesHandlers(policies: PoliciesStore, actor: () => Actor) {
   const allows = (action: string, id?: string) => isAllowed(actor(), action, id);
   const withActions = (policy: PolicyResponse): PolicyResponse => ({
@@ -78,12 +80,15 @@ export function createPoliciesHandlers(policies: PoliciesStore, actor: () => Act
 
   return [
     http.get(collectionPath, ({ request }) => {
-      const page = parsePage(new URL(request.url));
+      const url = new URL(request.url);
+      const page = parsePage(url);
       if (!page.ok) {
         return problemResponse(page.problem);
       }
-      const { data, pagination } = policies.list(page.value, (policy) =>
-        allows("policy:read", policy.id),
+      const { data, pagination } = policies.list(
+        page.value,
+        (policy) => allows("policy:read", policy.id),
+        url.searchParams.get("name") ?? undefined,
       );
       return HttpResponse.json({ data: data.map(withActions), pagination });
     }),

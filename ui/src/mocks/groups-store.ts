@@ -18,13 +18,18 @@ export type MemberPage = { data: Array<MemberResponse>; pagination: Pagination }
 // them: the store checks them, as the API does, so they may be of any type.
 type GroupBody = Record<string, unknown>;
 
-export type GroupFilter = { member?: string; visible?: (group: GroupResponse) => boolean };
+export type GroupFilter = {
+  name?: string;
+  member?: string;
+  visible?: (group: GroupResponse) => boolean;
+};
 
 // The groups and their members, as the API stores them, in the order of creation and of adding.
 // Who may do what, the handlers check (groups-handlers.ts).
 export type GroupsStore = {
-  // A page of the groups, oldest first: with member, only the groups that the identity with this
-  // id is a member of; with visible, only those that it keeps, before the page is cut.
+  // A page of the groups, oldest first: with name, only the group with exactly that name; with
+  // member, only the groups that the identity with this id is a member of; with visible, only
+  // those that it keeps, before the page is cut.
   list: (page: PageRequest, filter?: GroupFilter) => GroupPage;
   get: (id: string) => StoreResult<GroupResponse>;
   // The problem of an invalid body of a create or replace (partial false) or of a merge patch
@@ -149,9 +154,12 @@ export function createGroupsStore(options: GroupsStoreOptions): GroupsStore {
   };
 
   return {
-    list: (page, { member, visible = () => true } = {}) => {
+    list: (page, { name, member, visible = () => true } = {}) => {
       const all = [...groups.values()].filter(
-        (group) => (member === undefined || isMember(group.id, member)) && visible(group),
+        (group) =>
+          (name === undefined || group.name === name) &&
+          (member === undefined || isMember(group.id, member)) &&
+          visible(group),
       );
       return pageOf(
         all.map((group) => ({ ...group })),

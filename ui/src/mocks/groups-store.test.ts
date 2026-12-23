@@ -123,6 +123,15 @@ describe("createGroupsStore", () => {
       expect(store.list(page, { member: otherIdentityId }).data).toEqual([]);
     });
 
+    it("lists only the group with the name, and the member if both are given", () => {
+      const store = storeOf();
+
+      expect(store.list(page, { name: ops.name }).data).toEqual([ops]);
+      expect(store.list(page, { name: "missing" }).data).toEqual([]);
+      expect(store.list(page, { name: ops.name, member: identityId }).data).toEqual([ops]);
+      expect(store.list(page, { name: dev.name, member: identityId }).data).toEqual([]);
+    });
+
     it("leaves out the groups that visible doesn't keep, before paging", () => {
       const store = storeOf();
 

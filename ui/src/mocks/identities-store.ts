@@ -14,7 +14,9 @@ export type IdentityPage = { data: Array<IdentityResponse>; pagination: Paginati
 type IdentityBody = Record<string, unknown>;
 
 export type IdentitiesStore = {
-  list: (page: { offset: number; limit: number }) => IdentityPage;
+  // A page of the identities, oldest first: with username, only the one with exactly that
+  // username, before the page is cut.
+  list: (page: { offset: number; limit: number }, username?: string) => IdentityPage;
   get: (id: string) => StoreResult<IdentityResponse>;
   create: (body: IdentityBody) => StoreResult<IdentityResponse>;
   replace: (id: string, body: IdentityBody) => StoreResult<IdentityResponse>;
@@ -128,8 +130,10 @@ export function createIdentitiesStore(options: IdentitiesStoreOptions): Identiti
   };
 
   return {
-    list: ({ offset, limit }) => {
-      const all = [...identities.values()];
+    list: ({ offset, limit }, username) => {
+      const all = [...identities.values()].filter(
+        (identity) => username === undefined || identity.username === username,
+      );
       const next = offset + limit;
       return {
         data: all.slice(offset, next).map((identity) => ({ ...identity })),
