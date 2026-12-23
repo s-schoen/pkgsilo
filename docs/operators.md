@@ -409,6 +409,41 @@ The older version can't revert them, since it doesn't have them, so use the newe
 With the Debian package, [Go back to an older package](#go-back-to-an-older-package) has the commands.
 Restoring a backup from before the upgrade works as well, and loses what changed since.
 
+## Change log
+
+pkgsilo logs every change as one JSON line at info level once it's committed, so that the logs tell who changed what, and when.
+A change that is denied or fails logs no such line, nor does one that writes nothing, such as publishing a package into a distribution that already holds it.
+A `PUT` or `PATCH` with the values that an object already has logs one, since it updates `updatedBy`, except on a signing key.
+Keep the logs for as long as you need that history: pkgsilo stores only the current state.
+
+| `msg` | Attributes besides `identity_id` |
+| --- | --- |
+| `created identity`, `changed identity`, `deleted identity` | `target_identity_id`, `username` |
+| `created administrator` (`pkgsilo identity create --admin`) | `target_identity_id`, `username`, `group_id`, `group_name`, and `policy_source` if it wrote the policy |
+| `set password`, `deleted password` | `target_identity_id` |
+| `created api key`, `deleted api key` | `target_identity_id`, `target_api_key_id`, `name` |
+| `created group`, `changed group`, `deleted group` | `group_id`, `name` |
+| `added group member`, `removed group member` | `group_id`, `name`, `target_identity_id` |
+| `created policy`, `changed policy`, `deleted policy` | `policy_id`, `name`, `source` (missing if a change left it alone) |
+| `created repository`, `changed repository` | `repository_id`, `name`, `signing_key_id` (`none` without one) |
+| `deleted repository` | `repository_id`, `name` |
+| `created distribution`, `deleted distribution` | `repository_id`, `name` (the repository's), `distribution` |
+| `uploaded package` | `repository_id`, `package_id`, `name`, `version`, `architecture` |
+| `published package`, `unpublished package` | those, and `distribution` |
+| `deleted package` | those of `uploaded package`, and `distributions`, which it was published in |
+| `generated signing key`, `imported signing key`, `deleted signing key` | `signing_key_id`, `fingerprint` |
+| `changed signing key` | those, and `name` |
+| `changed signing key expiry` | those of `generated signing key`, and `expires_at` (`never` without one) |
+
+- `identity_id` is who made the change.
+  The nil UUID, `00000000-0000-0000-0000-000000000000`, is pkgsilo itself, as for the `pkgsilo identity` commands, which log to stderr.
+- A request's lines share its `request_id` with the `request` line, which has the client's address.
+- Publishing several packages at once logs one line per package.
+- Policy lines hold the whole source of the policy, so whoever reads the logs can read the policies.
+  Passwords, API keys and private keys are never logged.
+- Who published a package into a distribution, and when, is also stored, and shown on the package's page and in `publications` of the API.
+  Both are unknown (`null`) for packages published before pkgsilo recorded them.
+
 ## Signing key secret
 
 The private signing keys are stored encrypted, under a key derived from `SIGNING_KEY_SECRET`, which is required.
