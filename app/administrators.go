@@ -105,7 +105,7 @@ func CheckAdministratorsPolicy(ctx context.Context, db *sqlx.DB) error {
 // serialization failure, if another transaction changes the group or the policy at the same time. An error leaves
 // nothing behind, so that the caller can try again.
 //
-// It logs the administrator to logger, with the group, and with the source of the policy if it wrote that.
+// It logs the administrator to logger, with the group's ID, and with the source of the policy if it wrote that.
 func CreateAdministrator(
 	ctx context.Context, db *sqlx.DB, in identityservice.IdentityInput, password string, replaceEdited bool,
 	logger *slog.Logger,
@@ -145,8 +145,8 @@ func CreateAdministrator(
 	if err := tx.Commit(); err != nil {
 		return CreatedAdministrator{}, fmt.Errorf("commit transaction: %w", err)
 	}
-	attrs := append(systemLogAttrs(identityID), "username", in.Username, "group_id", group.ID.String(),
-		"group_name", group.Name.Value)
+	// Without the group's name, which may hold characters that garble the terminal that the log goes to.
+	attrs := append(systemLogAttrs(identityID), "username", in.Username, "group_id", group.ID.String())
 	if found.granted == nil {
 		attrs = append(attrs, "policy_source", administratorsSource(group.ID))
 	}

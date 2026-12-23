@@ -293,13 +293,14 @@ func TestRun_IdentityCreate_Admin(t *testing.T) {
 	assert.Equal(t, "Created the identity ada in the group \"administrators\".\n", stdout)
 	assert.Empty(t, assertLogged(t, stderr, "created administrator", "ada"))
 
-	_, err := openDatabase(t, dbURL).ExecContext(t.Context(), `UPDATE groups SET name = 'Site admins'`)
+	_, err := openDatabase(t, dbURL).ExecContext(t.Context(), `UPDATE groups SET name = $1`, "Site \u202eadmins")
 	require.NoError(t, err)
 	code, stdout, stderr = runIdentity(t, strings.NewReader(testPassword),
 		"create", "grace", "--admin", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "Created the identity grace in the group \"Site admins\".\n", stdout)
+	assert.Equal(t, "Created the identity grace in the group \"Site \\u202eadmins\".\n", stdout)
 	assert.Empty(t, assertLogged(t, stderr, "created administrator", "grace"))
+	assert.NotContains(t, stderr, "\u202e", "the log must not garble the terminal")
 
 	code, _, stderr = runIdentity(t, strings.NewReader(testPassword), "create", "bot", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
