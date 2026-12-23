@@ -419,7 +419,7 @@ Keep the logs for as long as you need that history: pkgsilo stores only the curr
 | `msg` | Attributes besides `identity_id` |
 | --- | --- |
 | `created identity`, `changed identity`, `deleted identity` | `target_identity_id`, `username` |
-| `created administrator` (`pkgsilo identity create --admin`) | `target_identity_id`, `username`, `group_id`, `group_name`, and `policy_source` if it wrote the policy |
+| `created administrator` (`pkgsilo identity create --admin`) | `target_identity_id`, `username`, `group_id`, and `policy_source` if it wrote the policy |
 | `set password`, `deleted password` | `target_identity_id` |
 | `created api key`, `deleted api key` | `target_identity_id`, `target_api_key_id`, `name` |
 | `created group`, `changed group`, `deleted group` | `group_id`, `name` |
