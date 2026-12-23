@@ -475,6 +475,7 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
 - [`pkgsilo identity disable <username>` and `pkgsilo identity enable <username>`](#the-identity-commands) do the same from the command line, also when nobody can log in anymore.
 - In the web UI, the ⋯ menu of an identity's page disables and enables it, except for the signed-in identity's own.
   The page of a disabled identity says so, and since when.
+  The list of identities and a group's members mark who is disabled, and the list filters by status: `/identities?status=disabled` shows the disabled ones.
 - Disabling ends the identity's sessions for good.
   Its password, API keys and group memberships stay, and work again once it's enabled.
 - The action is `identity:update:disabled`, which the group `identity:update` includes: a policy that lets identities edit all of themselves or others lets them disable and enable them too.

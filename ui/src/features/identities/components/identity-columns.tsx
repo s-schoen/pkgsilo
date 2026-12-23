@@ -2,6 +2,8 @@ import IconAt from "@tabler/icons-react/icons/IconAt";
 import IconBox from "@tabler/icons-react/icons/IconBox";
 import IconClock from "@tabler/icons-react/icons/IconClock";
 import IconUser from "@tabler/icons-react/icons/IconUser";
+import IconUserCheck from "@tabler/icons-react/icons/IconUserCheck";
+import IconUserOff from "@tabler/icons-react/icons/IconUserOff";
 
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatRelativeTime } from "@/components/ui/relative-time";
@@ -21,8 +23,26 @@ import type {
   DataTablePreview,
 } from "@/components/ui/data-table";
 
-// The select filters that the list keeps in the URL, by their columns' ids: ?createdBy=<id>,<id>.
-export const IDENTITY_FILTERS = ["createdBy"] as const;
+// The select filters that the list keeps in the URL, by their columns' ids:
+// ?status=disabled&createdBy=<id>,<id>.
+export const IDENTITY_FILTERS = ["status", "createdBy"] as const;
+
+// The values of the status filter.
+type IdentityStatus = "active" | "disabled";
+
+const statusOptions = [
+  { value: "active", label: m.identityActive, icon: IconUserCheck },
+  { value: "disabled", label: m.identityDisabled, icon: IconUserOff },
+] satisfies Array<DataTableOption & { value: IdentityStatus }>;
+
+// The status of an identity, or undefined if the actor can't read whether it's disabled, which
+// neither value of the filter matches.
+function identityStatus({ disabled }: IdentityResponse): IdentityStatus | undefined {
+  if (disabled === undefined) {
+    return undefined;
+  }
+  return disabled ? "disabled" : "active";
+}
 
 // The identities of the list by their ids, which resolve a createdBy to its identity.
 export type IdentitiesById = ReadonlyMap<string, IdentityResponse>;
@@ -89,8 +109,9 @@ export function compareNames(left: string, right: string): number {
 }
 
 // The columns of the list: the avatar, the name as the title (with a badge on the signed-in
-// identity's), and chips for the username, the creator and the last change. Created only orders
-// the rows. The creator's chip previews the creator; the change's previews its date and time.
+// identity's and on a disabled one's), and chips for the username, the creator and the last change.
+// Status only filters the rows, and Created only orders them. The creator's chip previews the
+// creator; the change's previews its date and time.
 export function identityColumns({
   byId,
   currentId,
@@ -111,8 +132,19 @@ export function identityColumns({
       sortFn: (left, right, columnId) =>
         compareNames(String(left.getValue(columnId)), String(right.getValue(columnId))),
       cell: ({ row }) => (
-        <IdentityTitle name={identityName(row.original)} isYou={row.original.id === currentId} />
+        <IdentityTitle
+          name={identityName(row.original)}
+          isYou={row.original.id === currentId}
+          isDisabled={row.original.disabled === true}
+        />
       ),
+    },
+    {
+      id: "status",
+      accessorFn: identityStatus,
+      meta: { label: m.identityStatus, filterVariant: "select", options: statusOptions },
+      enableGlobalFilter: false,
+      enableSorting: false,
     },
     {
       id: "username",

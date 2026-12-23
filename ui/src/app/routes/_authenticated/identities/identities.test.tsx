@@ -224,6 +224,47 @@ describe("/identities", () => {
     });
   });
 
+  it("marks only the disabled identities", async () => {
+    // hidden's disabled can't be read.
+    stored = [{ ...ada, disabled: false }, { ...grace, disabled: true }, hidden];
+    server.use(...signedIn(), listIdentities());
+    renderRoute("/identities");
+
+    await findRows();
+    expect(within(rowOf(grace.id)).getByText(m.identityDisabled())).toBeInTheDocument();
+    expect(within(rowOf(ada.id)).queryByText(m.identityDisabled())).not.toBeInTheDocument();
+    expect(within(rowOf(hidden.id)).queryByText(m.identityDisabled())).not.toBeInTheDocument();
+  });
+
+  it("filters by status and keeps the filter in the URL", async () => {
+    // hidden's disabled can't be read, so neither value matches it.
+    stored = [{ ...ada, disabled: false }, { ...grace, disabled: true }, hidden];
+    server.use(...signedIn(), listIdentities());
+    const user = userEvent.setup();
+    const { router } = renderRoute("/identities");
+    const rowIds = async () => (await findRows()).map((row) => row.getAttribute("data-row-id"));
+
+    await findRows();
+    await user.click(screen.getByRole("button", { name: m.dataTableFilters() }));
+    await user.click(await screen.findByRole("option", { name: m.identityDisabled() }));
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ status: "disabled" });
+    });
+    expect(await rowIds()).toEqual([grace.id]);
+
+    await router.navigate({ to: "/identities", search: { status: "active" } });
+    await waitFor(async () => {
+      expect(await rowIds()).toEqual([ada.id]);
+    });
+
+    await router.navigate({ to: "/identities", search: { status: "active,disabled" } });
+    await waitFor(async () => {
+      expect(await rowIds()).toEqual([ada.id, grace.id]);
+    });
+  });
+
   it("keeps the search in the URL, leaving the default order out", async () => {
     server.use(...signedIn(), listIdentities());
     const user = userEvent.setup();

@@ -26,7 +26,7 @@ export function memberName(member: MemberResponse, byId: IdentitiesById): string
 }
 
 // The columns of the members tab: the identity's avatar, its name as the title (with a badge on the
-// signed-in identity's), and chips for its username, who added it and when. The rows are in
+// signed-in identity's and on a disabled one's), and chips for its username, who added it and when. The rows are in
 // memberSorting's order, which the tab doesn't let the user change. byId resolves the members'
 // identities and who added them; currentId is the signed-in identity's.
 export function memberColumns({
@@ -50,6 +50,7 @@ export function memberColumns({
         <IdentityTitle
           name={memberName(row.original, byId)}
           isYou={memberKey(row.original) === currentId}
+          isDisabled={byId.get(memberKey(row.original))?.disabled === true}
         />
       ),
     },

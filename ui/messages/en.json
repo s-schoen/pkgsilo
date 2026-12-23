@@ -189,6 +189,8 @@
   "identityCreateForbidden": "You may not create identities.",
   "identitiesEmpty": "No identities yet.",
   "identityActions": "Identity actions",
+  "identityStatus": "Status",
+  "identityActive": "Active",
   "identityDisabled": "Disabled",
   "identityDisabledAt": "Disabled",
   "identityDisable": "Disable…",

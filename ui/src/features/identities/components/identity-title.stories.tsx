@@ -8,14 +8,15 @@ const text = { name: "Ada Lovelace", long: "Ada Lovelace, Countess of Lovelace "
 
 const meta = preview.meta({
   component: IdentityTitle,
-  args: { name: text.name, isYou: false },
+  args: { name: text.name, isYou: false, isDisabled: false },
 });
 
-// Another identity's name.
+// Another, enabled identity's name.
 export const Default = meta.story({
   play: async ({ canvas }) => {
     await expect(canvas.getByText(text.name)).toBeVisible();
     await expect(canvas.queryByText(m.identityYou())).not.toBeInTheDocument();
+    await expect(canvas.queryByText(m.identityDisabled())).not.toBeInTheDocument();
   },
 });
 
@@ -27,9 +28,26 @@ export const You = meta.story({
   },
 });
 
-// A long name ends in an ellipsis and keeps the badge in view.
+// A disabled identity's name, with the badge.
+export const Disabled = meta.story({
+  args: { isDisabled: true },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(m.identityDisabled())).toBeVisible();
+  },
+});
+
+// The signed-in identity's name while it's disabled, with both badges.
+export const YouDisabled = meta.story({
+  args: { isYou: true, isDisabled: true },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(m.identityYou())).toBeVisible();
+    await expect(canvas.getByText(m.identityDisabled())).toBeVisible();
+  },
+});
+
+// A long name ends in an ellipsis and keeps the badges in view.
 export const LongName = meta.story({
-  args: { name: text.long, isYou: true },
+  args: { name: text.long, isYou: true, isDisabled: true },
   decorators: [
     (Story) => (
       <div style={{ inlineSize: "16rem", overflow: "hidden" }}>
@@ -39,16 +57,18 @@ export const LongName = meta.story({
   ],
   play: async ({ canvas }) => {
     await expect(canvas.getByText(m.identityYou())).toBeVisible();
+    await expect(canvas.getByText(m.identityDisabled())).toBeVisible();
     const name = canvas.getByText(text.long.trim(), { normalizer: (s) => s.trim() });
     await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
   },
 });
 
-// The badge in German.
-export const YouGerman = meta.story({
-  args: { isYou: true },
+// The badges in German.
+export const German = meta.story({
+  args: { isYou: true, isDisabled: true },
   globals: { locale: "de" },
   play: async ({ canvas }) => {
     await expect(canvas.getByText(m.identityYou({}, { locale: "de" }))).toBeVisible();
+    await expect(canvas.getByText(m.identityDisabled({}, { locale: "de" }))).toBeVisible();
   },
 });
