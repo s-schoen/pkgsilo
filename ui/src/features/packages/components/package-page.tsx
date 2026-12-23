@@ -35,10 +35,11 @@ const route = getRouteApi("/_authenticated/repositories/$id_/packages/$packageId
 
 // A package's page, at /repositories/<id>/packages/<packageId>, from repositoriesCollection and
 // repositoryPackagesCollection, which the route's loader has loaded: its name and version as the
-// title, its summary and description below it, its distributions, its dependencies, and its
-// properties in the sidebar. A package or a repository that isn't there, since it doesn't exist or the actor can't
-// read it, is a page that doesn't exist. The breadcrumbs lead to the repositories, where the actor
-// may list them, and to the repository's page, which opens on its Packages tab.
+// title, its summary and description below it, its distributions, its dependencies where the actor
+// may read them, and its properties in the sidebar. A package or a repository that isn't there,
+// since it doesn't exist or the actor can't read it, is a page that doesn't exist. The breadcrumbs
+// lead to the repositories, where the actor may list them, and to the repository's page, which opens
+// on its Packages tab.
 export function PackagePage() {
   const { id, packageId } = route.useParams();
   const { canRead } = usePackagePermissions();
@@ -82,7 +83,8 @@ type PackageDetailsProps = {
 function PackageDetails({ repository, pkg, onDeletingChange }: PackageDetailsProps) {
   const repositoryPermissions = useRepositoryPermissions();
   const { canReadDistributions } = repositoryPermissions.of(repository);
-  const { canDelete, canDownload, canPublish, canUnpublish } = usePackagePermissions().of(pkg);
+  const { canDelete, canReadDependencies, canDownload, canPublish, canUnpublish } =
+    usePackagePermissions().of(pkg);
   const descriptionId = useId();
   const distributionsId = useId();
   const dependenciesId = useId();
@@ -158,12 +160,14 @@ function PackageDetails({ repository, pkg, onDeletingChange }: PackageDetailsPro
             />
           </section>
         )}
-        <section className={styles.section} aria-labelledby={dependenciesId}>
-          <h2 id={dependenciesId} className={styles.heading}>
-            {m.packageDependencies()}
-          </h2>
-          <PackageDependencies repositoryId={repository.id} packageId={pkg.id} />
-        </section>
+        {canReadDependencies && (
+          <section className={styles.section} aria-labelledby={dependenciesId}>
+            <h2 id={dependenciesId} className={styles.heading}>
+              {m.packageDependencies()}
+            </h2>
+            <PackageDependencies repositoryId={repository.id} packageId={pkg.id} />
+          </section>
+        )}
       </DetailLayout>
     </>
   );

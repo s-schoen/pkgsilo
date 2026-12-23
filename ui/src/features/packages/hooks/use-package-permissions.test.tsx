@@ -15,6 +15,7 @@ const hello: PackageResponse = {
 
 const nothing = {
   canDelete: false,
+  canReadDependencies: false,
   canDownload: false,
   canPublish: false,
   canUnpublish: false,
@@ -60,6 +61,7 @@ describe("usePackagePermissions", () => {
 
   it.each([
     ["package:delete", { canDelete: true }],
+    ["package:readDependencies", { canReadDependencies: true }],
     ["package:download", { canDownload: true }],
     ["package:publish", { canPublish: true }],
     ["package:unpublish", { canUnpublish: true }],
