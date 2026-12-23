@@ -311,6 +311,8 @@ It's off by default, because browsers remember it and apply it to every port of 
 pkgsilo keeps its objects in PostgreSQL and the files of the packages in the directory `STORAGE_DIR`, which is required.
 
 - pkgsilo creates the directory if it's missing and refuses to start unless it can write in it.
+- `GET /api/v1/health` checks this too, by creating and removing an empty file in the subdirectory `tmp`: it answers 503 with the component `storage` as `unhealthy` when that fails or takes longer than 2 seconds, and the log has the cause.
+  A full disk usually goes unnoticed, since an empty file still fits, so monitor the free space separately.
 - Both images set `STORAGE_DIR=/var/lib/pkgsilo`, owned by user and group 65532, the user the images run as, and declare no volume.
   Mount a named volume there, such as `-v pkgsilo-data:/var/lib/pkgsilo`, which takes the directory's owner from the image, or a host directory owned by 65532 (`chown -R 65532:65532 <dir>`).
   Without a mount, the packages live in the container and are lost with it.

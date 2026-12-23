@@ -122,7 +122,7 @@ func NewHandler(
 ) http.Handler {
 	authorizer := authz.New(db, meterProvider, tracerProvider)
 	owners := authz.NewOwners(db, identityservice.Actions().Read())
-	health := healthservice.NewHealthService(healthrepo.NewPostgresHealthRepository(db))
+	health := newHealthService(db, storage)
 	identities := identityservice.NewIdentityService(identityrepo.NewPostgresIdentityRepository(db), authorizer)
 	groups := groupservice.NewGroupService(grouprepo.NewPostgresGroupRepository(db), authorizer)
 	apiKeys := apikeyservice.NewAPIKeyService(apikeyrepo.NewPostgresAPIKeyRepository(db), authorizer, owners,
@@ -190,6 +190,12 @@ func NewHandler(
 	mountUI(r)
 
 	return r
+}
+
+// newHealthService returns the health service that checks db and storage.
+func newHealthService(db *sqlx.DB, storage Storage) healthservice.HealthService {
+	return healthservice.NewHealthService(healthrepo.NewPostgresHealthRepository(db),
+		healthrepo.NewBlobStorageRepository(storage.Files))
 }
 
 // mountPackages mounts the routes of packages on r: those on the packages of one repository, and the overview of the
