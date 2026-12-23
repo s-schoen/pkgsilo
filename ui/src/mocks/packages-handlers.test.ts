@@ -79,6 +79,7 @@ function fileOf(size: number, fill = 1) {
 
 const everyPackageAction = [
   "package:delete",
+  "package:readDependencies",
   "package:download",
   "package:publish",
   "package:unpublish",
@@ -91,7 +92,7 @@ describe("createPackagesHandlers", () => {
     serveAs(admin);
   });
 
-  it("answers a package's dependencies to whoever may read it, none for one that states none", async () => {
+  it("answers a package's dependencies to whoever may read them, none for one that states none", async () => {
     serveAs(reader);
 
     const stated = await getPackageDependencies(internal.id, hello.id);
@@ -128,6 +129,7 @@ describe("createPackagesHandlers", () => {
     });
     expect(response.data.data[0].allowedActions).toEqual([
       "package:delete",
+      "package:readDependencies",
       "package:download",
       "package:publish",
     ]);
@@ -210,7 +212,12 @@ describe("createPackagesHandlers", () => {
     expect(rpm.data.data).toMatchObject({
       filename: "upload-1.0-7.x86_64.rpm",
       distributions: [],
-      allowedActions: ["package:delete", "package:download", "package:publish"],
+      allowedActions: [
+        "package:delete",
+        "package:readDependencies",
+        "package:download",
+        "package:publish",
+      ],
     });
   });
 
@@ -350,6 +357,7 @@ describe("createPackagesHandlers", () => {
     serveAs(actor);
 
     expect((await getPackage(internal.id, hello.id)).data.data.allowedActions).toEqual([
+      "package:readDependencies",
       "package:download",
     ]);
     expect((await fetch(getDownloadPackageUrl(internal.id, hello.id))).status).toBe(200);

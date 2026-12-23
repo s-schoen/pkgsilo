@@ -437,6 +437,7 @@ func TestHandler_Dependencies_Errors(t *testing.T) {
 	}{
 		"repository not found": {err: service.ErrRepositoryNotFound, want: repositoryNotFoundProblem},
 		"package not found":    {err: service.ErrPackageNotFound, want: packageNotFoundProblem},
+		"denied":               {err: authz.ErrDenied, want: forbiddenProblem},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

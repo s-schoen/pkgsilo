@@ -64,16 +64,21 @@ var (
 	errDistributionNotFound = mcpserver.DefineError("distribution_not_found",
 		"The repository has no distribution with this name, or the policies do not allow you to read its "+
 			"distributions.")
+	errForbidden = mcpserver.DefineError("forbidden", "The policies do not allow this action.")
 )
 
 // The actions that a package's allowedActions can hold, all of which the administrators group allows, written out
 // independently of the code: clients rely on their names. package:publish needs a distribution in the repository,
 // and package:unpublish one that holds the package.
 var (
-	unpublishedActions = []packageapi.PackageAction{"package:delete", "package:download"}
-	publishableActions = []packageapi.PackageAction{"package:delete", "package:download", "package:publish"}
-	allActions         = []packageapi.PackageAction{
-		"package:delete", "package:download", "package:publish", "package:unpublish",
+	unpublishedActions = []packageapi.PackageAction{
+		"package:delete", "package:readDependencies", "package:download",
+	}
+	publishableActions = []packageapi.PackageAction{
+		"package:delete", "package:readDependencies", "package:download", "package:publish",
+	}
+	allActions = []packageapi.PackageAction{
+		"package:delete", "package:readDependencies", "package:download", "package:publish", "package:unpublish",
 	}
 )
 
@@ -354,9 +359,12 @@ func addPolicy(t *testing.T, api *apitest.Client, source string) {
 //     those on rpmlib. package_list_dependencies returns the same.
 //  3. As ada, an identity outside the administrators group that may read debs, but no package in it, get the
 //     dependencies of hello: package-not-found, and package_not_found from the tool.
-//  4. Let ada read the packages in debs, but none of their fields, and not download them. Get the dependencies of
-//     hello: the same as admin's.
-//  5. Get the dependencies of a package that doesn't exist: package-not-found.
+//  4. Let ada read the packages, but none of their fields. Get toolbox: only its ID, and no action allowed. Get its
+//     dependencies: 403, and forbidden from the tool, since toolbox provides itself, with the name, version and
+//     architecture that ada may not read. Those of hello: 403.
+//  5. Let ada read the dependencies of the packages in debs, but not download them. Get hello: only its ID, and
+//     package:readDependencies allowed. Get its dependencies: the same as admin's. Those of toolbox: 403.
+//  6. Get the dependencies of a package that doesn't exist: package-not-found.
 func TestPackages_Dependencies(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -381,6 +389,8 @@ func TestPackages_Dependencies(t *testing.T) {
 	// 2. Read.
 	helloPath := debs + "/" + hello.ID.String() + "/dependencies"
 	helloArgs := `{"repositoryId":"` + repositoryID + `","id":"` + hello.ID.String() + `"}`
+	toolboxArgs := `{"repositoryId":"` + rpms[len("/api/v1/repositories/"):len(rpms)-len("/packages")] +
+		`","id":"` + toolbox.ID.String() + `"}`
 	want := dependencies{Dependencies: envelope.Visible([]packageapi.DependencyGroupResponse{
 		{Kind: "depends", Items: []string{"libc6 (>= 2.34)", "default-mta | mail-transport-agent"}},
 		{Kind: "provides", Items: []string{"greeter (= 1.0)"}},
@@ -389,13 +399,16 @@ func TestPackages_Dependencies(t *testing.T) {
 	assert.Equal(t, want, apptest.MCP(t, api).Call("package_list_dependencies", helloArgs).Decode[dependencies]())
 	assert.Equal(t, dependencies{Dependencies: envelope.Visible([]packageapi.DependencyGroupResponse{})},
 		api.Get(debs + "/" + bare.ID.String() + "/dependencies").DecodeResource[dependencies](http.StatusOK))
-	ofToolbox := api.Get(rpms + "/" + toolbox.ID.String() + "/dependencies").
-		DecodeResource[dependencies](http.StatusOK).Dependencies.Value
+	toolboxPath := rpms + "/" + toolbox.ID.String() + "/dependencies"
+	ofToolbox := api.Get(toolboxPath).DecodeResource[dependencies](http.StatusOK).Dependencies.Value
 	require.NotEmpty(t, ofToolbox)
 	assert.Equal(t, packageapi.DependencyGroupResponse{Kind: "requires", Items: []string{
 		"/bin/sh", "/usr/bin/toolbox", "/usr/share/toolbox/data", "config(toolbox) = 2:3.1-2", "coreutils",
 		"greeting < 3", "grep", "hello >= 1:2.10", "shadow-utils",
 	}}, ofToolbox[0])
+	assert.Equal(t, packageapi.DependencyGroupResponse{Kind: "provides", Items: []string{
+		"config(toolbox) = 2:3.1-2", "toolbox = 2:3.1-2", "toolbox(x86-64) = 2:3.1-2", "toolbox-cli", "toolkit = 3.1-2",
+	}}, ofToolbox[len(ofToolbox)-1])
 
 	// 3. Hidden package.
 	adaPrincipal := `Identity::"` + ada.ID.String() + `"`
@@ -403,12 +416,25 @@ func TestPackages_Dependencies(t *testing.T) {
 	asAda.Get(helloPath).AssertProblemType(packageNotFound)
 	apptest.MCP(t, asAda).Call("package_list_dependencies", helloArgs).AssertToolError(errPackageNotFound)
 
-	// 4. Reading the package is enough.
-	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:read", `+
-		`resource in Repository::"`+repositoryID+`");`)
-	assert.Equal(t, want, asAda.Get(helloPath).DecodeResource[dependencies](http.StatusOK))
+	// 4. Masked package.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:read", resource);`)
+	assert.Equal(t, pkg{ID: toolbox.ID, AllowedActions: envelope.Visible([]packageapi.PackageAction{})},
+		asAda.Get(rpms + "/" + toolbox.ID.String()).DecodeResource[pkg](http.StatusOK))
+	asAda.Get(toolboxPath).AssertProblemType(forbidden)
+	apptest.MCP(t, asAda).Call("package_list_dependencies", toolboxArgs).AssertToolError(errForbidden)
+	asAda.Get(helloPath).AssertProblemType(forbidden)
 
-	// 5. Missing package.
+	// 5. Readable dependencies.
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"package:readDependencies", `+
+		`resource in Repository::"`+repositoryID+`");`)
+	assert.Equal(t, pkg{
+		ID: hello.ID, AllowedActions: envelope.Visible([]packageapi.PackageAction{"package:readDependencies"}),
+	}, asAda.Get(debs + "/" + hello.ID.String()).DecodeResource[pkg](http.StatusOK))
+	assert.Equal(t, want, asAda.Get(helloPath).DecodeResource[dependencies](http.StatusOK))
+	assert.Equal(t, want, apptest.MCP(t, asAda).Call("package_list_dependencies", helloArgs).Decode[dependencies]())
+	asAda.Get(toolboxPath).AssertProblemType(forbidden)
+
+	// 6. Missing package.
 	api.Get(debs + "/" + uuid.NewV4().String() + "/dependencies").AssertProblemType(packageNotFound)
 }
 

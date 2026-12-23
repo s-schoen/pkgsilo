@@ -106,13 +106,16 @@ func Docs() openapi.Section {
 				Method: http.MethodGet, Pattern: "/{packageID}/dependencies", ID: "getPackageDependencies",
 				Summary: "Get the dependencies of a package",
 				Description: "Returns the dependencies that a package states, such as the packages that it needs and " +
-					"those it conflicts with, read from its file. Whoever may read the package may read them. They " +
-					"aren't checked against the packages of the repository.",
+					"those it conflicts with, read from its file. They aren't checked against the packages of the " +
+					"repository. They need the action package:readDependencies, since they can reveal fields of the " +
+					"package that the caller may not read: an rpm provides its own name and version.",
 				Parameters: []openapi.Parameter{repositoryID, packageID},
 				Responses: []openapi.Response{
 					openapi.Resource[PackageDependenciesResponse]("The dependencies of the package."),
 				},
-				Problems: []envelope.ProblemType{repositoryNotFoundType, packageNotFoundType},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType,
+				},
 			},
 			{
 				Method: http.MethodDelete, Pattern: "/{packageID}", ID: "deletePackage", Summary: "Delete a package",

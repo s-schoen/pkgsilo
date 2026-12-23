@@ -311,9 +311,8 @@ export function createPackagesHandlers(
       return result.ok ? new HttpResponse(null, { status: 204 }) : problemResponse(result.problem);
     }),
 
-    // Reading the package is enough, as in the API: its dependencies have no action of their own.
     http.get<PackageParams>(dependenciesPath, ({ params }) => {
-      const pkg = readPackage(params);
+      const pkg = readPackage(params, "package:readDependencies");
       return pkg.ok
         ? HttpResponse.json({ data: { dependencies: fixedDependencies.get(pkg.value.id) ?? [] } })
         : problemResponse(pkg.problem);
