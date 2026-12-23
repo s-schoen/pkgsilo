@@ -14,7 +14,7 @@ import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
 // - reader may only read, download packages and pull repositories with a package client, which
 //   a policy of its own permits, since repository:pull isn't in the read group;
 // - self may read everything, edit only its own identity's fields, change (not reset) its own
-//   password, and create and delete its own API keys: the case that shows why an object's own
+//   password, create and delete its own API keys, and end its own sessions: the case that shows why an object's own
 //   allowedActions are exact, while the permissions list only tells that an action is allowed on
 //   some resource. It may not pull repositories, so it sees no setup for package clients.
 export type Persona = "admin" | "reader" | "self";
@@ -40,18 +40,19 @@ function isRead(action: string): boolean {
 }
 
 // The writes that self may do to its own resources: its identity's fields, its password with the
-// current one, and its API keys.
+// current one, its API keys, and ending its sessions.
 function isOwnWrite(action: string): boolean {
   return (
     action.startsWith("identity:update:") ||
     action === "password:change" ||
     action.startsWith("apikey:create:") ||
-    action === "apikey:delete"
+    action === "apikey:delete" ||
+    action === "session:delete"
   );
 }
 
 // Whether actor may do action on the resource with this id, or, for a create, on a new one. For
-// the resources that an identity owns, passwords and API keys, the id is their owner's, which is
+// the resources that an identity owns, passwords, API keys and sessions, the id is their owner's, which is
 // all that the personas' policies look at. The policies of the personas, as Cedar would decide them.
 export function isAllowed(actor: Actor, action: string, resourceId?: string): boolean {
   switch (actor.persona) {
