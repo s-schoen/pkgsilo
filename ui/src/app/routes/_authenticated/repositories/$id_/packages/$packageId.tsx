@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { NotFound } from "@/components/errors/not-found.tsx";
 import { identitiesCollection } from "@/features/identities/api/identities-collection.ts";
+import { packageDependenciesQueryOptions } from "@/features/packages/api/package-dependencies-query.ts";
 import { preloadRepositoryPackages } from "@/features/packages/api/repository-packages-collection.ts";
 import { PackagePage } from "@/features/packages/components/package-page.tsx";
 import { repositoriesCollection } from "@/features/repositories/api/repositories-collection.ts";
@@ -15,6 +16,11 @@ import { loadCollection } from "@/lib/load-collection.ts";
 // actor can't read it, is a page that doesn't exist, which PackagePage renders.
 export const Route = createFileRoute("/_authenticated/repositories/$id_/packages/$packageId")({
   loader: async ({ context, params }) => {
+    // The page doesn't wait for the dependencies, which the API reads from the package's file: their
+    // section shows that they load, or that they failed to. prefetchQuery never rejects.
+    void context.queryClient.prefetchQuery(
+      packageDependenciesQueryOptions(params.id, params.packageId),
+    );
     await Promise.all([
       loadCollection(context.dbClient.collection(repositoriesCollection))
         // The repository's allowedActions tell whether the actor may read its distributions.
