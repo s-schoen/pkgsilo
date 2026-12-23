@@ -92,6 +92,31 @@ func TestFor_Input(t *testing.T) {
 	}`, string(b))
 }
 
+type replacement struct {
+	Disabled *bool   `json:"disabled"`
+	Note     *string `json:"note,omitzero"`
+}
+
+// TestFor_Input_RequiredPointer checks that a required pointer isn't null, unlike an optional one.
+func TestFor_Input_RequiredPointer(t *testing.T) {
+	t.Parallel()
+
+	schema, err := typeschema.For(reflect.TypeFor[replacement](), typeschema.Input)
+
+	require.NoError(t, err)
+	b, err := json.Marshal(schema)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"type": "object",
+		"properties": {
+			"disabled": {"type": "boolean"},
+			"note": {"type": ["null", "string"]}
+		},
+		"required": ["disabled"],
+		"additionalProperties": false
+	}`, string(b))
+}
+
 // action is a string type with a fixed set of values.
 type action string
 
