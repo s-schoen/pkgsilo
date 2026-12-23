@@ -28,7 +28,8 @@ func newIdentityCommand() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	cmd.AddCommand(newIdentityCreateCommand(), newIdentitySetPasswordCommand())
+	cmd.AddCommand(newIdentityCreateCommand(), newIdentitySetPasswordCommand(),
+		newIdentityDisableCommand(), newIdentityEnableCommand())
 
 	return cmd
 }
@@ -200,7 +201,8 @@ func newIdentitySetPasswordCommand() *cobra.Command {
 		Use:   "set-password <username>",
 		Short: "Set the password of an identity and end its sessions",
 		Long: "Asks for a new password of an identity, or reads it from stdin with --" + passwordStdinFlag + ". " +
-			"It doesn't need the current password. Every session of the identity ends, but its API keys stay valid.",
+			"It doesn't need the current password. Every session of the identity ends, but its API keys stay valid. " +
+			"A disabled identity stays disabled.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return setPassword(cmd, args[0], passwordStdin)
@@ -212,7 +214,8 @@ func newIdentitySetPasswordCommand() *cobra.Command {
 }
 
 // setPassword sets the password of the identity with the username to the one that cmd reads, and prints that it did.
-// It looks up the identity before it asks for the password.
+// It looks up the identity before it asks for the password. If the identity is disabled, it warns on stderr that the
+// password doesn't log in yet.
 func setPassword(cmd *cobra.Command, username string, passwordStdin bool) error {
 	return withMigratedDatabase(cmd, func(db *sqlx.DB, log *slog.Logger) error {
 		identityID, err := app.FindIdentity(cmd.Context(), db, username)
@@ -224,11 +227,88 @@ func setPassword(cmd *cobra.Command, username string, passwordStdin bool) error 
 		if err != nil {
 			return err
 		}
-		if err := app.SetPassword(cmd.Context(), db, identityID, password, log); err != nil {
+		disabled, err := app.SetPassword(cmd.Context(), db, identityID, password, log)
+		if err != nil {
 			return fmt.Errorf("set password of identity %s: %w", username, err)
 		}
 
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Set the password of the identity %s.\n", username); err != nil {
+			return fmt.Errorf("print the result: %w", err)
+		}
+		if !disabled {
+			return nil
+		}
+		_, err = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: the identity %s is disabled, so it can't log in until you "+
+			"enable it with `pkgsilo identity enable %s`.\n", username, username)
+		if err != nil {
+			return fmt.Errorf("print the warning: %w", err)
+		}
+
+		return nil
+	})
+}
+
+// newIdentityDisableCommand returns the command identity disable, which disables an identity.
+func newIdentityDisableCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "disable <username>",
+		Short: "Disable an identity and end its sessions",
+		Long: "Disables an identity, so that it can't authenticate in any way, and ends its sessions. Its password, API " +
+			"keys and groups stay, and work again once it's enabled. It succeeds if the identity already is disabled.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return disableIdentity(cmd, args[0])
+		},
+	}
+}
+
+// disableIdentity disables the identity with the username, and prints that it did or that there was nothing to do.
+func disableIdentity(cmd *cobra.Command, username string) error {
+	return withMigratedDatabase(cmd, func(db *sqlx.DB, log *slog.Logger) error {
+		changed, err := app.SetDisabled(cmd.Context(), db, username, true, log)
+		if err != nil {
+			return fmt.Errorf("disable identity %s: %w", username, err)
+		}
+
+		result := "Disabled the identity %s and ended its sessions.\n"
+		if !changed {
+			result = "The identity %s is already disabled.\n"
+		}
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), result, username); err != nil {
+			return fmt.Errorf("print the result: %w", err)
+		}
+
+		return nil
+	})
+}
+
+// newIdentityEnableCommand returns the command identity enable, which enables a disabled identity.
+func newIdentityEnableCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "enable <username>",
+		Short: "Enable a disabled identity",
+		Long: "Enables a disabled identity, whose password, API keys and groups work again. The sessions that ended when " +
+			"it was disabled stay ended. It succeeds if the identity already is enabled.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return enableIdentity(cmd, args[0])
+		},
+	}
+}
+
+// enableIdentity enables the identity with the username, and prints that it did or that there was nothing to do.
+func enableIdentity(cmd *cobra.Command, username string) error {
+	return withMigratedDatabase(cmd, func(db *sqlx.DB, log *slog.Logger) error {
+		changed, err := app.SetDisabled(cmd.Context(), db, username, false, log)
+		if err != nil {
+			return fmt.Errorf("enable identity %s: %w", username, err)
+		}
+
+		result := "Enabled the identity %s.\n"
+		if !changed {
+			result = "The identity %s is already enabled.\n"
+		}
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), result, username); err != nil {
 			return fmt.Errorf("print the result: %w", err)
 		}
 

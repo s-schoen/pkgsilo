@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
@@ -148,6 +149,8 @@ func TestRun_Identity_Usage(t *testing.T) {
 	assert.Contains(t, stdout, "pkgsilo identity [command]")
 	assert.Contains(t, stdout, "Create an identity with a password")
 	assert.Contains(t, stdout, "Set the password of an identity")
+	assert.Contains(t, stdout, "Disable an identity")
+	assert.Contains(t, stdout, "Enable a disabled identity")
 	assert.Empty(t, stderr)
 }
 
@@ -528,6 +531,105 @@ func TestRun_IdentitySetPassword_PendingMigrations(t *testing.T) {
 	assert.Contains(t, stderr, "`pkgsilo migrate up`")
 	assert.Empty(t, stdout)
 	assert.Zero(t, countTables(t, dbURL), "the check writes nothing")
+}
+
+// TestRun_IdentitySetPassword_Disabled checks that the command warns that the identity stays disabled, and that the new
+// password logs in once it's enabled.
+func TestRun_IdentitySetPassword_Disabled(t *testing.T) {
+	const newLogin = `{"username":"ada","password":"` + testPassword + `"}`
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	addr := setServerEnv(t, dbURL)
+	migrate(t, "up")
+	code, _, stderr := runIdentity(t, strings.NewReader("old"), "create", "ada", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	code, _, stderr = runIdentity(t, failingReader{t}, "disable", "ada")
+	require.Equal(t, 0, code, stderr)
+
+	code, stdout, stderr := runIdentity(t, strings.NewReader(testPassword), "set-password", "ada", "--password-stdin")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "Set the password of the identity ada.\n", stdout)
+	assert.Equal(t, "Warning: the identity ada is disabled, so it can't log in until you enable it with "+
+		"`pkgsilo identity enable ada`.\n", assertLogged(t, stderr, "set password", ""))
+	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+		assert.Equal(t, http.StatusUnauthorized, login(t, addr, newLogin), "the identity must stay disabled")
+
+		code, _, stderr := runIdentity(t, failingReader{t}, "enable", "ada")
+		require.Equal(t, 0, code, stderr)
+		assert.Equal(t, http.StatusCreated, login(t, addr, newLogin))
+	})
+}
+
+// TestRun_IdentityDisableEnable checks that the commands, run next to the server, lock the identity out and let it in
+// again, without its old session, and that repeating one changes nothing.
+func TestRun_IdentityDisableEnable(t *testing.T) {
+	const adaLogin = `{"username":"ada","password":"old"}`
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	addr := setServerEnv(t, dbURL)
+	migrate(t, "up")
+	code, _, stderr := runIdentity(t, strings.NewReader("old"), "create", "ada", "--password-stdin")
+	require.Equal(t, 0, code, stderr)
+	apiKey := createAPIKey(t, dbURL, "ada")
+	db := openDatabase(t, dbURL)
+	updatedAt := func() (at time.Time) {
+		require.NoError(t, db.GetContext(t.Context(), &at, `SELECT updated_at FROM identities WHERE username = 'ada'`))
+		return at
+	}
+	// runTwice runs the command on ada twice: the first run prints changed and logs the message logged, the second
+	// prints unchanged, and writes and logs nothing.
+	runTwice := func(command, changed, logged, unchanged string) {
+		code, stdout, stderr := runIdentity(t, failingReader{t}, command, "ada")
+		require.Equal(t, 0, code, stderr)
+		assert.Equal(t, changed, stdout)
+		assert.Empty(t, assertLogged(t, assertLogged(t, stderr, "changed identity", "ada"), logged, "ada"))
+
+		before := updatedAt()
+		code, stdout, stderr = runIdentity(t, failingReader{t}, command, "ada")
+		require.Equal(t, 0, code, stderr)
+		assert.Equal(t, unchanged, stdout)
+		assert.Empty(t, stderr)
+		assert.Equal(t, before, updatedAt())
+	}
+
+	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+		status, cookies := loginSession(t, addr, adaLogin)
+		require.Equal(t, http.StatusCreated, status)
+		withSession := func(req *http.Request) {
+			for _, cookie := range cookies {
+				req.AddCookie(cookie)
+			}
+		}
+		withAPIKey := func(req *http.Request) { req.Header.Set("X-Api-Key", apiKey) }
+		require.Equal(t, http.StatusOK, getMe(t, addr, withSession))
+
+		runTwice("disable", "Disabled the identity ada and ended its sessions.\n", "disabled identity",
+			"The identity ada is already disabled.\n")
+		assert.Equal(t, http.StatusUnauthorized, getMe(t, addr, withSession))
+		assert.Equal(t, http.StatusUnauthorized, getMe(t, addr, withAPIKey))
+		assert.Equal(t, http.StatusUnauthorized, login(t, addr, adaLogin))
+
+		runTwice("enable", "Enabled the identity ada.\n", "enabled identity",
+			"The identity ada is already enabled.\n")
+		assert.Equal(t, http.StatusUnauthorized, getMe(t, addr, withSession), "the session must have ended for good")
+		assert.Equal(t, http.StatusOK, getMe(t, addr, withAPIKey))
+		assert.Equal(t, http.StatusCreated, login(t, addr, adaLogin))
+	})
+}
+
+func TestRun_IdentityDisableEnable_UnknownUsername(t *testing.T) {
+	dbURL := databasetest.NewEmptyURL(t)
+	t.Setenv("DATABASE_URL", dbURL)
+	migrate(t, "up")
+
+	for _, command := range []string{"disable", "enable"} {
+		code, stdout, stderr := runIdentity(t, failingReader{t}, command, "ada")
+
+		assert.Equal(t, 1, code)
+		assert.Equal(t, command+" identity ada: get identity by username: identity not found\n", stderr)
+		assert.Empty(t, stdout)
+	}
 }
 
 func TestEscapeSource(t *testing.T) {

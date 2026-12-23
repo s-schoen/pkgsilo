@@ -49,6 +49,12 @@ func TestRun_InvalidArguments(t *testing.T) {
 		"identity set-password without username": {
 			args: []string{"identity", "set-password"}, want: "accepts 1 arg(s), received 0\n",
 		},
+		"identity disable without username": {
+			args: []string{"identity", "disable"}, want: "accepts 1 arg(s), received 0\n",
+		},
+		"identity enable without username": {
+			args: []string{"identity", "enable"}, want: "accepts 1 arg(s), received 0\n",
+		},
 		"completion command": {args: []string{"completion"}, want: "unknown command \"completion\" for \"pkgsilo\"\n"},
 	}
 	for name, tt := range tests {

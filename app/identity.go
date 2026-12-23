@@ -103,16 +103,43 @@ func createIdentity(
 	return identity.ID, nil
 }
 
+// SetDisabled disables or enables the identity in db that has the username, as pkgsilo itself, so that nothing limits
+// what it may do, and reports whether that changed anything. Disabling ends the identity's sessions, in the same
+// transaction. An identity that already is in that state isn't written. It returns an error wrapping
+// identityservice.ErrIdentityNotFound if no identity has the username. An error changes nothing. It logs the change to
+// logger.
+func SetDisabled(
+	ctx context.Context, db *sqlx.DB, username string, disabled bool, logger *slog.Logger,
+) (changed bool, err error) {
+	// The service commits the change itself, so it logs it too.
+	identities := newIdentityService(db, newSystemSessionService(db), authz.AllowAll(), logger)
+	identity, err := identities.GetByUsername(ctx, audit.SystemActor(), username)
+	if err != nil {
+		return false, err //nolint:wrapcheck // The service's error says what failed.
+	}
+	if identity.Disabled == authz.Visible(disabled) {
+		return false, nil
+	}
+
+	_, err = identities.Patch(ctx, audit.SystemActor(), identity.ID, identityservice.IdentityPatch{Disabled: &disabled})
+	if err != nil {
+		return false, err //nolint:wrapcheck // The service's error says what failed.
+	}
+
+	return true, nil
+}
+
 // SetPassword sets the password of the identity, also a first one, and ends its sessions, in one transaction, as
-// pkgsilo itself, so that nothing limits what it may do. The caller validates password with the rules of the password
-// service. It returns an error wrapping passwordservice.ErrIdentityNotFound if the identity doesn't exist. An error
-// changes nothing. It logs the change to logger, without the password.
+// pkgsilo itself, so that nothing limits what it may do. It reports whether the identity is disabled, which it stays,
+// so that the password doesn't log in yet. The caller validates password with the rules of the password service. It
+// returns an error wrapping passwordservice.ErrIdentityNotFound if the identity doesn't exist. An error changes
+// nothing. It logs the change to logger, without the password.
 func SetPassword(
 	ctx context.Context, db *sqlx.DB, identityID uuid.UUID, password string, logger *slog.Logger,
-) error {
+) (disabled bool, err error) {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
+		return false, fmt.Errorf("begin transaction: %w", err)
 	}
 	// Does nothing once the transaction is committed.
 	defer func() { _ = tx.Rollback() }()
@@ -120,15 +147,19 @@ func SetPassword(
 	_, err = newSystemPasswordService(tx).Set(ctx, audit.SystemActor(), identityID,
 		passwordservice.PasswordInput{NewPassword: password})
 	if err != nil {
-		return err //nolint:wrapcheck // The service's error says what failed.
+		return false, err //nolint:wrapcheck // The service's error says what failed.
+	}
+	identity, err := newSystemIdentityService(tx).Get(ctx, audit.SystemActor(), identityID)
+	if err != nil {
+		return false, err //nolint:wrapcheck // The service's error says what failed.
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
+		return false, fmt.Errorf("commit transaction: %w", err)
 	}
 	logger.InfoContext(ctx, "set password", systemLogAttrs(identityID)...)
 
-	return nil
+	return identity.Disabled == authz.Visible(true), nil
 }
 
 // newIdentityService returns the identity service on db, a connection pool or a transaction, which asks authorizer. It
