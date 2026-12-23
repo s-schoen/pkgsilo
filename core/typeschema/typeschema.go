@@ -69,6 +69,8 @@ var (
 //     hold one, and its member must be tagged omitzero, since a hidden field is absent.
 //   - a request.Optional[T] has the schema of T. Only the input may hold one, and its member must be tagged
 //     omitzero, since it may be absent.
+//   - a pointer member of the input t that's required, since it's tagged neither omitempty nor omitzero, isn't
+//     null: it's a pointer to tell a missing member, which its validation rejects, from a zero value.
 //   - a type that implements Enum is a string with its EnumValues as the enum.
 //   - a slice or a map of the output is never null, since encoding/json/v2 encodes a nil one as empty.
 //   - a uuid.UUID, an array of 16 bytes, is a string in the uuid format.
@@ -86,8 +88,21 @@ func For(t reflect.Type, dir Direction) (*jsonschema.Schema, error) {
 	if err != nil {
 		return nil, err //nolint:wrapcheck // Names t.
 	}
+	if dir == Input {
+		for _, name := range schema.Required {
+			dropNull(schema.Properties[name])
+		}
+	}
 
 	return schema, nil
+}
+
+// dropNull removes null from the types that the schema allows.
+func dropNull(schema *jsonschema.Schema) {
+	types := slices.DeleteFunc(slices.Clone(schema.Types), func(t string) bool { return t == "null" })
+	if len(types) == 1 {
+		schema.Type, schema.Types = types[0], nil
+	}
 }
 
 // collectOverrides adds the schemas of the types inside t that For describes otherwise than
@@ -210,10 +225,7 @@ func containerOverrides(
 	if err != nil {
 		return err //nolint:wrapcheck // Names the type.
 	}
-	types := slices.DeleteFunc(slices.Clone(schema.Types), func(t string) bool { return t == "null" })
-	if len(types) == 1 {
-		schema.Type, schema.Types = types[0], nil
-	}
+	dropNull(schema)
 	overrides[t] = schema
 
 	return nil
