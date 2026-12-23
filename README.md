@@ -218,7 +218,7 @@ curl -s -X POST http://localhost:8080/api/v1/identities \
 ```
 
 ```json
-{"data":{"id":"…","username":"deploy-bot","displayName":"Deploy Bot","createdBy":"…","updatedBy":"…","createdAt":"2026-11-22T17:38:04Z","updatedAt":"2026-11-22T17:38:04Z"}}
+{"data":{"id":"…","username":"deploy-bot","displayName":"Deploy Bot","disabled":false,"disabledAt":null,"createdBy":"…","updatedBy":"…","createdAt":"2026-11-22T17:38:04Z","updatedAt":"2026-11-22T17:38:04Z"}}
 ```
 
 Upload a package into a repository, as the raw request body, and publish it into its distribution `testing`.

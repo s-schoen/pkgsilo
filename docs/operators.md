@@ -251,7 +251,7 @@ docker exec -it <container> pkgsilo identity set-password admin
 
 ### No administrator left
 
-If nobody has the rights of an administrator anymore, for example because the policy `administrators` was edited or its group deleted, create another one with `identity create <username> --admin`.
+If nobody has the rights of an administrator anymore, for example because the policy `administrators` was edited, its group deleted or its last member [disabled](#disabling-identities), create another one with `identity create <username> --admin`.
 If the policy was edited, that needs `--replace-policy` as well: [What `--admin` does](#what---admin-does) has the details.
 
 ### A policy that locks everyone out
@@ -458,6 +458,25 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
 - Every export is logged at warn level as `exported signing key`, with the identity, the key's ID and its fingerprint, but never the key.
   That log line is the only record of an export, so keep the logs, and alert on it if exports should be rare.
 - No MCP tool imports or exports a key, so that private keys never pass through a model's context.
+
+## Disabling identities
+
+- A disabled identity can't authenticate in any way: no login, no session and no API key, on the API, `/mcp` and `/repos/`.
+  It gets a `401` on public distributions too while it sends its key.
+- `PATCH /api/v1/identities/{id}` with `{"disabled": true}` disables an identity and with `{"disabled": false}` enables it; `PUT` requires `disabled`, and agents use the MCP tool `identity_update`.
+  `disabledAt` says since when an identity is disabled.
+- Disabling ends the identity's sessions for good.
+  Its password, API keys and group memberships stay, and work again once it's enabled.
+- The action is `identity:update:disabled`, which the group `identity:update` includes: a policy that lets identities edit all of themselves or others lets them disable and enable them too.
+  To take it away, forbid it, or permit the fields one by one:
+
+  ```cedar
+  forbid (principal, action == Action::"identity:update:disabled", resource)
+  unless { principal in Group::"<administrators' group id>" };
+  ```
+
+- Nothing stops an actor from disabling itself or the last administrator, as with deleting them: see [No administrator left](#no-administrator-left).
+- Each change is logged at info level as `disabled identity` or `enabled identity`, with the actor in `identity_id` and the changed identity in `target_identity_id`.
 
 ## Passwords
 
