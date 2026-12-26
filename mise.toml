@@ -2,7 +2,7 @@
 [settings]
 idiomatic_version_file_enable_tools = ["go"]
 
-# Exact versions, so that Renovate can update them (.github/renovate.jsonc). The Dockerfile repeats
+# Exact versions, so that Renovate can update them (.github/renovate.json5). The Dockerfile repeats
 # node and pnpm, and Renovate moves both copies together.
 [tools]
 golangci-lint = "2.15.0"
