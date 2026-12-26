@@ -38,7 +38,9 @@ func newFixture(t *testing.T) fixture {
 		INSERT INTO repositories (id, name, format, description, created_by, updated_by, created_at, updated_at)
 		VALUES ($1, 'internal', 'deb', '', $2, $2, $3, $3)`, f.repositoryID, uuid.NewV4(), baseTime)
 	for _, name := range []string{"stable", "testing"} {
-		exec(t, db, `INSERT INTO distributions (repository_id, name, created_by, created_at) VALUES ($1, $2, $3, $4)`,
+		exec(t, db, `
+			INSERT INTO distributions (repository_id, name, created_by, updated_by, created_at, updated_at)
+			VALUES ($1, $2, $3, $3, $4, $4)`,
 			f.repositoryID, name, uuid.NewV4(), baseTime)
 	}
 	f.packageID = f.insertPackage(t, "hello")
@@ -288,7 +290,9 @@ func TestPostgresRepository_LockAll(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	versions := f.insertVersions(t, "stable", 1, 2)
-	exec(t, f.db, `INSERT INTO distributions (repository_id, name, created_by, created_at) VALUES ($1, $2, $3, $4)`,
+	exec(t, f.db, `
+		INSERT INTO distributions (repository_id, name, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $3, $4, $4)`,
 		f.repositoryID, "Zesty", uuid.NewV4(), baseTime)
 	_, err := f.repo.Lock(t.Context(), f.repositoryID, []string{"testing", "Zesty"})
 	require.NoError(t, err)

@@ -97,6 +97,7 @@ action "repository:read" in ["read"] appliesTo { principal: Identity, resource: 
 action "repository:delete" appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:readDistributions" in ["read"] appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:createDistribution" appliesTo { principal: Identity, resource: Repository, context: {} };
+action "repository:updateDistribution" appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:deleteDistribution" appliesTo { principal: Identity, resource: Repository, context: {} };
 action "repository:pull" appliesTo { principal: [Identity, Anonymous], resource: Repository, context: { distribution: String } };
 action "repository:read:name" in ["read", "repository:readFields"] appliesTo { principal: Identity, resource: Repository, context: {} };

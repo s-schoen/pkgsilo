@@ -64,9 +64,11 @@ type RepositoryService interface {
 	// Delete removes the repository with the given ID, with everything in it, the files of its packages
 	// included. Files that can't be removed are logged and left behind, since the repository is gone.
 	Delete(ctx context.Context, actor, id uuid.UUID) error
-	// CreateDistribution stores a new distribution with the given name in the repository, with an index that
+	// CreateDistribution stores a new distribution with the given input in the repository, with an index that
 	// lists no packages, and returns it.
-	CreateDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) (Distribution, error)
+	CreateDistribution(
+		ctx context.Context, actor, repositoryID uuid.UUID, in DistributionInput,
+	) (Distribution, error)
 	// ListDistributions returns the page of up to limit distributions of the repository that skips the first
 	// offset, ordered by creation time. Reading the distributions of a repository covers all of them.
 	ListDistributions(
@@ -75,6 +77,13 @@ type RepositoryService interface {
 	// GetDistribution returns the distribution with the given name of the repository. Reading the distributions
 	// of a repository covers each of them.
 	GetDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) (Distribution, error)
+	// PatchDistribution overwrites the fields that the patch sets of the distribution with the given name of the
+	// repository, and returns it, even to an actor that may not read the repository's distributions. A patch that
+	// sets no field writes nothing, so that the distribution is returned as it is. Changing the limit of versions
+	// removes no packages and rebuilds no index.
+	PatchDistribution(
+		ctx context.Context, actor, repositoryID uuid.UUID, name string, patch DistributionPatch,
+	) (Distribution, error)
 	// DeleteDistribution removes the distribution with the given name from the repository, with its index. The
 	// index's files are removed after the distribution is gone; those that can't be are logged and left behind.
 	DeleteDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) error
@@ -453,7 +462,7 @@ func (s *repositoryService) Delete(ctx context.Context, actor, id uuid.UUID) err
 }
 
 func (s *repositoryService) CreateDistribution(
-	ctx context.Context, actor, repositoryID uuid.UUID, name string,
+	ctx context.Context, actor, repositoryID uuid.UUID, in DistributionInput,
 ) (Distribution, error) {
 	decider, err := s.authorizer.For(ctx, actor)
 	if err != nil {
@@ -465,25 +474,29 @@ func (s *repositoryService) CreateDistribution(
 		return Distribution{}, fmt.Errorf("create distribution: %w", err)
 	}
 
+	now := s.now()
 	var rec repository.DistributionRecord
 	err = s.tx.Run(ctx, func(ctx context.Context) error {
 		stored, err := s.repo.InsertDistribution(ctx, repository.DistributionRecord{
 			RepositoryID: repositoryID,
-			Name:         name,
+			Name:         in.Name,
+			MaxVersions:  in.MaxVersions,
 			CreatedBy:    actor,
-			CreatedAt:    s.now(),
+			UpdatedBy:    actor,
+			CreatedAt:    now,
+			UpdatedAt:    now,
 		})
 		if err != nil {
 			return translateError(err)
 		}
 		rec = stored
 		// An index without packages, so that clients can read the distribution right away.
-		return s.rebuild(ctx, repositoryID, []string{name})
+		return s.rebuild(ctx, repositoryID, []string{in.Name})
 	})
 	if err != nil {
 		return Distribution{}, fmt.Errorf("create distribution: %w", err)
 	}
-	s.logger.InfoContext(ctx, "created distribution", append(logAttrs(actor, parent), "distribution", name)...)
+	s.logger.InfoContext(ctx, "created distribution", distributionAttrs(actor, parent, rec)...)
 
 	return toDistribution(rec), nil
 }
@@ -531,6 +544,42 @@ func (s *repositoryService) GetDistribution(
 	if err != nil {
 		return Distribution{}, fmt.Errorf("get distribution: %w", translateError(err))
 	}
+
+	return toDistribution(rec), nil
+}
+
+func (s *repositoryService) PatchDistribution(
+	ctx context.Context, actor, repositoryID uuid.UUID, name string, patch DistributionPatch,
+) (Distribution, error) {
+	decider, err := s.authorizer.For(ctx, actor)
+	if err != nil {
+		return Distribution{}, fmt.Errorf("patch distribution: %w", err)
+	}
+
+	parent, err := s.checkAction(ctx, decider, repositoryID, actionUpdateDistribution)
+	if err != nil {
+		return Distribution{}, fmt.Errorf("patch distribution: %w", err)
+	}
+
+	if patch == (DistributionPatch{}) {
+		rec, err := s.repo.GetDistribution(ctx, repositoryID, name)
+		if err != nil {
+			return Distribution{}, fmt.Errorf("patch distribution: %w", translateError(err))
+		}
+		return toDistribution(rec), nil
+	}
+
+	rec, err := s.repo.PatchDistribution(ctx, repository.DistributionPatch{
+		RepositoryID: repositoryID,
+		Name:         name,
+		MaxVersions:  patch.MaxVersions,
+		UpdatedBy:    actor,
+		UpdatedAt:    s.now(),
+	})
+	if err != nil {
+		return Distribution{}, fmt.Errorf("patch distribution: %w", translateError(err))
+	}
+	s.logger.InfoContext(ctx, "changed distribution", distributionAttrs(actor, parent, rec)...)
 
 	return toDistribution(rec), nil
 }
@@ -699,6 +748,12 @@ func logAttrs(actor uuid.UUID, rec repository.Record) []any {
 	return []any{"identity_id", actor.String(), "repository_id", rec.ID.String(), "name", rec.Name}
 }
 
+// distributionAttrs returns the attributes of a log line about the distribution of rec, in the repository of parent,
+// that the actor created or changed.
+func distributionAttrs(actor uuid.UUID, parent repository.Record, rec repository.DistributionRecord) []any {
+	return append(logAttrs(actor, parent), "distribution", rec.Name, "max_versions", rec.MaxVersions)
+}
+
 // signingKeyAttr returns the attribute of a log line that names the signing key of the repository of rec, or none
 // for an unsigned one: clients trust what it signs, so the log tells who linked and unlinked it.
 func signingKeyAttr(rec repository.Record) slog.Attr {
@@ -804,8 +859,11 @@ var toRepository = authz.NewMapper[repository.Record, Repository](actions)
 
 func toDistribution(rec repository.DistributionRecord) Distribution {
 	return Distribution{
-		Name:      rec.Name,
-		CreatedBy: rec.CreatedBy,
-		CreatedAt: rec.CreatedAt,
+		Name:        rec.Name,
+		MaxVersions: rec.MaxVersions,
+		CreatedBy:   rec.CreatedBy,
+		UpdatedBy:   rec.UpdatedBy,
+		CreatedAt:   rec.CreatedAt,
+		UpdatedAt:   rec.UpdatedAt,
 	}
 }

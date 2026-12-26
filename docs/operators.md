@@ -434,7 +434,8 @@ Keep the logs for as long as you need that history: pkgsilo stores only the curr
 | `created policy`, `changed policy`, `deleted policy` | `policy_id`, `name`, `source` (missing if a change left it alone) |
 | `created repository`, `changed repository` | `repository_id`, `name`, `signing_key_id` (`none` without one) |
 | `deleted repository` | `repository_id`, `name` |
-| `created distribution`, `deleted distribution` | `repository_id`, `name` (the repository's), `distribution` |
+| `created distribution`, `changed distribution` | `repository_id`, `name` (the repository's), `distribution`, `max_versions` (`0` for unlimited) |
+| `deleted distribution` | `repository_id`, `name` (the repository's), `distribution` |
 | `uploaded package` | `repository_id`, `package_id`, `name`, `version`, `architecture` |
 | `published package`, `unpublished package` | those, and `distribution` |
 | `deleted package` | those of `uploaded package`, and `distributions`, which it was published in |

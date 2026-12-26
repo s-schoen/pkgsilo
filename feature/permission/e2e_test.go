@@ -61,7 +61,7 @@ var (
 		"policy:read:createdAt", "policy:read:updatedAt",
 		"policy:create:name", "policy:create:source", "policy:update:name", "policy:update:source",
 		"repository:read", "repository:delete", "repository:readDistributions", "repository:createDistribution",
-		"repository:deleteDistribution", "repository:pull",
+		"repository:updateDistribution", "repository:deleteDistribution", "repository:pull",
 		"repository:read:name", "repository:read:format", "repository:read:description",
 		"repository:read:signingKeyId", "repository:read:createdBy", "repository:read:updatedBy",
 		"repository:read:createdAt", "repository:read:updatedAt",

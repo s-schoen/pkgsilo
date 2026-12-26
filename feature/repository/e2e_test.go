@@ -73,7 +73,8 @@ type (
 // group allows, written out independently of the code: clients rely on their names.
 var allActions = []repositoryapi.RepositoryAction{
 	"repository:delete", "repository:update:description", "repository:update:signingKeyId",
-	"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
+	"repository:readDistributions", "repository:createDistribution", "repository:updateDistribution",
+	"repository:deleteDistribution",
 }
 
 // createRepository creates a repository with the given name and format and returns it with its path.
@@ -199,8 +200,8 @@ func TestRepositories_Constraints(t *testing.T) {
 //
 //  1. Create ada with an API key, and internal: 201.
 //  2. As ada, list the repositories, and find internal by its name: an empty 200 for both.
-//  3. As ada, get, replace, patch and delete internal, and list, create and delete its distributions: the same
-//     404 repository-not-found, to the byte, as for a repository that doesn't exist.
+//  3. As ada, get, replace, patch and delete internal, and list, create, patch and delete its distributions:
+//     the same 404 repository-not-found, to the byte, as for a repository that doesn't exist.
 //  4. As ada, create a repository: 403 fields-denied pointing to name, format and description.
 //  5. As admin, list the repositories: nothing was written.
 func TestRepositories_HiddenByDefault(t *testing.T) {
@@ -232,6 +233,9 @@ func TestRepositories_HiddenByDefault(t *testing.T) {
 		},
 		"create distribution": func(api *apitest.Client, path string) *apitest.Response {
 			return api.Post(path+"/distributions", `{"name":"bookworm"}`)
+		},
+		"patch distribution": func(api *apitest.Client, path string) *apitest.Response {
+			return api.Patch(path+"/distributions/bookworm", `{"maxVersions":5}`)
 		},
 		"delete distribution": func(api *apitest.Client, path string) *apitest.Response {
 			return api.Delete(path + "/distributions/bookworm")
@@ -305,7 +309,7 @@ func TestRepositories_NameFilterOnHiddenName(t *testing.T) {
 //     sid.
 //  7. Delete trixie: 204, and bookworm and sid remain. Get it and delete it again: 404
 //     distribution-not-found for each.
-//  8. List, create, get and delete the distributions of a repository that doesn't exist, and of one whose ID
+//  8. List, create, get, patch and delete the distributions of a repository that doesn't exist, and of one whose ID
 //     isn't a UUID: 404 repository-not-found for each.
 //  9. Delete internal, which still has distributions: 204. Its distributions answer 404 repository-not-found,
 //     and those of public remain.
@@ -364,6 +368,7 @@ func TestRepositories_Distributions(t *testing.T) {
 		api.Get(missingPath + "/distributions").AssertProblemType(repositoryNotFound)
 		api.Post(missingPath+"/distributions", `{"name":"bookworm"}`).AssertProblemType(repositoryNotFound)
 		api.Get(missingPath + "/distributions/bookworm").AssertProblemType(repositoryNotFound)
+		api.Patch(missingPath+"/distributions/bookworm", `{"maxVersions":5}`).AssertProblemType(repositoryNotFound)
 		api.Delete(missingPath + "/distributions/bookworm").AssertProblemType(repositoryNotFound)
 	}
 
@@ -371,6 +376,68 @@ func TestRepositories_Distributions(t *testing.T) {
 	api.Delete(internalPath).AssertNoContent()
 	api.Get(distributionsPath).AssertProblemType(repositoryNotFound)
 	assert.Equal(t, []string{"bookworm"}, distributionNames(api, publicPath))
+}
+
+// TestRepositories_MaxVersions takes the limit of versions of a distribution through its endpoints, as an identity
+// that may change it but not read the distributions:
+//
+//  1. Create ada with an API key, internal with the distribution bookworm without a limit: 201 with 0, and trixie
+//     with a limit of 3: 201 with 3, last changed by the creator at its creation.
+//  2. As ada, who may only read repositories, patch the limit of bookworm: 403 Forbidden, and nothing was written.
+//     Patch a distribution that doesn't exist: 403 too.
+//  3. Add a policy that lets ada update distributions: 201. As ada, patch the limit of bookworm: 200 with the new
+//     limit, changed by ada, and the creation kept. Get it as admin: the patched distribution.
+//  4. As ada, patch nothing: 200 with the distribution as it is.
+//  5. As ada, turn the limit off with 0: 200 with 0.
+//  6. As ada, patch a negative limit, null and one that's too high: 422 invalid-body for each. Patch a distribution
+//     that doesn't exist: 404 distribution-not-found.
+func TestRepositories_MaxVersions(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create.
+	ada, asAda := apptest.NewIdentity(api, "ada")
+	_, internalPath := createRepository(api, "internal", "deb")
+	distributionsPath := internalPath + "/distributions"
+	bookwormPath := distributionsPath + "/bookworm"
+	bookworm := api.Post(distributionsPath, `{"name":"bookworm"}`).DecodeResource[distribution](http.StatusCreated)
+	assert.Equal(t, envelope.Visible(0), bookworm.MaxVersions)
+	trixie := api.Post(distributionsPath, `{"name":"trixie","maxVersions":3}`).
+		DecodeResource[distribution](http.StatusCreated)
+	assert.Equal(t, envelope.Visible(3), trixie.MaxVersions)
+	assert.Equal(t, trixie.CreatedBy, trixie.UpdatedBy)
+	assert.Equal(t, trixie.CreatedAt, trixie.UpdatedAt)
+
+	// 2. Without the action.
+	adaPrincipal := `Identity::"` + ada.ID.String() + `"`
+	addPolicy(t, api, `permit (principal == `+adaPrincipal+`, action == Action::"repository:read", resource);`)
+	asAda.Patch(bookwormPath, `{"maxVersions":5}`).AssertProblemType(forbidden)
+	asAda.Patch(distributionsPath+"/sid", `{"maxVersions":5}`).AssertProblemType(forbidden)
+	assert.Equal(t, bookworm, api.Get(bookwormPath).DecodeResource[distribution](http.StatusOK))
+
+	// 3. With the action.
+	addPolicy(t, api,
+		`permit (principal == `+adaPrincipal+`, action == Action::"repository:updateDistribution", resource);`)
+	patched := asAda.Patch(bookwormPath, `{"maxVersions":5}`).DecodeResource[distribution](http.StatusOK)
+	assert.Equal(t, envelope.Visible(5), patched.MaxVersions)
+	assert.Equal(t, envelope.Visible(ada.ID), patched.UpdatedBy)
+	assert.True(t, patched.UpdatedAt.Value.After(bookworm.UpdatedAt.Value))
+	assert.Equal(t, bookworm.CreatedBy, patched.CreatedBy)
+	assert.Equal(t, bookworm.CreatedAt, patched.CreatedAt)
+	assert.Equal(t, patched, api.Get(bookwormPath).DecodeResource[distribution](http.StatusOK))
+
+	// 4. An empty patch.
+	assert.Equal(t, patched, asAda.Patch(bookwormPath, `{}`).DecodeResource[distribution](http.StatusOK))
+
+	// 5. No limit.
+	assert.Equal(t, envelope.Visible(0),
+		asAda.Patch(bookwormPath, `{"maxVersions":0}`).DecodeResource[distribution](http.StatusOK).MaxVersions)
+
+	// 6. Invalid limits and a missing distribution.
+	for _, limit := range []string{"-1", "null", "2147483648"} {
+		asAda.Patch(bookwormPath, `{"maxVersions":`+limit+`}`).AssertProblemType(invalidBody)
+	}
+	asAda.Patch(distributionsPath+"/sid", `{"maxVersions":5}`).AssertProblemType(distributionNotFound)
 }
 
 // TestRepositories_DistributionsByPolicy checks that the distributions of a repository need actions of their

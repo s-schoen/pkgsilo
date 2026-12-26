@@ -193,3 +193,39 @@ func TestMigration_ManageOwnSessions(t *testing.T) {
 	require.NoError(t, migrator.Down(t.Context(), before))
 	assert.Equal(t, []string{own}, sources())
 }
+
+// TestMigration_DistributionsMaxVersions reverts and applies the migration that adds the limit of versions to
+// distributions, on a database that holds one: it gets no limit, and its creation as its last change.
+func TestMigration_DistributionsMaxVersions(t *testing.T) {
+	t.Parallel()
+	// before is the version of the migration before the one under test.
+	const before = 20261223130251
+	db := databasetest.New(t)
+	migrator, err := migration.New(db, migrations.FS, loggertest.Discard())
+	require.NoError(t, err)
+	require.NoError(t, migrator.Down(t.Context(), before))
+	repositoryID, creator := uuid.NewV4(), uuid.NewV4()
+	createdAt := time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC)
+	_, err = db.ExecContext(t.Context(), `
+		INSERT INTO repositories (id, name, format, description, created_by, updated_by, created_at, updated_at)
+		VALUES ($1, 'internal', 'deb', '', $1, $1, now(), now())`, repositoryID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `
+		INSERT INTO distributions (repository_id, name, created_by, created_at) VALUES ($1, 'stable', $2, $3)`,
+		repositoryID, creator, createdAt)
+	require.NoError(t, err)
+
+	require.NoError(t, migrator.Up(t.Context()))
+
+	var got struct {
+		MaxVersions int       `db:"max_versions"`
+		UpdatedBy   uuid.UUID `db:"updated_by"`
+		UpdatedAt   time.Time `db:"updated_at"`
+	}
+	require.NoError(t, db.GetContext(t.Context(), &got, `SELECT max_versions, updated_by, updated_at FROM distributions`))
+	assert.Zero(t, got.MaxVersions)
+	assert.Equal(t, creator, got.UpdatedBy)
+	assert.True(t, createdAt.Equal(got.UpdatedAt))
+	_, err = db.ExecContext(t.Context(), `UPDATE distributions SET max_versions = -1`)
+	require.ErrorContains(t, err, "distributions_max_versions_check")
+}

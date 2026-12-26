@@ -60,24 +60,36 @@ var (
 	publicJSON = `{"id":"9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d","name":"public","format":"rpm","allowedActions":[]}`
 
 	bookworm = service.Distribution{
-		Name:      "bookworm",
-		CreatedBy: apitest.Actor,
-		CreatedAt: time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC),
+		Name:        "bookworm",
+		MaxVersions: 5,
+		CreatedBy:   apitest.Actor,
+		UpdatedBy:   audit.SystemActor(),
+		CreatedAt:   time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC),
+		UpdatedAt:   time.Date(2026, time.December, 4, 12, 0, 0, 0, time.UTC),
 	}
-	bookwormJSON = `{
+	bookwormInput = service.DistributionInput{Name: "bookworm"}
+	bookwormJSON  = `{
 		"name": "bookworm",
+		"maxVersions": 5,
 		"createdBy": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
-		"createdAt": "2026-12-03T12:00:00Z"
+		"updatedBy": "00000000-0000-0000-0000-000000000000",
+		"createdAt": "2026-12-03T12:00:00Z",
+		"updatedAt": "2026-12-04T12:00:00Z"
 	}`
 	trixie = service.Distribution{
 		Name:      "trixie",
 		CreatedBy: audit.SystemActor(),
+		UpdatedBy: audit.SystemActor(),
 		CreatedAt: time.Date(2026, time.December, 3, 13, 0, 0, 0, time.UTC),
+		UpdatedAt: time.Date(2026, time.December, 3, 13, 0, 0, 0, time.UTC),
 	}
 	trixieJSON = `{
 		"name": "trixie",
+		"maxVersions": 0,
 		"createdBy": "00000000-0000-0000-0000-000000000000",
-		"createdAt": "2026-12-03T13:00:00Z"
+		"updatedBy": "00000000-0000-0000-0000-000000000000",
+		"createdAt": "2026-12-03T13:00:00Z",
+		"updatedAt": "2026-12-03T13:00:00Z"
 	}`
 
 	repositoryIDArgs = `"repositoryId":"` + internal.ID.String() + `"`
@@ -117,8 +129,8 @@ func TestTools_AllowedActions(t *testing.T) {
 
 		assert.Equal(t, []any{
 			"repository:delete", "repository:update:description", "repository:update:signingKeyId",
-			"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
-			"repository:pull",
+			"repository:readDistributions", "repository:createDistribution", "repository:updateDistribution",
+			"repository:deleteDistribution", "repository:pull",
 		}, schema.Properties["allowedActions"].Items.Enum, name)
 		assert.Equal(t, []any{"deb", "rpm"}, schema.Properties["format"].Enum, name)
 	}
@@ -323,7 +335,8 @@ func TestTools_ListDistributions(t *testing.T) {
 func TestTools_CreateDistribution(t *testing.T) {
 	t.Parallel()
 	mcp, svc := newTestClient(t)
-	svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").Return(bookworm, nil)
+	svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, bookwormInput).
+		Return(bookworm, nil)
 
 	mcp.Call("repository_create_distribution", distributionArgs).AssertOutput(bookwormJSON)
 }
@@ -540,7 +553,7 @@ func TestTools_ServiceErrors(t *testing.T) {
 				Return(pagination.Page[service.Distribution]{}, err)
 		}
 		expectCreateDistribution = func(svc *mocks.MockRepositoryService, err error) {
-			svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").
+			svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, bookwormInput).
 				Return(service.Distribution{}, err)
 		}
 		expectDeleteDistribution = func(svc *mocks.MockRepositoryService, err error) {

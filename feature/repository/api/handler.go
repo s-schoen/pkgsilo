@@ -41,6 +41,7 @@ func (h *Handler) Routes() chi.Router {
 	r.Get("/{id}/distributions", h.listDistributions)
 	r.Post("/{id}/distributions", h.createDistribution)
 	r.Get("/{id}/distributions/{name}", h.getDistribution)
+	r.Patch("/{id}/distributions/{name}", h.patchDistribution)
 	r.Delete("/{id}/distributions/{name}", h.deleteDistribution)
 
 	return r
@@ -187,7 +188,7 @@ func (h *Handler) createDistribution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	distribution, err := h.service.CreateDistribution(r.Context(), authn.Actor(r), id, body.Name)
+	distribution, err := h.service.CreateDistribution(r.Context(), authn.Actor(r), id, body.toInput())
 	if err != nil {
 		h.writeError(w, r, err)
 		return
@@ -204,6 +205,28 @@ func (h *Handler) getDistribution(w http.ResponseWriter, r *http.Request) {
 
 	// A name that breaks the rules of a distribution name is no distribution's, which the service reports.
 	distribution, err := h.service.GetDistribution(r.Context(), authn.Actor(r), id, chi.URLParam(r, "name"))
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	envelope.WriteResource(w, toDistributionResponse(distribution))
+}
+
+func (h *Handler) patchDistribution(w http.ResponseWriter, r *http.Request) {
+	id, ok := repositoryID(w, r)
+	if !ok {
+		return
+	}
+
+	var body PatchDistributionRequest
+	if !request.DecodeMergePatch(w, r, &body) {
+		return
+	}
+
+	// A name that breaks the rules of a distribution name is no distribution's, which the service reports.
+	name := chi.URLParam(r, "name")
+	distribution, err := h.service.PatchDistribution(r.Context(), authn.Actor(r), id, name, body.toPatch())
 	if err != nil {
 		h.writeError(w, r, err)
 		return

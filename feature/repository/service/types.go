@@ -3,6 +3,7 @@
 package service
 
 import (
+	"math"
 	"regexp"
 	"time"
 	"uuid"
@@ -28,6 +29,10 @@ var Formats = []string{FormatDeb, FormatRPM}
 // MaxNameLength is the longest repository name, for the descriptions of the transports that name it.
 const MaxNameLength = 64
 
+// MaxMaxVersions is the highest limit of versions that a distribution can have, for the descriptions of the
+// transports that name it: the largest value of its column.
+const MaxMaxVersions = math.MaxInt32
+
 // namePattern is the pattern of a username, so that a name fits into URLs and the files of clients.
 var namePattern = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*$`)
 
@@ -49,6 +54,12 @@ var (
 	}
 	// DistributionNameRules are the rules of a distribution name, which are those of a repository name.
 	DistributionNameRules = NameRules
+	// MaxVersionsRules are the rules of a distribution's limit of versions: 0, which means unlimited, to
+	// MaxMaxVersions.
+	MaxVersionsRules = []validation.Rule{
+		validation.Min(0),
+		validation.Max(MaxMaxVersions),
+	}
 	// DescriptionRules are the rules of a repository description: any text, which may span lines and be
 	// empty, without control characters other than tabs and line breaks.
 	DescriptionRules = []validation.Rule{
@@ -118,9 +129,26 @@ type ListFilter struct {
 // at creation.
 type Distribution struct {
 	Name string
-	// CreatedBy is the identity, or audit.SystemActor, that created the distribution, and CreatedAt is when.
+	// MaxVersions is how many versions of each package the distribution holds at most, 0 for unlimited.
+	MaxVersions int
+	// CreatedBy and UpdatedBy are the identities, or audit.SystemActor, that made the changes.
 	CreatedBy uuid.UUID
+	UpdatedBy uuid.UUID
 	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// DistributionInput holds the distribution fields set by callers when creating a distribution.
+type DistributionInput struct {
+	Name string
+	// MaxVersions is 0 for a distribution without a limit.
+	MaxVersions int
+}
+
+// DistributionPatch holds the distribution fields that a caller changes when patching a distribution. A nil field
+// stays as it is.
+type DistributionPatch struct {
+	MaxVersions *int
 }
 
 // Pullable is a repository as the features that serve package clients need it, for an actor that may pull at least

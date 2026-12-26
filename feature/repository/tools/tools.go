@@ -166,7 +166,8 @@ func (t *Tools) listDistributions(
 func (t *Tools) createDistribution(
 	ctx context.Context, actor uuid.UUID, in DistributionInput,
 ) (DistributionOutput, error) {
-	distribution, err := t.service.CreateDistribution(ctx, actor, in.RepositoryID, in.Name)
+	distribution, err := t.service.CreateDistribution(
+		ctx, actor, in.RepositoryID, service.DistributionInput{Name: in.Name})
 	if err != nil {
 		return DistributionOutput{}, translateError(err)
 	}

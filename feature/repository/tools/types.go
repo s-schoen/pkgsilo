@@ -180,19 +180,25 @@ func (DeleteDistributionInput) Validate() error {
 }
 
 // DistributionOutput is a distribution of a repository in the output of a tool, as DistributionResponse is in
-// the HTTP API: its name and who created it when. Reading the distributions of a repository is one action for
-// the whole list, so no member of it is hidden; they are envelope.Fields only because every member of an output
-// is.
+// the HTTP API: its name, its limit of versions, and who created and last changed it when. Reading the distributions
+// of a repository is one action for the whole list, so no member of it is hidden; they are envelope.Fields only
+// because every member of an output is.
 type DistributionOutput struct {
-	Name      envelope.Field[string]    `json:"name,omitzero"      jsonschema:"The name, unique within the repository, which can't be changed."`
-	CreatedBy envelope.Field[uuid.UUID] `json:"createdBy,omitzero" jsonschema:"The identity that created it."`
-	CreatedAt envelope.Field[time.Time] `json:"createdAt,omitzero" jsonschema:"When it was created."`
+	Name        envelope.Field[string]    `json:"name,omitzero"        jsonschema:"The name, unique within the repository, which can't be changed."`
+	MaxVersions envelope.Field[int]       `json:"maxVersions,omitzero" jsonschema:"How many versions of each package it holds at most, counted per name and architecture; 0 means unlimited."`
+	CreatedBy   envelope.Field[uuid.UUID] `json:"createdBy,omitzero"   jsonschema:"The identity that created it."`
+	UpdatedBy   envelope.Field[uuid.UUID] `json:"updatedBy,omitzero"   jsonschema:"The identity that last changed it."`
+	CreatedAt   envelope.Field[time.Time] `json:"createdAt,omitzero"   jsonschema:"When it was created."`
+	UpdatedAt   envelope.Field[time.Time] `json:"updatedAt,omitzero"   jsonschema:"When it was last changed."`
 }
 
 func toDistributionOutput(d service.Distribution) DistributionOutput {
 	return DistributionOutput{
-		Name:      envelope.Visible(d.Name),
-		CreatedBy: envelope.Visible(d.CreatedBy),
-		CreatedAt: envelope.Visible(d.CreatedAt),
+		Name:        envelope.Visible(d.Name),
+		MaxVersions: envelope.Visible(d.MaxVersions),
+		CreatedBy:   envelope.Visible(d.CreatedBy),
+		UpdatedBy:   envelope.Visible(d.UpdatedBy),
+		CreatedAt:   envelope.Visible(d.CreatedAt),
+		UpdatedAt:   envelope.Visible(d.UpdatedAt),
 	}
 }

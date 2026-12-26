@@ -20,7 +20,7 @@ func TestRepositoryService_LogsChanges(t *testing.T) {
 	line := func(msg string) map[string]any {
 		return map[string]any{"msg": msg, "repository_id": stored.ID.String(), "name": "public"}
 	}
-	with := func(entry map[string]any, key, value string) map[string]any {
+	with := func(entry map[string]any, key string, value any) map[string]any {
 		entry[key] = value
 		return entry
 	}
@@ -84,10 +84,22 @@ func TestRepositoryService_LogsChanges(t *testing.T) {
 				m.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
 				m.repo.EXPECT().InsertDistribution(inTx, mock.Anything).Return(storedDistribution, nil)
 				m.indexer.EXPECT().Rebuild(inTx, stored.ID, []string{"bookworm"}).Return(repoErr)
-				_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
+				_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, distributionInput)
 				return err
 			},
-			want: with(line("created distribution"), "distribution", "bookworm"),
+			// JSON numbers decode as float64.
+			want: with(with(line("created distribution"), "distribution", "bookworm"), "max_versions", 5.0),
+		},
+		{
+			name: "patch distribution",
+			change: func(t *testing.T, svc *repositoryService, m testMocks, repoErr error) error {
+				t.Helper()
+				m.repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+				m.repo.EXPECT().PatchDistribution(mock.Anything, mock.Anything).Return(storedDistribution, repoErr)
+				_, err := svc.PatchDistribution(t.Context(), actor, stored.ID, "bookworm", distributionPatch)
+				return err
+			},
+			want: with(with(line("changed distribution"), "distribution", "bookworm"), "max_versions", 5.0),
 		},
 		{
 			name: "delete distribution",

@@ -77,7 +77,8 @@ func insertDistributions(t *testing.T, db *sqlx.DB, repositoryID uuid.UUID, name
 	t.Helper()
 	for _, name := range names {
 		_, err := db.ExecContext(t.Context(), `
-			INSERT INTO distributions (repository_id, name, created_by, created_at) VALUES ($1, $2, $3, $4)`,
+			INSERT INTO distributions (repository_id, name, created_by, updated_by, created_at, updated_at)
+			VALUES ($1, $2, $3, $3, $4, $4)`,
 			repositoryID, name, uuid.NewV4(), baseTime)
 		require.NoError(t, err)
 	}
