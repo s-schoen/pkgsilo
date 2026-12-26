@@ -900,6 +900,16 @@
       }
     }
   ],
+  "packagePublishTooOldUnnamed": [
+    {
+      "declarations": ["input count", "input distribution", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{distribution} behält nur die höchste Version jedes Pakets, und das wäre diese nicht, deshalb wurde nichts geändert. Veröffentliche eine höhere Version oder erhöhe das Limit von {distribution}.",
+        "countPlural=other": "{distribution} behält nur die {count} höchsten Versionen jedes Pakets, und diese wäre nicht darunter, deshalb wurde nichts geändert. Veröffentliche eine höhere Version oder erhöhe das Limit von {distribution}."
+      }
+    }
+  ],
   "packagePublishFailed": "{name} konnte nicht in {distribution} veröffentlicht werden. Versuche es gleich noch einmal.",
   "packageUnpublish": "Zurückziehen",
   "packageUnpublishTitle": [

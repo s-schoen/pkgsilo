@@ -65,7 +65,8 @@ type RepositoryService interface {
 	// included. Files that can't be removed are logged and left behind, since the repository is gone.
 	Delete(ctx context.Context, actor, id uuid.UUID) error
 	// CreateDistribution stores a new distribution with the given input in the repository, with an index that
-	// lists no packages, and returns it.
+	// lists no packages, and returns it. A limit of versions gets packages deleted for good, so an input that sets
+	// one also needs what changing it later needs, repository:updateDistribution, else authz.ErrDenied.
 	CreateDistribution(
 		ctx context.Context, actor, repositoryID uuid.UUID, in DistributionInput,
 	) (Distribution, error)
@@ -78,9 +79,10 @@ type RepositoryService interface {
 	// of a repository covers each of them.
 	GetDistribution(ctx context.Context, actor, repositoryID uuid.UUID, name string) (Distribution, error)
 	// PatchDistribution overwrites the fields that the patch sets of the distribution with the given name of the
-	// repository, and returns it, even to an actor that may not read the repository's distributions. A patch that
-	// sets no field writes nothing, so that the distribution is returned as it is. Changing the limit of versions
-	// removes no packages and rebuilds no index.
+	// repository, and returns it. It returns ErrDistributionNotFound for every distribution if the actor may not
+	// read the repository's distributions, whatever else it may do. A patch that sets no field writes nothing, so
+	// that the distribution is returned as it is. Changing the limit of versions removes no packages and rebuilds
+	// no index.
 	PatchDistribution(
 		ctx context.Context, actor, repositoryID uuid.UUID, name string, patch DistributionPatch,
 	) (Distribution, error)
@@ -479,6 +481,11 @@ func (s *repositoryService) CreateDistribution(
 	if err != nil {
 		return Distribution{}, fmt.Errorf("create distribution: %w", err)
 	}
+	if in.MaxVersions > 0 {
+		if err := checkCan(decider, repositoryID, actionUpdateDistribution); err != nil {
+			return Distribution{}, fmt.Errorf("create distribution: %w", err)
+		}
+	}
 
 	now := s.now()
 	var rec repository.DistributionRecord
@@ -562,8 +569,15 @@ func (s *repositoryService) PatchDistribution(
 		return Distribution{}, fmt.Errorf("patch distribution: %w", err)
 	}
 
-	parent, err := s.checkAction(ctx, decider, repositoryID, actionUpdateDistribution)
+	parent, err := s.checkAction(ctx, decider, repositoryID, actionReadDistributions)
+	if errors.Is(err, authz.ErrDenied) {
+		// Before the action, so that the answer tells nothing about a distribution that the actor may not read.
+		return Distribution{}, fmt.Errorf("patch distribution: %w", ErrDistributionNotFound)
+	}
 	if err != nil {
+		return Distribution{}, fmt.Errorf("patch distribution: %w", err)
+	}
+	if err := checkCan(decider, repositoryID, actionUpdateDistribution); err != nil {
 		return Distribution{}, fmt.Errorf("patch distribution: %w", err)
 	}
 
@@ -793,15 +807,25 @@ func (s *repositoryService) checkAction(
 		return repository.Record{}, err
 	}
 
-	can, err := decider.Can(action, toResource(id))
-	if err != nil {
-		return repository.Record{}, fmt.Errorf("check action: %w", err)
-	}
-	if !can {
-		return repository.Record{}, authz.ErrDenied
+	if err := checkCan(decider, id, action); err != nil {
+		return repository.Record{}, err
 	}
 
 	return rec, nil
+}
+
+// checkCan checks that the decider allows the action on the repository with the given ID, whose read the caller
+// checked, and reports a denial with authz.ErrDenied.
+func checkCan(decider authz.Decider, id uuid.UUID, action authz.Action) error {
+	can, err := decider.Can(action, toResource(id))
+	if err != nil {
+		return fmt.Errorf("check action: %w", err)
+	}
+	if !can {
+		return authz.ErrDenied
+	}
+
+	return nil
 }
 
 // getReadable returns the record of the repository with the given ID. It reports a repository that the

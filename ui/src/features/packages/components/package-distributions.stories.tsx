@@ -208,6 +208,38 @@ export const PublishVersionTooOld = meta.story({
   },
 });
 
+// The API leaves out a name or version that the actor may not read: the message then doesn't name
+// the package.
+export const PublishVersionTooOldUnnamed = meta.story({
+  beforeEach: ({ msw }) => {
+    msw.use(
+      http.put("/api/v1/repositories/:id/packages/:packageId/distributions/:name", () =>
+        HttpResponse.json(
+          {
+            type: "https://pkgsilo/problems/version-too-old",
+            title: "Version too old",
+            status: 409,
+            name: hello.name,
+            distribution: "unstable",
+            maxVersions: 3,
+          },
+          { status: 409, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: m.packagePublish() }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "unstable" }));
+
+    await expect(
+      await screen.findByText(
+        m.packagePublishTooOldUnnamed({ distribution: "unstable", count: 3 }),
+      ),
+    ).toBeVisible();
+  },
+});
+
 // A publish that the API denies for the distribution says so.
 export const PublishForbidden = meta.story({
   beforeEach: ({ msw }) => {

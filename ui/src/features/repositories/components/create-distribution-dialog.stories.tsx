@@ -72,7 +72,7 @@ function OpenDialog(props: Omit<ComponentProps<typeof CreateDistributionDialog>,
 
 const meta = preview.meta({
   component: CreateDistributionDialog,
-  args: { repositoryId, isOpen: true, onOpenChange: fn() },
+  args: { repositoryId, canLimitVersions: true, isOpen: true, onOpenChange: fn() },
   render: (args) => <OpenDialog {...args} />,
   // The queue is the app's, which outlives a story.
   beforeEach: ({ msw }) => {
@@ -145,6 +145,24 @@ export const WithLimit = meta.story({
 
     await waitFor(async () => {
       await expect(created).toEqual([{ name: "bookworm", maxVersions: 3 }]);
+    });
+  },
+});
+
+// An actor that may create distributions, but not update them, may not set a limit: the dialog has no
+// field for it, and the distribution keeps all versions.
+export const WithoutLimitPermission = meta.story({
+  args: { canLimitVersions: false },
+  play: async ({ userEvent }) => {
+    await shownDialog();
+    await expect(
+      screen.queryByRole("textbox", { name: m.repositoryDistributionMaxVersions() }),
+    ).toBeNull();
+    await userEvent.type(nameInput(), "bookworm");
+    await userEvent.click(submitButton());
+
+    await waitFor(async () => {
+      await expect(created).toEqual([{ name: "bookworm", maxVersions: 0 }]);
     });
   },
 });

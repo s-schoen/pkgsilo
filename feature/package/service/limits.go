@@ -6,6 +6,7 @@ import (
 	"slices"
 	"uuid"
 
+	"pkgsilo/core/authz"
 	"pkgsilo/feature/package/repository"
 )
 
@@ -16,6 +17,8 @@ const reasonMaxVersions = "max_versions"
 // newPublications are what a change published into the distributions of a repository, to apply their limits of
 // versions to.
 type newPublications struct {
+	// decider decides what the actor of the change may read.
+	decider      authz.Decider
 	repositoryID uuid.UUID
 	// format is the repository's format, which compares the versions.
 	format string
@@ -51,8 +54,12 @@ func keyOf(rec repository.Record) packageKey {
 // publishes into them, and returns the limits of those that have one, by name.
 //
 // With a limit among them, the change may delete packages, which needs every index of the repository, as in Delete.
-// Without one, it locks only those of the distributions, so that changes to others run side by side. The limits are
-// read before waiting for the locks: one that's set meanwhile applies from the next publish on.
+// Without one, it locks only those of the distributions, so that changes to others run side by side, and one that's
+// set while it waits for the locks applies from the next publish on.
+//
+// With one, the limits are read again under the locks, since the wait can be long: a limit that was raised or turned
+// off meanwhile must not delete what it was changed to keep. One that changes after that applies from the next publish
+// on.
 func (s *packageService) lockToPublish(
 	ctx context.Context, repositoryID uuid.UUID, distributions []string,
 ) (map[string]int, error) {
@@ -64,15 +71,23 @@ func (s *packageService) lockToPublish(
 	if err != nil {
 		return nil, fmt.Errorf("get version limits: %w", err)
 	}
-	if len(limits) > 0 {
-		if err := s.indexer.LockAll(ctx, repositoryID); err != nil {
-			return nil, fmt.Errorf("lock indexes: %w", err)
+	if len(limits) == 0 {
+		if err := s.lock(ctx, repositoryID, distributions); err != nil {
+			return nil, err
 		}
+		return limits, nil
 	}
 
-	// After LockAll too, which skips a distribution that's gone, where Lock reports it.
+	if err := s.indexer.LockAll(ctx, repositoryID); err != nil {
+		return nil, fmt.Errorf("lock indexes: %w", err)
+	}
+	// LockAll skips a distribution that's gone, where Lock reports it.
 	if err := s.lock(ctx, repositoryID, distributions); err != nil {
 		return nil, err
+	}
+	limits, err = s.repositories.VersionLimits(ctx, repositoryID, distributions)
+	if err != nil {
+		return nil, fmt.Errorf("get version limits again: %w", err)
 	}
 
 	return limits, nil
@@ -110,7 +125,7 @@ func (s *packageService) applyLimits(ctx context.Context, change newPublications
 	}
 
 	// Only now, since a package may have been taken out of several distributions.
-	return s.deleteUnheld(ctx, held, removedFrom)
+	return s.deleteUnheld(ctx, change.repositoryID, held, removedFrom)
 }
 
 // heldVersions returns every version that any of the distributions holds of the packages that the change newly
@@ -159,13 +174,19 @@ func versionsPast(held []repository.Record, distribution string, limit int) []re
 }
 
 // checkKept checks that none of past, the packages past the limit of the distribution, is one that the change is to
-// publish, whether or not the distribution held it already.
+// publish, whether or not the distribution held it already. The *VersionTooOldError that reports one names it as far
+// as the actor may read it.
 func checkKept(change newPublications, past []repository.Record, distribution string) error {
 	for _, rec := range past {
 		if slices.ContainsFunc(change.requested, func(r repository.Record) bool { return r.ID == rec.ID }) {
+			// An upload may create a package that its actor may not read.
+			fields, err := readIdentity.ReadableIf(change.decider, actions.Read(), toResource(rec))
+			if err != nil {
+				return fmt.Errorf("check the reads of a version past the limit: %w", err)
+			}
 			return &VersionTooOldError{
-				Name: rec.Name, Version: rec.Version, Distribution: distribution,
-				MaxVersions: change.limits[distribution],
+				Name: fields.Reveal("name", rec.Name), Version: fields.Reveal("version", rec.Version),
+				Distribution: distribution, MaxVersions: change.limits[distribution],
 			}
 		}
 	}
@@ -196,26 +217,36 @@ func (s *packageService) unpublishPast(
 	return nil
 }
 
-// deleteUnheld deletes those of the packages held that were taken out of every distribution that held them.
+// deleteUnheld deletes those of the packages held that were taken out of distributions and that no other one holds.
 // removedFrom holds the names of the distributions that each was taken out of, by ID. It returns the removal of every
 // package in removedFrom, in the order of held.
+//
+// The repository decides which ones no distribution holds, not the records of held: a distribution created since the
+// locks were taken isn't locked, so a package may be published into it at the same time.
 func (s *packageService) deleteUnheld(
-	ctx context.Context, held []repository.Record, removedFrom map[uuid.UUID][]string,
+	ctx context.Context, repositoryID uuid.UUID, held []repository.Record, removedFrom map[uuid.UUID][]string,
 ) ([]removal, error) {
-	var removals []removal
+	if len(removedFrom) == 0 {
+		return nil, nil
+	}
+
+	removals := make([]removal, 0, len(removedFrom))
+	ids := make([]uuid.UUID, 0, len(removedFrom))
 	for _, rec := range held {
-		distributions := removedFrom[rec.ID]
-		if len(distributions) == 0 {
-			continue
+		if distributions := removedFrom[rec.ID]; len(distributions) > 0 {
+			removals = append(removals, removal{rec: rec, distributions: distributions})
+			ids = append(ids, rec.ID)
 		}
-		deleted := len(distributions) == len(rec.Distributions)
-		if deleted {
-			if err := s.repo.Delete(ctx, rec.RepositoryID, rec.ID); err != nil {
-				return nil, fmt.Errorf("delete version past the limit: %w", err)
-			}
-			s.deleteFileAfterCommit(ctx, rec.RepositoryID, rec.ID)
+	}
+	deleted, err := s.repo.DeleteUnpublished(ctx, repositoryID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("delete versions past the limit: %w", err)
+	}
+	for i := range removals {
+		if id := removals[i].rec.ID; slices.Contains(deleted, id) {
+			removals[i].deleted = true
+			s.deleteFileAfterCommit(ctx, repositoryID, id)
 		}
-		removals = append(removals, removal{rec: rec, distributions: distributions, deleted: deleted})
 	}
 
 	return removals, nil

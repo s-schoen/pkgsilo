@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"pkgsilo/core/authz"
+	authzmocks "pkgsilo/core/authz/mocks"
 	"pkgsilo/core/packagefile"
 	"pkgsilo/feature/package/repository"
 	"pkgsilo/test/packagetest"
@@ -69,7 +70,9 @@ func TestPackageService_Publish_Limit(t *testing.T) {
 		svc.repo.EXPECT().ChangePublications(inTx, repository.PublicationChange{
 			RepositoryID: repositoryID, Distribution: "stable", Unpublish: []uuid.UUID{promoted.ID, last.ID},
 		}).Return(repository.ChangedPublications{Unpublished: []uuid.UUID{promoted.ID, last.ID}}, nil).Once(),
-		svc.repo.EXPECT().Delete(inTx, repositoryID, last.ID).Return(nil).Once(),
+		// Whether another distribution holds one is the repository's to decide.
+		svc.repo.EXPECT().DeleteUnpublished(inTx, repositoryID, []uuid.UUID{promoted.ID, last.ID}).
+			Return([]uuid.UUID{last.ID}, nil).Once(),
 		svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(nil).Once(),
 	)
 
@@ -102,6 +105,37 @@ func TestPackageService_Publish_LimitAlready(t *testing.T) {
 
 	require.NoError(t, svc.Publish(t.Context(), actor, repositoryID, stored.ID, "testing"))
 	assert.Empty(t, svc.logged())
+}
+
+// TestPackageService_Publish_LimitChanged checks that a limit that changes while a publish waits for the locks applies
+// as it is once it has them: one that was turned off or raised cleans up nothing.
+func TestPackageService_Publish_LimitChanged(t *testing.T) {
+	t.Parallel()
+	for name, limits := range map[string]map[string]int{"turned off": {}, "raised": {"stable": 2}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			recs := published([]string{"stable"}, "hello 1.0 amd64", "hello 2.0 amd64")
+			added := recs[1]
+			// The mocks fail the test on unpublishing or deleting anything.
+			svc := newTestServiceWith(t, authz.AllowAll())
+			svc.limits = map[string]int{"stable": 1}
+			svc.expectPublish(added, "stable")
+			svc.indexer.EXPECT().LockAll(inTx, repositoryID).RunAndReturn(func(context.Context, uuid.UUID) error {
+				svc.limits = limits
+				return nil
+			}).Once()
+			svc.indexer.EXPECT().Lock(inTx, repositoryID, []string{"stable"}).Return(nil).Once()
+			svc.repo.EXPECT().ListPublished(inTx, repositoryID, []string{"stable"}, []string{"hello"}).
+				Return(recs, nil).Maybe()
+			svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(nil).Once()
+
+			require.NoError(t, svc.Publish(t.Context(), actor, repositoryID, added.ID, "stable"))
+
+			assert.Equal(t, []map[string]any{
+				logLine("published package", added, "distribution", "stable"),
+			}, svc.logged())
+		})
+	}
 }
 
 // TestPackageService_Unpublish_Limit checks that unpublishing takes only the lock of the distribution, and applies
@@ -146,7 +180,8 @@ func TestPackageService_Publish_LimitFails(t *testing.T) {
 				Return(recs, errAt(1)).Maybe()
 			svc.repo.EXPECT().ChangePublications(inTx, mock.Anything).
 				Return(repository.ChangedPublications{}, errAt(2)).Maybe()
-			svc.repo.EXPECT().Delete(inTx, repositoryID, old.ID).Return(errAt(3)).Maybe()
+			svc.repo.EXPECT().DeleteUnpublished(inTx, repositoryID, []uuid.UUID{old.ID}).
+				Return([]uuid.UUID{old.ID}, errAt(3)).Maybe()
 			svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable"}).Return(errAt(4)).Maybe()
 
 			err := svc.Publish(t.Context(), actor, repositoryID, added.ID, "stable")
@@ -191,7 +226,8 @@ func TestPackageService_Upload_Limit(t *testing.T) {
 			RepositoryID: repositoryID, Distribution: distribution, Unpublish: []uuid.UUID{old.ID},
 		}).Return(repository.ChangedPublications{Unpublished: []uuid.UUID{old.ID}}, nil).Once()
 	}
-	svc.repo.EXPECT().Delete(inTx, repositoryID, old.ID).Return(nil).Once()
+	svc.repo.EXPECT().DeleteUnpublished(inTx, repositoryID, []uuid.UUID{old.ID}).
+		Return([]uuid.UUID{old.ID}, nil).Once()
 	svc.indexer.EXPECT().Rebuild(inTx, repositoryID, []string{"stable", "testing", "unstable"}).Return(nil).Once()
 
 	_, err := svc.Upload(t.Context(), actor, repositoryID,
@@ -229,11 +265,55 @@ func TestPackageService_Upload_TooOld(t *testing.T) {
 	require.ErrorIs(t, err, ErrVersionTooOld)
 	tooOld, ok := errors.AsType[*VersionTooOldError](err)
 	require.True(t, ok)
-	assert.Equal(t, &VersionTooOldError{Name: "hello", Version: "1.9", Distribution: "testing", MaxVersions: 2}, tooOld)
+	assert.Equal(t, &VersionTooOldError{
+		Name: authz.Visible("hello"), Version: authz.Visible("1.9"), Distribution: "testing", MaxVersions: 2,
+	}, tooOld)
 	assert.Empty(t, svc.logged())
 	assertUploads(t, svc, packagefile.FormatDeb, outcomeConflict)
 	svc.rollback()
 	assert.True(t, received.discarded)
+}
+
+// TestPackageService_Publish_TooOldHidden checks that the error for a package that the distribution wouldn't keep
+// names only the fields that the actor may read, and none of a package that it may not read at all.
+func TestPackageService_Publish_TooOldHidden(t *testing.T) {
+	t.Parallel()
+	recs := published([]string{"stable"}, "hello 1.0 amd64", "hello 2.0 amd64")
+	old, resource := recs[0], toResource(recs[0])
+	readName, readVersion := readIdentity.Actions()[0], readIdentity.Actions()[1]
+	tests := map[string]struct {
+		read, name, version bool
+		want                VersionTooOldError
+	}{
+		"version": {
+			read: true, name: true,
+			want: VersionTooOldError{Name: authz.Visible("hello"), Distribution: "stable", MaxVersions: 1},
+		},
+		"name": {
+			read: true, version: true,
+			want: VersionTooOldError{Version: authz.Visible("1.0"), Distribution: "stable", MaxVersions: 1},
+		},
+		"package": {
+			name: true, version: true, want: VersionTooOldError{Distribution: "stable", MaxVersions: 1},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name+" hidden", func(t *testing.T) {
+			t.Parallel()
+			decider := authzmocks.NewMockDecider(t)
+			decider.EXPECT().Can(actions.Read(), resource).Return(tt.read, nil)
+			decider.EXPECT().Can(readName, resource).Return(tt.name, nil).Maybe()
+			decider.EXPECT().Can(readVersion, resource).Return(tt.version, nil).Maybe()
+
+			err := checkKept(newPublications{
+				decider: decider, limits: map[string]int{"stable": 1}, requested: []repository.Record{old},
+			}, []repository.Record{old}, "stable")
+
+			tooOld, ok := errors.AsType[*VersionTooOldError](err)
+			require.True(t, ok, "got %v", err)
+			assert.Equal(t, tt.want, *tooOld)
+		})
+	}
 }
 
 // TestVersionsPast checks which versions are past a limit, for both formats.

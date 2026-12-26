@@ -636,6 +636,37 @@ func TestPostgresPackageRepository_Delete_Published(t *testing.T) {
 	assert.Zero(t, countPublications(t, db, rec.ID))
 }
 
+// TestPostgresPackageRepository_DeleteUnpublished checks that only those of the packages go that the repository has
+// and that no distribution holds.
+func TestPostgresPackageRepository_DeleteUnpublished(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresPackageRepository(db)
+	repositoryID := insertRepository(t, db, "internal")
+	insertDistributions(t, db, repositoryID, "stable")
+	ids := insertVersions(t, repo, repositoryID, "1.0", "1.1", "1.2", "1.3")
+	otherIDs := insertVersions(t, repo, insertRepository(t, db, "external"), "1.0")
+	_, err := repo.Publish(t.Context(), repositoryID, ids[1], []string{"stable"}, Attribution{CreatedBy: uuid.NewV4()})
+	require.NoError(t, err)
+
+	deleted, err := repo.DeleteUnpublished(t.Context(), repositoryID,
+		[]uuid.UUID{ids[0], ids[1], ids[2], otherIDs[0], uuid.NewV4()})
+
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{ids[0], ids[2]}, deleted)
+	left, err := repo.ListAll(t.Context(), repositoryID)
+	require.NoError(t, err)
+	leftIDs := make([]uuid.UUID, len(left))
+	for i, rec := range left {
+		leftIDs[i] = rec.ID
+	}
+	assert.ElementsMatch(t, []uuid.UUID{ids[1], ids[3]}, leftIDs)
+
+	deleted, err = repo.DeleteUnpublished(t.Context(), repositoryID, nil)
+	require.NoError(t, err)
+	assert.Empty(t, deleted)
+}
+
 // TestPostgresPackageRepository_InTransactorRun checks that the repository takes part in the transaction of
 // database.Transactor.Run: a failure after Insert rolls the package back with it.
 func TestPostgresPackageRepository_InTransactorRun(t *testing.T) {

@@ -102,7 +102,8 @@ func (t *Tools) registerDistributions(reg *mcpserver.Registry) {
 			"with the repository's signing key, so that clients can read it right away, and returns it. " +
 			distributionTerm + limitTerm + notFound + "Fails with distribution_name_taken if the repository already has a " +
 			"distribution with the name, with forbidden if the policies allow you to read the repository, but not " +
-			"to create distributions in it, and with signing_key_expired, naming the key, if the repository's " +
+			"to create distributions in it, or, with a maxVersions other than 0, not to update them " +
+			"(repository:updateDistribution), and with signing_key_expired, naming the key, if the repository's " +
 			"signing key has expired; nothing is created then.",
 		Kind:     mcpserver.Write,
 		Additive: true,
@@ -112,9 +113,9 @@ func (t *Tools) registerDistributions(reg *mcpserver.Registry) {
 		Description: "Changes the limit of versions of a distribution of a repository, and returns the " +
 			"distribution. " + distributionTerm + limitTerm + "So lowering the limit gets older versions deleted " +
 			"later, when their package is next published, which can't be undone. Leave a member out to keep it. " +
-			notFound + "Fails with distribution_not_found if the repository has no distribution with the name, and " +
-			"with forbidden if the policies allow you to read the repository, but not to update its distributions " +
-			"(repository:updateDistribution); nothing is changed then.",
+			notFound + "Fails with distribution_not_found if the repository has no distribution with the name, or if " +
+			"the policies do not allow you to read its distributions, and with forbidden if they allow you to read " +
+			"them, but not to update them (repository:updateDistribution); nothing is changed then.",
 		Kind:       mcpserver.Write,
 		Idempotent: true,
 	}, t.updateDistribution)

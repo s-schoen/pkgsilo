@@ -33,7 +33,8 @@ export type RepositoryPermissions = {
   canEdit: { description: boolean; signingKeyId: boolean };
   canReadDistributions: boolean;
   canCreateDistribution: boolean;
-  // Whether the actor may change the limit of versions of the repository's distributions.
+  // Whether the actor may change the limit of versions of the repository's distributions, and set
+  // one on a new distribution.
   canUpdateDistribution: boolean;
   canDeleteDistribution: boolean;
   // Whether package clients of the actor may read some distribution of the repository, which a

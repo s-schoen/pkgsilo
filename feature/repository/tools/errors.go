@@ -22,10 +22,12 @@ var (
 	errDistributionNameTaken = mcpserver.DefineError("distribution_name_taken",
 		"The repository already has a distribution with this name. Nothing was created. Choose another name, or "+
 			"use the existing distribution, which repository_list_distributions lists.")
-	// errDistributionNotFound answers a call that changes or deletes a distribution that the repository doesn't have.
+	// errDistributionNotFound answers a call that changes or deletes a distribution that the repository doesn't have,
+	// or that changes one whose repository's distributions the actor may not read, which the service doesn't tell
+	// apart.
 	errDistributionNotFound = mcpserver.DefineError("distribution_not_found",
-		"The repository has no distribution with this name. Nothing was changed. List its distributions with "+
-			"repository_list_distributions.")
+		"The repository has no distribution with this name, or the policies do not allow you to read its "+
+			"distributions. Nothing was changed. List its distributions with repository_list_distributions.")
 	// errSigningKeyNotFound answers a call that links a signing key that doesn't exist or that the actor may not
 	// read, which the service doesn't tell apart.
 	errSigningKeyNotFound = mcpserver.DefineError("signing_key_not_found",

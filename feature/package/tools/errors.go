@@ -38,11 +38,16 @@ func signingKeyExpiredError(signingKeyID uuid.UUID) *mcpserver.ToolError {
 }
 
 // versionTooOldError returns the error that answers a call that would publish a package into a distribution whose
-// limit of versions wouldn't keep it.
+// limit of versions wouldn't keep it. It names the package if the actor may read both its name and its version.
 func versionTooOldError(err *service.VersionTooOldError) *mcpserver.ToolError {
+	subject := "this version"
+	if err.Name.Visible && err.Version.Visible {
+		subject = err.Name.Value + " " + err.Version.Value
+	}
+
 	return mcpserver.DefineError("version_too_old",
 		"The distribution "+err.Distribution+" keeps only the highest versions of each package, at most "+
-			strconv.Itoa(err.MaxVersions)+", and "+err.Name+" "+err.Version+" would not be among them. Nothing was "+
+			strconv.Itoa(err.MaxVersions)+", and "+subject+" would not be among them. Nothing was "+
 			"changed. Publish a higher version, or raise the distribution's maxVersions with "+
 			"repository_update_distribution.")
 }

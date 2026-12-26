@@ -1361,6 +1361,8 @@ func TestRepositoryService_CreateDistribution(t *testing.T) {
 	svc, m := newTestServiceWithMocks(t, authorizer)
 	repo := m.repo
 	expectAllowed(repo, decider, actionCreateDistribution)
+	// Setting a limit needs what changing it needs.
+	decider.EXPECT().Can(actionUpdateDistribution, storedResource).Return(true, nil)
 	repo.EXPECT().InsertDistribution(inTx, repository.DistributionRecord{
 		RepositoryID: stored.ID,
 		Name:         "bookworm",
@@ -1377,6 +1379,37 @@ func TestRepositoryService_CreateDistribution(t *testing.T) {
 
 	// The distribution as stored is returned, not the one sent to the repository.
 	assert.Equal(t, distribution, got)
+}
+
+// TestRepositoryService_CreateDistribution_LimitDenied checks that an actor that may create distributions, but not
+// update them, can't create one with a limit of versions, and can create one without.
+func TestRepositoryService_CreateDistribution_LimitDenied(t *testing.T) {
+	t.Parallel()
+	t.Run("with a limit", func(t *testing.T) {
+		t.Parallel()
+		authorizer, decider := newDeciding(t)
+		// The mocks fail the test on a write.
+		svc, repo := newTestServiceWith(t, authorizer)
+		expectAllowed(repo, decider, actionCreateDistribution)
+		decider.EXPECT().Can(actionUpdateDistribution, storedResource).Return(false, nil)
+
+		_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, distributionInput)
+
+		assert.ErrorIs(t, err, authz.ErrDenied)
+	})
+	t.Run("without one", func(t *testing.T) {
+		t.Parallel()
+		authorizer, decider := newDeciding(t)
+		// The mock fails the test on another decision.
+		svc, m := newTestServiceWithMocks(t, authorizer)
+		expectAllowed(m.repo, decider, actionCreateDistribution)
+		m.repo.EXPECT().InsertDistribution(inTx, mock.Anything).Return(storedDistribution, nil)
+		m.indexer.EXPECT().Rebuild(inTx, stored.ID, []string{"bookworm"}).Return(nil)
+
+		_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, DistributionInput{Name: "bookworm"})
+
+		assert.NoError(t, err)
+	})
 }
 
 func TestRepositoryService_ListDistributions(t *testing.T) {
@@ -1505,8 +1538,8 @@ func TestRepositoryService_ChangesSigningKey(t *testing.T) {
 	}
 }
 
-// TestRepositoryService_PatchDistribution checks that a patch needs only its own action, not reading the
-// distributions, and touches no index: the mocks fail the test on any other call.
+// TestRepositoryService_PatchDistribution checks that a patch needs reading the distributions and its own action, and
+// touches no index: the mocks fail the test on any other call.
 func TestRepositoryService_PatchDistribution(t *testing.T) {
 	t.Parallel()
 	for _, maxVersions := range []int{3, 0} {
@@ -1514,7 +1547,8 @@ func TestRepositoryService_PatchDistribution(t *testing.T) {
 			t.Parallel()
 			authorizer, decider := newDeciding(t)
 			svc, repo := newTestServiceWith(t, authorizer)
-			expectAllowed(repo, decider, actionUpdateDistribution)
+			expectAllowed(repo, decider, actionReadDistributions)
+			decider.EXPECT().Can(actionUpdateDistribution, storedResource).Return(true, nil)
 			repo.EXPECT().PatchDistribution(mock.Anything, repository.DistributionPatch{
 				RepositoryID: stored.ID, Name: "bookworm", MaxVersions: &maxVersions, UpdatedBy: actor, UpdatedAt: now,
 			}).Return(storedDistribution, nil)
@@ -1536,7 +1570,8 @@ func TestRepositoryService_PatchDistribution_Empty(t *testing.T) {
 	svc, repo := newTestServiceWith(t, authorizer)
 	logger, logs := loggertest.NewJSON()
 	svc.logger = logger
-	expectAllowed(repo, decider, actionUpdateDistribution)
+	expectAllowed(repo, decider, actionReadDistributions)
+	decider.EXPECT().Can(actionUpdateDistribution, storedResource).Return(true, nil)
 	repo.EXPECT().GetDistribution(mock.Anything, stored.ID, "bookworm").Return(storedDistribution, nil)
 
 	got, err := svc.PatchDistribution(t.Context(), actor, stored.ID, "bookworm", DistributionPatch{})
@@ -1544,6 +1579,27 @@ func TestRepositoryService_PatchDistribution_Empty(t *testing.T) {
 
 	assert.Equal(t, distribution, got)
 	assert.Empty(t, logs.String())
+}
+
+// TestRepositoryService_PatchDistribution_Hidden checks that a patch by an actor that may not read the distributions
+// answers like one of a missing distribution, before anything else is decided, loaded or written.
+func TestRepositoryService_PatchDistribution_Hidden(t *testing.T) {
+	t.Parallel()
+	for name, patch := range map[string]DistributionPatch{"limit": distributionPatch, "empty": {}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			// The mocks fail the test on any other call.
+			svc, repo := newTestServiceWith(t, authorizer)
+			expectReadable(repo, decider)
+			decider.EXPECT().Can(actionReadDistributions, storedResource).Return(false, nil)
+
+			_, err := svc.PatchDistribution(t.Context(), actor, stored.ID, "bookworm", patch)
+
+			require.ErrorIs(t, err, ErrDistributionNotFound)
+			assert.NotErrorIs(t, err, authz.ErrDenied)
+		})
+	}
 }
 
 // TestRepositoryService_DeleteDistribution checks that the index is readied for the deletion, which locks it,
@@ -1719,6 +1775,10 @@ func TestRepositoryService_ActionDenied(t *testing.T) {
 			// The mocks fail the test on any other decision or on a write.
 			svc, repo := newTestServiceWith(t, authorizer)
 			expectReadable(repo, decider)
+			if action.Name() == actionUpdateDistribution.Name() {
+				// A patch checks that the actor may read the distributions first.
+				decider.EXPECT().Can(actionReadDistributions, storedResource).Return(true, nil)
+			}
 			decider.EXPECT().Can(action, storedResource).Return(false, nil)
 
 			err := call(svc)

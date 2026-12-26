@@ -492,7 +492,7 @@ func (s *packageService) changePublications(
 		return nil
 	}
 
-	changed, removals, err := s.writePublications(ctx, format, toPublish, repository.PublicationChange{
+	changed, removals, err := s.writePublications(ctx, decider, format, toPublish, repository.PublicationChange{
 		RepositoryID: repositoryID,
 		Distribution: change.Distribution,
 		Publish:      publish,
@@ -510,9 +510,11 @@ func (s *packageService) changePublications(
 
 // writePublications stores the change, whose packages to publish have the records of toPublish and the format,
 // applies the distribution's limit of versions, and rebuilds the distribution's index if it changed what the
-// distribution holds, in one transaction. It returns what it changed, and what the limit removed.
+// distribution holds, in one transaction. It returns what it changed, and what the limit removed. The caller checked
+// the change with the decider, which here only decides what an error may name.
 func (s *packageService) writePublications(
-	ctx context.Context, format string, toPublish []repository.Record, change repository.PublicationChange,
+	ctx context.Context, decider authz.Decider, format string, toPublish []repository.Record,
+	change repository.PublicationChange,
 ) (repository.ChangedPublications, []removal, error) {
 	var (
 		changed  repository.ChangedPublications
@@ -533,8 +535,8 @@ func (s *packageService) writePublications(
 			return nil
 		}
 		removals, err = s.applyLimits(ctx, newPublications{
-			repositoryID: change.RepositoryID, format: format, limits: limits, distributions: distributions,
-			requested: toPublish, published: changed.Published,
+			decider: decider, repositoryID: change.RepositoryID, format: format, limits: limits,
+			distributions: distributions, requested: toPublish, published: changed.Published,
 		})
 		if err != nil {
 			return err
@@ -771,8 +773,8 @@ func (s *packageService) insert(
 			upload = Upload{Package: toPackage(stored, access), Created: true}
 		}
 		removals, err = s.applyLimits(ctx, newPublications{
-			repositoryID: rec.RepositoryID, format: received.format, limits: limits, distributions: published,
-			requested: []repository.Record{rec}, published: []uuid.UUID{rec.ID},
+			decider: decider, repositoryID: rec.RepositoryID, format: received.format, limits: limits,
+			distributions: published, requested: []repository.Record{rec}, published: []uuid.UUID{rec.ID},
 		})
 		if err != nil {
 			return err

@@ -16,18 +16,23 @@ import styles from "@/features/repositories/components/create-distribution-dialo
 type CreateDistributionDialogProps = {
   // The repository that the dialog creates a distribution in.
   repositoryId: string;
+  // Whether the user may give the distribution a limit of versions, which needs what changing it
+  // later needs (canUpdateDistribution); without it, the dialog leaves the field out.
+  canLimitVersions: boolean;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
 };
 
 // The dialog that creates a distribution in a repository: its name, which can't change once it
-// exists, and how many versions of each package it keeps, all of them at first. A name that the repository has already shows on the field; any other failure shows a
-// toast (useCreateDistribution). Either way, the dialog keeps the values. Once created, a toast says
-// so and the dialog closes. Nothing closes it while the API creates the distribution, Cancel
+// exists, and, where the user may limit them, how many versions of each package it keeps, all of
+// them at first. A name that the repository has already shows on the field; any other failure shows
+// a toast (useCreateDistribution). Either way, the dialog keeps the values. Once created, a toast
+// says so and the dialog closes. Nothing closes it while the API creates the distribution, Cancel
 // neither, since the outcome would then come once the dialog has gone. Each time the dialog opens,
 // it starts anew.
 export function CreateDistributionDialog({
   repositoryId,
+  canLimitVersions,
   isOpen,
   onOpenChange,
 }: CreateDistributionDialogProps) {
@@ -44,13 +49,19 @@ export function CreateDistributionDialog({
       hasCloseButton={!isCreating}
     >
       {({ close }) => (
-        <CreateDistributionForm create={create} isCreating={isCreating} close={close} />
+        <CreateDistributionForm
+          canLimitVersions={canLimitVersions}
+          create={create}
+          isCreating={isCreating}
+          close={close}
+        />
       )}
     </Modal>
   );
 }
 
 type CreateDistributionFormProps = {
+  canLimitVersions: boolean;
   // Creates the distribution (useCreateDistribution), and whether it does so at the moment, which
   // disables Cancel.
   create: ReturnType<typeof useCreateDistribution>["create"];
@@ -61,7 +72,12 @@ type CreateDistributionFormProps = {
 const defaultValues: NewDistributionFormValues = { name: "", maxVersions: 0 };
 
 // The dialog's form, inside the Modal, so that it starts anew each time the dialog opens.
-function CreateDistributionForm({ create, isCreating, close }: CreateDistributionFormProps) {
+function CreateDistributionForm({
+  canLimitVersions,
+  create,
+  isCreating,
+  close,
+}: CreateDistributionFormProps) {
   const form = useAppForm({
     defaultValues,
     validators: { onChange: newDistributionFormSchema },
@@ -93,7 +109,9 @@ function CreateDistributionForm({ create, isCreating, close }: CreateDistributio
                 />
               )}
             </form.AppField>
-            <form.AppField name="maxVersions">{() => <MaxVersionsField />}</form.AppField>
+            {canLimitVersions && (
+              <form.AppField name="maxVersions">{() => <MaxVersionsField />}</form.AppField>
+            )}
           </div>
         </ModalBody>
         <ModalFooter>

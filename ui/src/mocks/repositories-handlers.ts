@@ -59,9 +59,10 @@ const updateFields = ["description", "signingKeyId"] as const;
 // ?name= keeps only the repository with that name, as the API's filter does for an actor that may
 // read the names, as every persona may. The distributions' endpoints check the repository first,
 // then their action on it (repository:readDistributions, repository:createDistribution,
-// repository:updateDistribution, repository:deleteDistribution); the index of a distribution needs repository:readDistributions,
-// and its denial answers like a missing distribution, as the API does. onDelete hears of each deleted repository and distribution, so
-// that the packages go with them.
+// repository:updateDistribution, repository:deleteDistribution); a new distribution with a limit of
+// versions needs repository:updateDistribution too. The index of a distribution and a patch need
+// repository:readDistributions, and its denial answers like a missing distribution, as the API does.
+// onDelete hears of each deleted repository and distribution, so that the packages go with them.
 //
 // A write that links a signing key other than the current one checks it after the fields, as the
 // API does: a key in signingKeys that actor may not read answers signing-key-not-found, one that
@@ -242,7 +243,11 @@ export function createRepositoriesHandlers(
       }
       const problem =
         repositories.checkDistribution(body.value, "create") ??
-        checkRepository(params.id, "repository:createDistribution");
+        checkRepository(params.id, "repository:createDistribution") ??
+        // Setting a limit needs what changing it needs.
+        (typeof body.value.maxVersions === "number" && body.value.maxVersions > 0
+          ? checkRepository(params.id, "repository:updateDistribution")
+          : undefined);
       if (problem !== undefined) {
         return problemResponse(problem);
       }
@@ -275,6 +280,8 @@ export function createRepositoriesHandlers(
       }
       const problem =
         repositories.checkDistribution(body.value, "patch") ??
+        checkRepository(params.id) ??
+        (allows("repository:readDistributions", params.id) ? undefined : distributionNotFound) ??
         checkRepository(params.id, "repository:updateDistribution");
       if (problem !== undefined) {
         return problemResponse(problem);
