@@ -153,18 +153,47 @@ type ListDistributionsInput struct {
 	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository whose distributions to list."`
 }
 
-// DistributionInput is the input of repository_create_distribution: a repository and the name of its new
-// distribution.
+// DistributionInput is the input of repository_create_distribution: a repository, and the name and the
+// limit of versions of its new distribution.
 type DistributionInput struct {
 	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
 	Name         string    `json:"name"         jsonschema:"The name of the new distribution, unique within its repository and which can't be changed later, such as bookworm or stable: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."`
+	// MaxVersions is 0 if the call leaves it out, which means unlimited as well.
+	MaxVersions int `json:"maxVersions,omitempty" jsonschema:"How many versions of each package the distribution holds at most, counted per name and architecture: 0 to 2147483647. 0, the default, means unlimited. Older versions past it are deleted for good at the next publish of their package."`
 }
 
 // Validate reports the invalid members of in as validation.Errors, with the rules of the service.
 func (in DistributionInput) Validate() error {
 	return validation.ValidateStruct(&in,
 		validation.Field(&in.Name, service.DistributionNameRules...),
+		validation.Field(&in.MaxVersions, service.MaxVersionsRules...),
 	)
+}
+
+func (in DistributionInput) toInput() service.DistributionInput {
+	return service.DistributionInput{Name: in.Name, MaxVersions: in.MaxVersions}
+}
+
+// UpdateDistributionInput is the input of repository_update_distribution, which changes the members that it sets
+// of one of a repository's distributions and keeps the others. Like a member of the patch, a member can't be
+// null.
+type UpdateDistributionInput struct {
+	RepositoryID uuid.UUID `json:"repositoryId" jsonschema:"The ID of the repository."`
+	Name         string    `json:"name"         jsonschema:"The name of the distribution to change."`
+	// MaxVersions is nil if the call leaves it out.
+	MaxVersions *int `json:"maxVersions,omitempty" jsonschema:"The new limit of versions of each package, counted per name and architecture: 0 to 2147483647. 0 turns the limit off. Older versions past it are deleted for good at the next publish of their package. Leave it out to keep the current one."`
+}
+
+// Validate reports the invalid members of in that it sets as validation.Errors, with the rules of the service.
+// Any name can be looked up.
+func (in UpdateDistributionInput) Validate() error {
+	return validation.ValidateStruct(&in,
+		validation.Field(&in.MaxVersions, validation.When(in.MaxVersions != nil, service.MaxVersionsRules...)),
+	)
+}
+
+func (in UpdateDistributionInput) toPatch() service.DistributionPatch {
+	return service.DistributionPatch{MaxVersions: in.MaxVersions}
 }
 
 // DeleteDistributionInput is the input of repository_delete_distribution: a repository and the name of one of

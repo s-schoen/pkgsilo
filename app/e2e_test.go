@@ -199,8 +199,8 @@ func TestMCP(t *testing.T) {
 		"policy_create", "policy_delete", "policy_get",
 		"policy_get_schema", "policy_list", "policy_update", "repository_create", "repository_create_distribution",
 		"repository_delete_distribution", "repository_get", "repository_list", "repository_list_distributions",
-		"repository_update", "session_delete", "session_list", "signingkey_delete", "signingkey_generate",
-		"signingkey_get", "signingkey_list", "signingkey_update",
+		"repository_update", "repository_update_distribution", "session_delete", "session_list",
+		"signingkey_delete", "signingkey_generate", "signingkey_get", "signingkey_list", "signingkey_update",
 	}, mcp.ToolNames())
 
 	// 3. GET.
