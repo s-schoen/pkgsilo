@@ -640,6 +640,24 @@
   "repositoryDistributionName": "Name",
   "repositoryDistributionCreatedBy": "Created by",
   "repositoryDistributionCreatedAt": "Created",
+  "repositoryDistributionUpdatedBy": "Updated by",
+  "repositoryDistributionUpdatedAt": "Updated",
+  "repositoryDistributionMaxVersions": "Versions to keep",
+  "repositoryDistributionMaxVersionsAll": "All",
+  "repositoryDistributionMaxVersionsHint": "How many versions of each package the distribution keeps, the highest ones; 0 keeps all. Older versions are deleted for good the next time their package is published, unless another distribution holds them.",
+  "repositoryDistributionChangeMaxVersions": "Change versions to keep",
+  "repositoryDistributionChangeMaxVersionsSubmit": "Save",
+  "repositoryDistributionMaxVersionsChanged": [
+    {
+      "declarations": ["input count", "input name", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{name} now keeps {count} version of each package.",
+        "countPlural=other": "{name} now keeps {count} versions of each package."
+      }
+    }
+  ],
+  "repositoryDistributionMaxVersionsRemoved": "{name} now keeps all versions.",
   "repositoryDistributionsEmpty": "No distributions yet.",
   "repositoryDistributionsHidden": "You may create distributions, but not see which there are.",
   "repositoryDistributionNew": "New distribution",

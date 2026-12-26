@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   distributionNameSchema,
+  highestMaxVersions,
+  maxVersionsOf,
+  maxVersionsSchema,
   newRepositoryFormSchema,
   repositoryDescriptionSchema,
   repositoryNameSchema,
@@ -92,4 +95,21 @@ describe("distributionNameSchema", () => {
       expect(errorOf(distributionNameSchema, value)).toBe(m.repositoryDistributionNameInvalid());
     },
   );
+});
+
+describe("maxVersionsSchema", () => {
+  it.each([0, 1, highestMaxVersions, null])("accepts %s", (value) => {
+    expect(maxVersionsSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each([-1, 1.5, highestMaxVersions + 1, Number.NaN])("rejects %s", (value) => {
+    expect(maxVersionsSchema.safeParse(value).success).toBe(false);
+  });
+});
+
+describe("maxVersionsOf", () => {
+  it("takes an empty field for 0, and a number as it is", () => {
+    expect(maxVersionsOf(null)).toBe(0);
+    expect(maxVersionsOf(3)).toBe(3);
+  });
 });

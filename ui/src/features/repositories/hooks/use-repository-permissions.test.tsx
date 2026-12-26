@@ -18,6 +18,7 @@ const nothing = {
   canEdit: { description: false, signingKeyId: false },
   canReadDistributions: false,
   canCreateDistribution: false,
+  canUpdateDistribution: false,
   canDeleteDistribution: false,
   canPull: false,
   canViewDistributions: false,
@@ -111,6 +112,7 @@ describe("useRepositoryPermissions", () => {
     // Reading or creating distributions shows the Distributions tab.
     ["repository:readDistributions", { canReadDistributions: true, canViewDistributions: true }],
     ["repository:createDistribution", { canCreateDistribution: true, canViewDistributions: true }],
+    ["repository:updateDistribution", { canUpdateDistribution: true }],
     ["repository:deleteDistribution", { canDeleteDistribution: true }],
     // Pulling some distribution shows a distribution's Use tab.
     ["repository:pull", { canPull: true }],

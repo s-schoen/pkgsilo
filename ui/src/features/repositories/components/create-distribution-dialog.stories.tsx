@@ -14,8 +14,8 @@ const text = { open: "Open" };
 
 const repositoryId = "00000000-0000-4000-8000-000000000401";
 
-// The names that the story's handler created.
-const created: Array<string> = [];
+// The distributions that the story's handler created.
+const created: Array<{ name: string; maxVersions?: number }> = [];
 
 function problem(status: number, type = "about:blank") {
   return HttpResponse.json(
@@ -30,12 +30,12 @@ function createDistribution(failure?: { status: number; type?: string }) {
     if (failure !== undefined) {
       return problem(failure.status, failure.type);
     }
-    const { name } = (await request.json()) as { name: string };
-    created.push(name);
+    const body = (await request.json()) as { name: string; maxVersions?: number };
+    created.push(body);
     return HttpResponse.json(
       {
         data: {
-          name,
+          ...body,
           createdBy: "00000000-0000-4000-8000-000000000002",
           createdAt: new Date().toISOString(),
         },
@@ -100,15 +100,24 @@ function nameInput() {
   return screen.getByRole("textbox", { name: m.repositoryDistributionName() });
 }
 
+function maxVersionsInput() {
+  return screen.getByRole("textbox", { name: m.repositoryDistributionMaxVersions() });
+}
+
 function submitButton() {
   return screen.getByRole("button", { name: m.repositoryDistributionCreate() });
 }
 
-// The user names the distribution and creates it: a toast says so, and the dialog closes.
+// The user names the distribution and creates it, which keeps all versions unless they change it: a
+// toast says so, and the dialog closes.
 export const Create = meta.story({
   play: async ({ args, userEvent }) => {
     await shownDialog();
     await expect(nameInput()).toHaveAccessibleDescription(m.repositoryDistributionNameHint());
+    await expect(maxVersionsInput()).toHaveValue("0");
+    await expect(maxVersionsInput()).toHaveAccessibleDescription(
+      m.repositoryDistributionMaxVersionsHint(),
+    );
     await userEvent.type(nameInput(), "bookworm");
     await userEvent.click(submitButton());
 
@@ -120,8 +129,37 @@ export const Create = meta.story({
     await waitFor(async () => {
       await expect(screen.queryByRole("dialog")).toBeNull();
     });
-    await expect(created).toEqual(["bookworm"]);
+    await expect(created).toEqual([{ name: "bookworm", maxVersions: 0 }]);
     await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+  },
+});
+
+// The distribution keeps as many versions as the user enters.
+export const WithLimit = meta.story({
+  play: async ({ userEvent }) => {
+    await shownDialog();
+    await userEvent.type(nameInput(), "bookworm");
+    await userEvent.clear(maxVersionsInput());
+    await userEvent.type(maxVersionsInput(), "3");
+    await userEvent.click(submitButton());
+
+    await waitFor(async () => {
+      await expect(created).toEqual([{ name: "bookworm", maxVersions: 3 }]);
+    });
+  },
+});
+
+// An emptied limit counts as 0, which keeps all versions.
+export const EmptiedLimit = meta.story({
+  play: async ({ userEvent }) => {
+    await shownDialog();
+    await userEvent.type(nameInput(), "bookworm");
+    await userEvent.clear(maxVersionsInput());
+    await userEvent.click(submitButton());
+
+    await waitFor(async () => {
+      await expect(created).toEqual([{ name: "bookworm", maxVersions: 0 }]);
+    });
   },
 });
 
@@ -247,7 +285,7 @@ export const Pending = meta.story({
     await waitFor(async () => {
       await expect(screen.queryByRole("dialog")).toBeNull();
     });
-    await expect(created).toEqual(["bookworm"]);
+    await expect(created).toEqual([{ name: "bookworm", maxVersions: 0 }]);
   },
 });
 

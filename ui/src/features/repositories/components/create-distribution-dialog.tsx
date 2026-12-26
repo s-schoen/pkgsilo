@@ -1,11 +1,17 @@
 import { useAppForm } from "@/components/form/use-app-form.ts";
 import { Button } from "@/components/ui/button";
 import { Modal, ModalBody, ModalFooter } from "@/components/ui/modal";
+import { MaxVersionsField } from "@/features/repositories/components/max-versions-field.tsx";
 import { useCreateDistribution } from "@/features/repositories/hooks/use-create-distribution.ts";
-import { newDistributionFormSchema } from "@/features/repositories/utils/repository-schema.ts";
+import {
+  maxVersionsOf,
+  newDistributionFormSchema,
+} from "@/features/repositories/utils/repository-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { NewDistributionFormValues } from "@/features/repositories/utils/repository-schema.ts";
+
+import styles from "@/features/repositories/components/create-distribution-dialog.module.css";
 
 type CreateDistributionDialogProps = {
   // The repository that the dialog creates a distribution in.
@@ -15,11 +21,11 @@ type CreateDistributionDialogProps = {
 };
 
 // The dialog that creates a distribution in a repository: its name, which can't change once it
-// exists. A name that the repository has already shows on the field; any other failure shows a
-// toast (useCreateDistribution). Either way, the dialog keeps the name. Once created, a toast says
+// exists, and how many versions of each package it keeps, all of them at first. A name that the repository has already shows on the field; any other failure shows a
+// toast (useCreateDistribution). Either way, the dialog keeps the values. Once created, a toast says
 // so and the dialog closes. Nothing closes it while the API creates the distribution, Cancel
 // neither, since the outcome would then come once the dialog has gone. Each time the dialog opens,
-// it starts empty.
+// it starts anew.
 export function CreateDistributionDialog({
   repositoryId,
   isOpen,
@@ -52,7 +58,7 @@ type CreateDistributionFormProps = {
   close: () => void;
 };
 
-const defaultValues: NewDistributionFormValues = { name: "" };
+const defaultValues: NewDistributionFormValues = { name: "", maxVersions: 0 };
 
 // The dialog's form, inside the Modal, so that it starts anew each time the dialog opens.
 function CreateDistributionForm({ create, isCreating, close }: CreateDistributionFormProps) {
@@ -60,7 +66,7 @@ function CreateDistributionForm({ create, isCreating, close }: CreateDistributio
     defaultValues,
     validators: { onChange: newDistributionFormSchema },
     onSubmit: async ({ value, formApi }) => {
-      const result = await create(value.name);
+      const result = await create(value.name, maxVersionsOf(value.maxVersions));
       if (result.status === "name-taken") {
         // The field's next valid change clears it.
         formApi.setErrorMap({
@@ -78,14 +84,17 @@ function CreateDistributionForm({ create, isCreating, close }: CreateDistributio
     <form.AppForm>
       <form.Form layout="dialog">
         <ModalBody>
-          <form.AppField name="name">
-            {(field) => (
-              <field.TextField
-                label={m.repositoryDistributionName()}
-                description={m.repositoryDistributionNameHint()}
-              />
-            )}
-          </form.AppField>
+          <div className={styles.fields}>
+            <form.AppField name="name">
+              {(field) => (
+                <field.TextField
+                  label={m.repositoryDistributionName()}
+                  description={m.repositoryDistributionNameHint()}
+                />
+              )}
+            </form.AppField>
+            <form.AppField name="maxVersions">{() => <MaxVersionsField />}</form.AppField>
+          </div>
         </ModalBody>
         <ModalFooter>
           <Button variant="secondary" isDisabled={isCreating} onPress={close}>
