@@ -759,6 +759,32 @@ func TestPostgresRepository_ListDistributionNames(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+// TestPostgresRepository_ListVersionLimits checks that only the limits of the distributions asked for are listed,
+// without those that are unlimited, missing or in another repository.
+func TestPostgresRepository_ListVersionLimits(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	limited := func(repositoryID uuid.UUID, name string, limit int) DistributionRecord {
+		rec := newDistribution(repositoryID, name, baseTime)
+		rec.MaxVersions = limit
+		return rec
+	}
+	internal := insertRepository(t, repo, "internal")
+	insertDistribution(t, repo, limited(internal.ID, "stable", 3))
+	insertDistribution(t, repo, limited(internal.ID, "testing", 1))
+	insertDistribution(t, repo, limited(internal.ID, "unstable", 0))
+	insertDistribution(t, repo, limited(internal.ID, "nightly", 5))
+	insertDistribution(t, repo, limited(insertRepository(t, repo, "public").ID, "missing", 7))
+
+	got, err := repo.ListVersionLimits(t.Context(), internal.ID, []string{"stable", "testing", "unstable", "missing"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"stable": 3, "testing": 1}, got)
+
+	got, err = repo.ListVersionLimits(t.Context(), internal.ID, nil)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
 func TestPostgresRepository_ListDistributionNamesOf(t *testing.T) {
 	t.Parallel()
 	repo := newTestRepo(t)

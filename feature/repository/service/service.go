@@ -92,6 +92,12 @@ type RepositoryService interface {
 	// that refer to distributions, such as the packages published in them, which report a distribution that the
 	// actor may not read like a missing one.
 	DistributionNames(ctx context.Context, actor, repositoryID uuid.UUID) ([]string, error)
+	// VersionLimits returns the MaxVersions of those of the distributions with the given names of the repository
+	// that have a limit, by name, for the package feature, which applies them when it publishes. A distribution that's
+	// missing is left out like one without a limit. It takes no actor, since a limit applies to every publisher,
+	// whatever it may read: the caller has checked the actor's reads. So it asks the authorizer nothing either, whose
+	// queries would need a second connection inside the caller's transaction.
+	VersionLimits(ctx context.Context, repositoryID uuid.UUID, distributions []string) (map[string]int, error)
 	// Pullable returns the repository with the given name with the distributions that the actor may pull, for
 	// the features that serve package clients, such as the indexes. Pulling doesn't need reading the
 	// repository. It returns ErrRepositoryNotFound for a missing repository and for one that has no
@@ -638,6 +644,17 @@ func (s *repositoryService) DistributionNames(
 	}
 
 	return names, nil
+}
+
+func (s *repositoryService) VersionLimits(
+	ctx context.Context, repositoryID uuid.UUID, distributions []string,
+) (map[string]int, error) {
+	limits, err := s.repo.ListVersionLimits(ctx, repositoryID, distributions)
+	if err != nil {
+		return nil, fmt.Errorf("list version limits: %w", err)
+	}
+
+	return limits, nil
 }
 
 func (s *repositoryService) Pullable(ctx context.Context, actor uuid.UUID, name string) (Pullable, error) {

@@ -47,6 +47,10 @@ type Repository interface {
 	// ListDistributionNamesOf returns the names of every distribution of each of the repositories with the given
 	// IDs, in order, by repository ID. A repository without distributions has no entry.
 	ListDistributionNamesOf(ctx context.Context, repositoryIDs []uuid.UUID) (map[uuid.UUID][]string, error)
+	// ListVersionLimits returns the MaxVersions of those of the distributions with the given names of the repository
+	// that have a limit, by name. It leaves out those without one, and names that the repository has no distribution
+	// with.
+	ListVersionLimits(ctx context.Context, repositoryID uuid.UUID, names []string) (map[string]int, error)
 	// GetDistribution returns the distribution record with the name from the repository.
 	GetDistribution(ctx context.Context, repositoryID uuid.UUID, name string) (DistributionRecord, error)
 	// PatchDistribution overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the distribution record
@@ -296,6 +300,27 @@ func (r *PostgresRepository) ListDistributionNamesOf(
 	}
 
 	return names, nil
+}
+
+// ListVersionLimits returns the MaxVersions of those of the distributions with the given names that have a limit.
+func (r *PostgresRepository) ListVersionLimits(
+	ctx context.Context, repositoryID uuid.UUID, names []string,
+) (map[string]int, error) {
+	var recs []DistributionRecord
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
+		SELECT `+distributionColumns+` FROM distributions
+		WHERE repository_id = $1 AND name = ANY($2) AND max_versions > 0`,
+		repositoryID, names)
+	if err != nil {
+		return nil, fmt.Errorf("list version limits: %w", err)
+	}
+
+	limits := make(map[string]int, len(recs))
+	for _, rec := range recs {
+		limits[rec.Name] = rec.MaxVersions
+	}
+
+	return limits, nil
 }
 
 // GetDistribution returns the distribution record with the name from the repository.
