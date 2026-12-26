@@ -330,6 +330,116 @@ describe("createPackagesStore", () => {
     expect(store.all()).toEqual(before);
   });
 
+  describe("with a limit of versions", () => {
+    // Versions of hello for amd64, by version, published into the distributions.
+    const versionOf = (version: string, ...distributions: Array<string>): PackageRecord => ({
+      ...hello,
+      id: `hello-${version}`,
+      version,
+      sha256: version,
+      distributions,
+      publications: publicationsIn(...distributions),
+    });
+    const v1 = versionOf("1.0", "stable", "testing");
+    const v2 = versionOf("2.0", "testing");
+    const v3 = versionOf("3.0");
+    const v0 = versionOf("0.9");
+    const arm: PackageRecord = { ...versionOf("0.1", "testing"), id: "arm", architecture: "arm64" };
+    const other: PackageRecord = { ...versionOf("0.1", "testing"), id: "other", name: "other" };
+
+    // The store of these packages, where testing keeps limit versions, and every other
+    // distribution all.
+    const limitedStore = (limit: number, packages = [v0, v1, v2, v3, arm, other]) =>
+      createPackagesStore({
+        packages,
+        actorId: () => actorId,
+        maxVersions: (_, distribution) => (distribution === "testing" ? limit : 0),
+        now: () => at,
+        newId: () => newId,
+      });
+    const idsIn = (store: ReturnType<typeof limitedStore>, distribution?: string) =>
+      ids(store.list(repositoryId, page, { distribution }).data);
+    const tooOld = (version: string, maxVersions: number) => ({
+      ok: false,
+      problem: {
+        status: 409,
+        type: "https://pkgsilo/problems/version-too-old",
+        name: "hello",
+        version,
+        distribution: "testing",
+        maxVersions,
+      },
+    });
+
+    it("removes the versions past it, and deletes those that no distribution holds", () => {
+      const store = limitedStore(1);
+
+      expect(store.publish(repositoryId, v3.id, "testing")).toMatchObject({ ok: true });
+
+      expect(idsIn(store, "testing")).toEqual([v3.id, arm.id, other.id]);
+      expect(idsIn(store, "stable")).toEqual([v1.id]);
+      // 2.0 is gone; 0.9, which was never published, stays.
+      expect(idsIn(store)).toEqual([v3.id, v1.id, v0.id, arm.id, other.id]);
+    });
+
+    it("keeps as many versions as it allows", () => {
+      const store = limitedStore(2);
+      store.publish(repositoryId, v3.id, "testing");
+
+      expect(idsIn(store, "testing")).toEqual([v3.id, v2.id, arm.id, other.id]);
+    });
+
+    it("rejects a version that wouldn't be kept, and changes nothing", () => {
+      const store = limitedStore(2);
+      const before = store.all();
+
+      expect(store.publish(repositoryId, v0.id, "testing")).toMatchObject(tooOld("0.9", 2));
+      expect(store.all()).toEqual(before);
+    });
+
+    it("applies to an upload, which stores nothing when it's rejected", () => {
+      const newest = versionOf("1.0-9", "testing");
+      const store = limitedStore(1, [{ ...newest, name: "upload" }]);
+      const before = store.all();
+      const old = store.derive(repositoryId, upload(5, "5"));
+
+      expect(store.upload(old, ["stable", "testing"])).toMatchObject({
+        ok: false,
+        problem: { name: "upload", version: "1.0-5", distribution: "testing", maxVersions: 1 },
+      });
+      expect(store.all()).toEqual(before);
+
+      const higher = store.derive(repositoryId, upload(10, "10"));
+      expect(store.upload(higher, ["testing"])).toMatchObject({ ok: true });
+      expect(idsIn(store)).toEqual([higher.id]);
+    });
+
+    it("judges a change of several packages by its end result", () => {
+      const store = limitedStore(2);
+      const change = (publish: Array<string>, unpublish: Array<string> = []) =>
+        store.updatePublications(repositoryId, { distribution: "testing", publish, unpublish });
+      const before = store.all();
+
+      // More than it keeps, and one that it holds already, which another one pushes out.
+      expect(change([v0.id, v3.id], [v1.id])).toMatchObject(tooOld("0.9", 2));
+      expect(change([v1.id, v3.id])).toMatchObject(tooOld("1.0", 2));
+      expect(store.all()).toEqual(before);
+
+      expect(change([v0.id], [v2.id])).toMatchObject({ ok: true });
+      expect(idsIn(store, "testing")).toEqual([v1.id, v0.id, arm.id, other.id]);
+      // Unpublished by the change, not by the limit, so it stays in the pool.
+      expect(idsIn(store)).toContain(v2.id);
+    });
+
+    it("removes nothing when the distribution holds the package already", () => {
+      const store = limitedStore(1);
+      const before = store.all();
+
+      expect(store.publish(repositoryId, v1.id, "testing")).toMatchObject({ ok: true });
+      expect(store.all()).toEqual(before);
+    });
+  });
+
   it("drops a deleted repository's packages", () => {
     const store = storeOf();
     store.removeRepository(repositoryId);

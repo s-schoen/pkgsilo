@@ -67,6 +67,8 @@ export type RepositoriesStore = {
   // The names of the repository's distributions, in the order they were created; none for a
   // missing repository.
   distributionNames: (repositoryId: string) => Array<string>;
+  // How many versions of each package the distribution keeps, 0 for all; 0 for a missing one.
+  maxVersions: (repositoryId: string, name: string) => number;
   removeDistribution: (repositoryId: string, name: string) => StoreResult<undefined>;
 };
 
@@ -446,6 +448,11 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
       distributions
         .filter((distribution) => distribution.repositoryId === repositoryId)
         .map(({ name }) => name),
+
+    maxVersions: (repositoryId, name) =>
+      distributions.find(
+        (distribution) => distribution.repositoryId === repositoryId && distribution.name === name,
+      )?.maxVersions ?? 0,
 
     removeDistribution: (repositoryId, name) => {
       if (!repositories.has(repositoryId)) {

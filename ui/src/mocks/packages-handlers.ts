@@ -94,11 +94,17 @@ async function sha256Of(bytes: ArrayBuffer): Promise<string> {
 // with the package it created, another one of the same size package-exists. A download answers as
 // many zero bytes as the package's size.
 //
+// A publish or an upload into a distribution with a limit removes the versions past it, and answers
+// version-too-old for one that it wouldn't keep (packages-store.ts).
+//
 // The package overview counts the packages that actor may read, as they are at the time now.
 export function createPackagesHandlers(
   repositories: RepositoriesStore,
   actor: () => Actor,
-  packages: PackagesStore = createPackagesStore({ actorId: () => actor().id }),
+  packages: PackagesStore = createPackagesStore({
+    actorId: () => actor().id,
+    maxVersions: repositories.maxVersions,
+  }),
   now: () => Date = () => new Date(),
 ) {
   const allows = (action: string, id?: string) => isAllowed(actor(), action, id);

@@ -31,6 +31,11 @@ export type PublicationChange = {
 // The packages of the repositories and their publications, as the API stores them, in the order
 // they were uploaded. Whether a repository or a distribution exists, and who may do what, the
 // handlers check (packages-handlers.ts).
+//
+// Newly publishing a package into a distribution with a limit of versions (maxVersions) keeps the
+// highest ones of its name and architecture there, as the API does: the others leave the
+// distribution, and the store if no other one holds them. If a package to publish would be among
+// those, the change is version-too-old, and changes nothing.
 export type PackagesStore = {
   // A page of the repository's packages in the API's order: by name, then by version newest
   // first, then by architecture. With visible, only those that it keeps, before the page is cut.
@@ -71,6 +76,9 @@ export type PackagesStoreOptions = {
   packages?: ReadonlyArray<PackageRecord>;
   // The identity that uploads and publishes: the signed-in one, which a sign-in changes.
   actorId: () => string;
+  // How many versions of each package a distribution of a repository keeps, 0 for all, which is the
+  // default for every one.
+  maxVersions?: (repositoryId: string, distribution: string) => number;
   // The time of an upload or a publish: the clock by default.
   now?: () => Date;
   // The id of a new package: a random UUID by default.
@@ -100,6 +108,24 @@ const packageNotPublished: Problem = {
   detail: "The package is not published in this distribution.",
 };
 
+// The API's problem of a version that a distribution wouldn't keep, with its members of its own.
+function versionTooOld(
+  { name, version }: PackageRecord,
+  distribution: string,
+  maxVersions: number,
+): Problem & { name: string; version: string; distribution: string; maxVersions: number } {
+  return {
+    type: "https://pkgsilo/problems/version-too-old",
+    title: "Version too old",
+    status: 409,
+    detail: `The distribution ${distribution} keeps only the highest versions of each package, at most ${String(maxVersions)}, and ${name} ${version} would not be among them, so nothing was changed. Publish a higher version, or raise the distribution's maxVersions.`,
+    name,
+    version,
+    distribution,
+    maxVersions,
+  };
+}
+
 // The architecture of an uploaded package, by format.
 const uploadArchitectures: Record<RepositoryResponseFormat, string> = {
   deb: "amd64",
@@ -121,7 +147,12 @@ export function derivePackage({ format, size }: Upload) {
 // An in-memory store of packages that answers as the API's packages do, for the mock API of
 // `task ui:dev:mock`. Every persona may read every field, so no field is ever absent.
 export function createPackagesStore(options: PackagesStoreOptions): PackagesStore {
-  const { actorId, now = () => new Date(), newId = () => crypto.randomUUID() } = options;
+  const {
+    actorId,
+    maxVersions = () => 0,
+    now = () => new Date(),
+    newId = () => crypto.randomUUID(),
+  } = options;
   let packages: Array<PackageRecord> = (options.packages ?? fixedPackages).map(copy);
 
   const find = (repositoryId: string, id: string) =>
@@ -132,16 +163,68 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
     return pkg === undefined ? { ok: false, problem: packageNotFound } : { ok: true, value: pkg };
   };
 
-  // Publishes pkg into the distributions that it isn't in yet, by the actor, now.
-  const publishInto = (pkg: PackageRecord, distributions: ReadonlyArray<string>) => {
-    const added = [...new Set(distributions)]
-      .filter((distribution) => !pkg.distributions.includes(distribution))
-      .map((distribution) => ({
-        distribution,
-        createdBy: actorId(),
-        createdAt: now().toISOString(),
-      }));
-    setPublications(pkg, [...pkg.publications, ...added]);
+  // Runs change, and undoes what it did to the packages if it fails.
+  const atomically = <T>(change: () => StoreResult<T>): StoreResult<T> => {
+    const before = packages.map(copy);
+    const result = change();
+    if (!result.ok) {
+      packages = before;
+    }
+    return result;
+  };
+
+  // The packages that the distribution holds past its limit, of the names and architectures of
+  // published.
+  const versionsPast = (
+    repositoryId: string,
+    distribution: string,
+    published: ReadonlyArray<PackageRecord>,
+  ): Array<PackageRecord> => {
+    const limit = maxVersions(repositoryId, distribution);
+    if (limit === 0) {
+      return [];
+    }
+    const held = packages
+      .filter(
+        (pkg) => pkg.repositoryId === repositoryId && pkg.distributions.includes(distribution),
+      )
+      .toSorted(compareAsListed);
+    const affected = held.filter((pkg) => published.some((other) => isSamePackage(pkg, other)));
+    return affected.filter(
+      (pkg, index) =>
+        affected.slice(0, index).filter((higher) => isSamePackage(higher, pkg)).length >= limit,
+    );
+  };
+
+  // Publishes requested, packages of the repository, into the distributions that they aren't in
+  // yet, by the actor, now, and applies the limits of those. The caller undoes it if it fails.
+  const publishAll = (
+    repositoryId: string,
+    requested: ReadonlyArray<PackageRecord>,
+    distributions: ReadonlyArray<string>,
+  ): StoreResult<undefined> => {
+    const removed = new Set<PackageRecord>();
+    for (const distribution of new Set(distributions)) {
+      const published = requested.filter((pkg) => !pkg.distributions.includes(distribution));
+      for (const pkg of published) {
+        setPublications(pkg, [
+          ...pkg.publications,
+          { distribution, createdBy: actorId(), createdAt: now().toISOString() },
+        ]);
+      }
+      const past = versionsPast(repositoryId, distribution, published);
+      const tooOld = past.find((pkg) => requested.includes(pkg));
+      if (tooOld !== undefined) {
+        const limit = maxVersions(repositoryId, distribution);
+        return { ok: false, problem: versionTooOld(tooOld, distribution, limit) };
+      }
+      for (const pkg of past) {
+        unpublishFrom(pkg, distribution);
+        removed.add(pkg);
+      }
+    }
+    packages = packages.filter((pkg) => !removed.has(pkg) || pkg.distributions.length > 0);
+    return { ok: true, value: undefined };
   };
 
   const derive = (repositoryId: string, upload: Upload): PackageRecord => {
@@ -179,13 +262,7 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
               (filter.distribution === undefined ||
                 pkg.distributions.includes(filter.distribution)),
           )
-          .toSorted(
-            (a, b) =>
-              a.name.localeCompare(b.name) ||
-              compareVersions(b.version, a.version) ||
-              a.architecture.localeCompare(b.architecture) ||
-              a.version.localeCompare(b.version),
-          )
+          .toSorted(compareAsListed)
           .map(copy),
         page,
       ),
@@ -199,27 +276,28 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
 
     derive,
 
-    upload: (candidate, distributions) => {
-      // Versions are stored in their canonical form, so equal ones are written alike.
-      const existing = packages.find(
-        (pkg) =>
-          pkg.repositoryId === candidate.repositoryId &&
-          pkg.name === candidate.name &&
-          pkg.version === candidate.version &&
-          pkg.architecture === candidate.architecture,
-      );
-      if (existing !== undefined) {
-        if (existing.sha256 !== candidate.sha256) {
+    upload: (candidate, distributions) =>
+      atomically(() => {
+        const { repositoryId } = candidate;
+        // Versions are stored in their canonical form, so equal ones are written alike.
+        const existing = packages.find(
+          (pkg) =>
+            pkg.repositoryId === repositoryId &&
+            pkg.version === candidate.version &&
+            isSamePackage(pkg, candidate),
+        );
+        if (existing !== undefined && existing.sha256 !== candidate.sha256) {
           return { ok: false, problem: packageExists };
         }
-        publishInto(existing, distributions);
-        return { ok: true, value: { package: copy(existing), created: false } };
-      }
-      const created = copy(candidate);
-      publishInto(created, distributions);
-      packages.push(created);
-      return { ok: true, value: { package: copy(created), created: true } };
-    },
+        const pkg = existing ?? copy(candidate);
+        if (existing === undefined) {
+          packages.push(pkg);
+        }
+        const result = publishAll(repositoryId, [pkg], distributions);
+        return result.ok
+          ? { ok: true, value: { package: copy(pkg), created: existing === undefined } }
+          : result;
+      }),
 
     remove: (repositoryId, id) => {
       const result = lookup(repositoryId, id);
@@ -230,14 +308,11 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
       return { ok: true, value: undefined };
     },
 
-    publish: (repositoryId, id, distribution) => {
-      const result = lookup(repositoryId, id);
-      if (!result.ok) {
-        return result;
-      }
-      publishInto(result.value, [distribution]);
-      return { ok: true, value: undefined };
-    },
+    publish: (repositoryId, id, distribution) =>
+      atomically(() => {
+        const result = lookup(repositoryId, id);
+        return result.ok ? publishAll(repositoryId, [result.value], [distribution]) : result;
+      }),
 
     unpublish: (repositoryId, id, distribution) => {
       const result = lookup(repositoryId, id);
@@ -261,14 +336,14 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
       if (!unpublish.every(isPublished)) {
         return { ok: false, problem: packageNotPublished };
       }
-      for (const pkg of packages) {
-        if (publish.includes(pkg.id)) {
-          publishInto(pkg, [distribution]);
-        } else if (unpublish.includes(pkg.id)) {
+      // The limit applies to what the distribution would hold after the whole change.
+      return atomically(() => {
+        for (const pkg of packages.filter(({ id }) => unpublish.includes(id))) {
           unpublishFrom(pkg, distribution);
         }
-      }
-      return { ok: true, value: undefined };
+        const requested = packages.filter(({ id }) => publish.includes(id));
+        return publishAll(repositoryId, requested, [distribution]);
+      });
     },
 
     removeRepository: (repositoryId) => {
@@ -283,6 +358,21 @@ export function createPackagesStore(options: PackagesStoreOptions): PackagesStor
       }
     },
   };
+}
+
+// The API's order of packages: by name, then by version newest first, then by architecture.
+function compareAsListed(a: PackageRecord, b: PackageRecord): number {
+  return (
+    a.name.localeCompare(b.name) ||
+    compareVersions(b.version, a.version) ||
+    a.architecture.localeCompare(b.architecture) ||
+    a.version.localeCompare(b.version)
+  );
+}
+
+// Whether two packages of a repository are versions of the same one, which a limit counts together.
+function isSamePackage(a: PackageRecord, b: PackageRecord): boolean {
+  return a.name === b.name && a.architecture === b.architecture;
 }
 
 // A copy of a package that a change of the store's doesn't reach.

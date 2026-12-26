@@ -426,6 +426,9 @@ describe("createRepositoriesStore", () => {
     expect(store.distributionNames(internal.id)).toEqual(["bookworm", "trixie"]);
     expect(store.distributionNames(el9.id)).toEqual([]);
     expect(store.distributionNames(unknownId)).toEqual([]);
+    store.patchDistribution(internal.id, "bookworm", { maxVersions: 5 });
+    expect(store.maxVersions(internal.id, "bookworm")).toBe(5);
+    expect(store.maxVersions(internal.id, "sid")).toBe(0);
   });
 
   it("removes a repository's distributions with it", () => {
