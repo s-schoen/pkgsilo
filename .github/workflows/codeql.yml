@@ -1,0 +1,67 @@
+name: CodeQL
+
+# Analyses the Go code, the web UI and the workflows with CodeQL and reports the findings to GitHub code
+# scanning, where they show up in the Security tab. A pull request's "Code scanning results" check fails
+# when the pull request introduces a new finding. The weekly run applies queries that are newer than the
+# last change of the code.
+#
+# CodeQL supports only certain versions of Go and TypeScript, up to 1.27 and 7.0 as of its version 2.27.3.
+# Before updating either to a newer minor version, check that the pinned codeql-action supports it:
+# https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs for pull requests from forks too: code scanning accepts CodeQL's results from every pull_request
+  # run, even though a fork's token is read-only.
+  #
+  # Under act, the upload would send a local run to GitHub, and the analysis is of no use without it, so
+  # every step is skipped there.
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - if: ${{ !env.ACT }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ !env.ACT && matrix.language == 'go' }}
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - if: ${{ !env.ACT }}
+        uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      # CodeQL sees only the code that is compiled between init and analyze.
+      - if: ${{ !env.ACT && matrix.language == 'go' }}
+        run: go build ./...
+      - if: ${{ !env.ACT }}
+        uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          category: /language:${{ matrix.language }}
