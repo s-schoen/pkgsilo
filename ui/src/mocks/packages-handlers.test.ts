@@ -15,6 +15,7 @@ import {
 import {
   deleteRepository,
   deleteRepositoryDistribution,
+  patchRepositoryDistribution,
 } from "@/api/gen/client/repositories/repositories.ts";
 import { createHandlers } from "@/mocks/handlers.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
@@ -388,5 +389,30 @@ describe("createHandlers with packages", () => {
 
     await deleteRepository(internal.id);
     expect((await errorOf(getPackage(internal.id, hello.id))).status).toBe(404);
+  });
+
+  it("applies the limit of versions of a distribution, as it's set at the time", async () => {
+    const params = { distribution: ["bookworm"] };
+    const versions = async () =>
+      (await listPackages(internal.id, { name: "upload" })).data.data.map(({ version }) => version);
+    for (const size of [10, 11]) {
+      await uploadPackage(internal.id, fileOf(size), params);
+    }
+    await patchRepositoryDistribution(internal.id, "bookworm", { maxVersions: 1 });
+    expect(await versions()).toEqual(["1.0-11", "1.0-10"]);
+
+    await uploadPackage(internal.id, fileOf(12), params);
+    expect(await versions()).toEqual(["1.0-12"]);
+    expect(await errorOf(uploadPackage(internal.id, fileOf(9), params))).toMatchObject({
+      status: 409,
+      info: {
+        type: "https://pkgsilo/problems/version-too-old",
+        name: "upload",
+        version: "1.0-9",
+        distribution: "bookworm",
+        maxVersions: 1,
+      },
+    });
+    expect(await versions()).toEqual(["1.0-12"]);
   });
 });

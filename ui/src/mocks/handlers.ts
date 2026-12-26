@@ -45,7 +45,10 @@ export function createHandlers() {
   const store = createIdentitiesStore({ actorId: () => actor().id });
   const groups = createGroupsStore({ actorId: () => actor().id });
   const repositories = createRepositoriesStore({ actorId: () => actor().id });
-  const packages = createPackagesStore({ actorId: () => actor().id });
+  const packages = createPackagesStore({
+    actorId: () => actor().id,
+    maxVersions: repositories.maxVersions,
+  });
   const signingKeys = createSigningKeysStore({
     actorId: () => actor().id,
     isLinked: repositories.linksSigningKey,
