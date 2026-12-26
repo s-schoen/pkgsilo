@@ -81,12 +81,16 @@ func signingKeyExpiredProblem(signingKeyID uuid.UUID) envelope.Problem {
 }
 
 // versionTooOldProblem returns the problem of a change that would publish a package into a distribution whose limit
-// of versions wouldn't keep it.
+// of versions wouldn't keep it. Its members of its own tell clients what the detail tells a human.
 func versionTooOldProblem(err *service.VersionTooOldError) envelope.Problem {
 	return versionTooOldType.New(envelope.Occurrence{
 		Detail: "The distribution " + err.Distribution + " keeps only the highest versions of each package, at most " +
 			strconv.Itoa(err.MaxVersions) + ", and " + err.Name + " " + err.Version + " would not be among them, so " +
 			"nothing was changed. Publish a higher version, or raise the distribution's maxVersions.",
+		Extensions: map[string]any{
+			"name": err.Name, "version": err.Version,
+			"distribution": err.Distribution, "maxVersions": err.MaxVersions,
+		},
 	})
 }
 
