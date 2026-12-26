@@ -43,9 +43,10 @@ describe("fixedDistributions", () => {
     );
 
     expect(keys.size).toBe(fixedDistributions.length);
-    for (const { repositoryId, createdBy } of fixedDistributions) {
+    for (const { repositoryId, createdBy, updatedBy } of fixedDistributions) {
       expect(repositoryIds).toContain(repositoryId);
       expect(identityIds).toContain(createdBy);
+      expect(identityIds).toContain(updatedBy);
     }
     // A repository without distributions shows the tab's empty state.
     expect(

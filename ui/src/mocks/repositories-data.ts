@@ -89,42 +89,61 @@ export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
 export type DistributionRecord = {
   repositoryId: string;
   name: string;
+  maxVersions: number;
   createdBy: string;
+  updatedBy: string;
   createdAt: string;
+  updatedAt: string;
 };
 
 // The distributions that the mock API starts with, on every page load: APT suites in the deb
-// repositories internal and public, release directories in internal-el9, and none in the others.
+// repositories internal and public, release directories in internal-el9, and none in the others. Only testing
+// has a limit of versions, which the admin set after its creation.
 // They're in the order the API lists them per repository: by creation, then by name.
 export const fixedDistributions: ReadonlyArray<DistributionRecord> = [
   {
     repositoryId: fixedRepositories[0].id,
     name: "bookworm",
+    maxVersions: 0,
     createdBy: adminId,
+    updatedBy: adminId,
     createdAt: "2026-01-06T10:01:00Z",
+    updatedAt: "2026-01-06T10:01:00Z",
   },
   {
     repositoryId: fixedRepositories[0].id,
     name: "trixie",
+    maxVersions: 0,
     createdBy: adminId,
+    updatedBy: adminId,
     createdAt: "2026-06-10T08:00:00Z",
+    updatedAt: "2026-06-10T08:00:00Z",
   },
   {
     repositoryId: fixedRepositories[1].id,
     name: "el9",
+    maxVersions: 0,
     createdBy: adminId,
+    updatedBy: adminId,
     createdAt: "2026-01-06T10:06:00Z",
+    updatedAt: "2026-01-06T10:06:00Z",
   },
   {
     repositoryId: fixedRepositories[2].id,
     name: "stable",
+    maxVersions: 0,
     createdBy: idOf("grace.hopper"),
+    updatedBy: idOf("grace.hopper"),
     createdAt: "2026-03-02T09:31:00Z",
+    updatedAt: "2026-03-02T09:31:00Z",
   },
   {
     repositoryId: fixedRepositories[2].id,
     name: "testing",
+    maxVersions: 3,
     createdBy: idOf("grace.hopper"),
+    updatedBy: adminId,
     createdAt: "2026-03-02T09:31:00Z",
+    updatedAt: "2026-07-01T12:00:00Z",
   },
 ];
