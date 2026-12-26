@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"uuid"
 
+	"pkgsilo/core/authz"
 	"pkgsilo/feature/package/repository"
 	repositoryservice "pkgsilo/feature/repository/service"
 )
@@ -50,19 +51,20 @@ func (*SigningKeyExpiredError) Unwrap() error {
 }
 
 // VersionTooOldError is returned when a change would publish a package into a distribution that wouldn't keep it,
-// since the distribution holds as many higher versions of the package as its limit allows: nothing changed. It names
-// the package even to an actor that may publish it, but not read its name or version. It wraps ErrVersionTooOld.
+// since the distribution holds as many higher versions of the package as its limit allows: nothing changed. It wraps
+// ErrVersionTooOld.
 type VersionTooOldError struct {
-	// Name and Version are those of the package.
-	Name, Version string
+	// Name and Version are those of the package, each hidden from an actor that may publish it, but not read the
+	// field.
+	Name, Version authz.Field[string]
 	// Distribution is the name of the distribution, and MaxVersions its limit.
 	Distribution string
 	MaxVersions  int
 }
 
 func (e *VersionTooOldError) Error() string {
-	return fmt.Sprintf("%s %s isn't among the %d highest versions that the distribution %s keeps",
-		e.Name, e.Version, e.MaxVersions, e.Distribution)
+	return fmt.Sprintf("the version isn't among the %d highest ones that the distribution %s keeps",
+		e.MaxVersions, e.Distribution)
 }
 
 func (*VersionTooOldError) Unwrap() error {

@@ -41,7 +41,10 @@ type DistributionsTabProps = {
   // What the signed-in identity may do to the repository (useRepositoryPermissions().of).
   permissions: Pick<
     RepositoryPermissions,
-    "canReadDistributions" | "canCreateDistribution" | "canDeleteDistribution"
+    | "canReadDistributions"
+    | "canCreateDistribution"
+    | "canUpdateDistribution"
+    | "canDeleteDistribution"
   >;
 };
 
@@ -53,7 +56,12 @@ type DistributionsTabProps = {
 // dialog that creates one (CreateDistributionDialog). An actor that may only create distributions
 // sees no list, only a state that says it can't see them, whose button creates one.
 export function DistributionsTab({ repositoryId, permissions }: DistributionsTabProps) {
-  const { canReadDistributions, canCreateDistribution, canDeleteDistribution } = permissions;
+  const {
+    canReadDistributions,
+    canCreateDistribution,
+    canUpdateDistribution,
+    canDeleteDistribution,
+  } = permissions;
   const [isCreating, setCreating] = useState(false);
   const openCreate = () => {
     setCreating(true);
@@ -93,6 +101,7 @@ export function DistributionsTab({ repositoryId, permissions }: DistributionsTab
       {canCreateDistribution && (
         <CreateDistributionDialog
           repositoryId={repositoryId}
+          canLimitVersions={canUpdateDistribution}
           isOpen={isCreating}
           onOpenChange={setCreating}
         />

@@ -81,16 +81,28 @@ func signingKeyExpiredProblem(signingKeyID uuid.UUID) envelope.Problem {
 }
 
 // versionTooOldProblem returns the problem of a change that would publish a package into a distribution whose limit
-// of versions wouldn't keep it. Its members of its own tell clients what the detail tells a human.
+// of versions wouldn't keep it. Its members of its own tell clients what the detail tells a human. A name or version
+// that the actor may not read is left out, as from a response, and the detail names the package only by both.
 func versionTooOldProblem(err *service.VersionTooOldError) envelope.Problem {
+	extensions := map[string]any{"distribution": err.Distribution, "maxVersions": err.MaxVersions}
+	name, nameVisible := err.Name.Get()
+	if nameVisible {
+		extensions["name"] = name
+	}
+	version, versionVisible := err.Version.Get()
+	if versionVisible {
+		extensions["version"] = version
+	}
+	subject := "this version"
+	if nameVisible && versionVisible {
+		subject = name + " " + version
+	}
+
 	return versionTooOldType.New(envelope.Occurrence{
 		Detail: "The distribution " + err.Distribution + " keeps only the highest versions of each package, at most " +
-			strconv.Itoa(err.MaxVersions) + ", and " + err.Name + " " + err.Version + " would not be among them, so " +
-			"nothing was changed. Publish a higher version, or raise the distribution's maxVersions.",
-		Extensions: map[string]any{
-			"name": err.Name, "version": err.Version,
-			"distribution": err.Distribution, "maxVersions": err.MaxVersions,
-		},
+			strconv.Itoa(err.MaxVersions) + ", and " + subject + " would not be among them, so nothing was changed. " +
+			"Publish a higher version, or raise the distribution's maxVersions.",
+		Extensions: extensions,
 	})
 }
 

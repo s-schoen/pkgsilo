@@ -215,7 +215,7 @@ var errKeyExpired = fmt.Errorf("publish package: rebuild indexes: %w", &service.
 var errPublishTooOld = fmt.Errorf("publish package: %w", errVersionTooOld)
 
 var errVersionTooOld = &service.VersionTooOldError{
-	Name: "hello", Version: "1.9", Distribution: "stable", MaxVersions: 3,
+	Name: authz.Visible("hello"), Version: authz.Visible("1.9"), Distribution: "stable", MaxVersions: 3,
 }
 
 // TestVersionTooOldProblem checks that the problem names the package, the version, the distribution and its limit.
@@ -228,6 +228,36 @@ func TestVersionTooOldProblem(t *testing.T) {
 			"maxVersions.",
 		Extensions: map[string]any{"name": "hello", "version": "1.9", "distribution": "stable", "maxVersions": 3},
 	}), versionTooOldProblem(errVersionTooOld))
+}
+
+// TestVersionTooOldProblem_Hidden checks that the problem leaves out a name or version that the actor may not read,
+// in the members and in the detail.
+func TestVersionTooOldProblem_Hidden(t *testing.T) {
+	t.Parallel()
+	name, version := authz.Visible("hello"), authz.Visible("1.9")
+	tests := map[string]struct {
+		name, version authz.Field[string]
+		want          map[string]any
+	}{
+		"name":    {version: version, want: map[string]any{"version": "1.9"}},
+		"version": {name: name, want: map[string]any{"name": "hello"}},
+		"both":    {want: map[string]any{}},
+	}
+	for hidden, tt := range tests {
+		t.Run(hidden, func(t *testing.T) {
+			t.Parallel()
+			tt.want["distribution"], tt.want["maxVersions"] = "stable", 3
+
+			assert.Equal(t, versionTooOldType.New(envelope.Occurrence{
+				Detail: "The distribution stable keeps only the highest versions of each package, at most 3, and this " +
+					"version would not be among them, so nothing was changed. Publish a higher version, or raise the " +
+					"distribution's maxVersions.",
+				Extensions: tt.want,
+			}), versionTooOldProblem(&service.VersionTooOldError{
+				Name: tt.name, Version: tt.version, Distribution: "stable", MaxVersions: 3,
+			}))
+		})
+	}
 }
 
 func TestHandler_Upload_Errors(t *testing.T) {

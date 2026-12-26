@@ -243,6 +243,32 @@ describe("/repositories/$id's distributions", () => {
     expect(requests).toEqual([]);
   });
 
+  it.each([
+    { name: "without the limit", update: [], isShown: false },
+    {
+      name: "with the limit",
+      update: ["repository:updateDistribution"] as const,
+      isShown: true,
+    },
+  ])(
+    "offers a new distribution $name, as the actor may update them",
+    async ({ update, isShown }) => {
+      server.use(
+        ...signedInWithoutPackages(),
+        ...lists({ ...internal, allowedActions: ["repository:createDistribution", ...update] }),
+      );
+      const user = userEvent.setup();
+      renderRoute(`/repositories/${internal.id}`);
+
+      await user.click(await screen.findByRole("button", { name: m.repositoryDistributionNew() }));
+
+      const dialog = await screen.findByRole("dialog", { name: m.repositoryDistributionNew() });
+      expect(
+        within(dialog).queryAllByRole("textbox", { name: m.repositoryDistributionMaxVersions() }),
+      ).toHaveLength(isShown ? 1 : 0);
+    },
+  );
+
   it("hides the tab bar without a visible tab, and doesn't load the distributions", async () => {
     const requests: Array<string> = [];
     server.use(

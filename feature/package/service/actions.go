@@ -54,6 +54,9 @@ var (
 	actionReadDistributions = actions.ReadFields().Only("distributions").Actions()[0]
 )
 
+// readIdentity are the actions of reading the fields that a *VersionTooOldError names a package by.
+var readIdentity = actions.ReadFields().Only("name", "version")
+
 // The attributes of a package that policies can read.
 const (
 	attributeName         = "name"

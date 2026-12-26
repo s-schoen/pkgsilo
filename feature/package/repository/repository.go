@@ -35,6 +35,10 @@ type PackageRepository interface {
 	ListOverview(ctx context.Context) ([]OverviewRecord, error)
 	// Delete deletes the record with the given ID from the repository.
 	Delete(ctx context.Context, repositoryID, id uuid.UUID) error
+	// DeleteUnpublished deletes those of the records with the given IDs from the repository that no distribution
+	// holds, and returns their IDs, in no particular order. It waits for changes in progress that publish one of
+	// them, whose package it then keeps.
+	DeleteUnpublished(ctx context.Context, repositoryID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)
 	// Publish publishes the package with the given ID of the repository into the distributions of the
 	// repository with the given names, and returns the new publications as stored, in the order of the
 	// distributions. A distribution that already holds it keeps it, with its attribution, and isn't returned.
@@ -205,6 +209,41 @@ func (r *PostgresPackageRepository) Delete(ctx context.Context, repositoryID, id
 	}
 
 	return nil
+}
+
+// DeleteUnpublished deletes those of the records with the given IDs from the repository that no distribution holds,
+// and returns their IDs. A transaction that publishes a package holds a key share lock on its row, as the foreign key
+// of the publication takes it, so locking the rows waits for it. The publications are read in a statement of their
+// own after that: one that waited would still see those from before it waited.
+func (r *PostgresPackageRepository) DeleteUnpublished(
+	ctx context.Context, repositoryID uuid.UUID, ids []uuid.UUID,
+) ([]uuid.UUID, error) {
+	deleted := []uuid.UUID{}
+	err := database.InTx(ctx, r.querier(ctx), func(ctx context.Context, tx database.Querier) error {
+		// In the order of the IDs, so that two deletions don't wait for each other.
+		_, err := tx.ExecContext(ctx, `
+			SELECT 1 FROM packages WHERE repository_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE`,
+			repositoryID, ids)
+		if err != nil {
+			return fmt.Errorf("lock packages: %w", translateError(err))
+		}
+
+		err = tx.SelectContext(ctx, &deleted, `
+			DELETE FROM packages
+			WHERE repository_id = $1 AND id = ANY($2::uuid[])
+				AND NOT EXISTS (SELECT 1 FROM publications WHERE package_id = packages.id)
+			RETURNING id`,
+			repositoryID, ids)
+		if err != nil {
+			return fmt.Errorf("delete packages: %w", translateError(err))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("delete unpublished packages: %w", err)
+	}
+
+	return deleted, nil
 }
 
 // Publish publishes the package with the given ID of the repository into the distributions of the repository with

@@ -488,6 +488,80 @@ func (_c *MockPackageRepository_Delete_Call) RunAndReturn(run func(ctx context.C
 	return _c
 }
 
+// DeleteUnpublished provides a mock function for the type MockPackageRepository
+func (_mock *MockPackageRepository) DeleteUnpublished(ctx context.Context, repositoryID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
+	ret := _mock.Called(ctx, repositoryID, ids)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteUnpublished")
+	}
+
+	var r0 []uuid.UUID
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, []uuid.UUID) ([]uuid.UUID, error)); ok {
+		return returnFunc(ctx, repositoryID, ids)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, []uuid.UUID) []uuid.UUID); ok {
+		r0 = returnFunc(ctx, repositoryID, ids)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]uuid.UUID)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, []uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, repositoryID, ids)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPackageRepository_DeleteUnpublished_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteUnpublished'
+type MockPackageRepository_DeleteUnpublished_Call struct {
+	*mock.Call
+}
+
+// DeleteUnpublished is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+//   - ids []uuid.UUID
+func (_e *MockPackageRepository_Expecter) DeleteUnpublished(ctx any, repositoryID any, ids any) *MockPackageRepository_DeleteUnpublished_Call {
+	return &MockPackageRepository_DeleteUnpublished_Call{Call: _e.mock.On("DeleteUnpublished", ctx, repositoryID, ids)}
+}
+
+func (_c *MockPackageRepository_DeleteUnpublished_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, ids []uuid.UUID)) *MockPackageRepository_DeleteUnpublished_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 []uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].([]uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageRepository_DeleteUnpublished_Call) Return(uUIDs []uuid.UUID, err error) *MockPackageRepository_DeleteUnpublished_Call {
+	_c.Call.Return(uUIDs, err)
+	return _c
+}
+
+func (_c *MockPackageRepository_DeleteUnpublished_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)) *MockPackageRepository_DeleteUnpublished_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Get provides a mock function for the type MockPackageRepository
 func (_mock *MockPackageRepository) Get(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID) (repository.Record, error) {
 	ret := _mock.Called(ctx, repositoryID, id)

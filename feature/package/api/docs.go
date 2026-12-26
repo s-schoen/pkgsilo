@@ -31,7 +31,8 @@ func Docs() openapi.Section {
 			"for good, with their files, if no other distribution holds them. The caller needs no permission for " +
 			"that, and the response doesn't mention it. A package that the distribution wouldn't keep answers 409 " +
 			"version-too-old, whose members name, version, distribution and maxVersions name the package, the " +
-			"distribution and its limit, and nothing changes.",
+			"distribution and its limit, and nothing changes. A name or version that the policies don't allow the " +
+			"caller to read is absent from it.",
 		Operations: []openapi.Operation{
 			{
 				Method: http.MethodGet, Pattern: "/", ID: "listPackages", Summary: "List packages",

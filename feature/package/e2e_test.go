@@ -1313,6 +1313,8 @@ func TestPackages_VersionLimitPublications(t *testing.T) {
 //  1. As admin, create internal (deb) with stable, which keeps 1 version. Upload hello 1.0 into it.
 //  2. As ci, delete hello 1.0: package-not-found, since ci may not read it.
 //  3. As ci, upload hello 1.1 into stable: 201. Only 1.1 is left, in stable and in the pool.
+//  4. As ci, upload hello 1.0 into stable again: 409 version-too-old, which names the distribution and its limit, but
+//     neither the name nor the version, which ci may not read.
 func TestPackages_VersionLimitByPolicy(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -1332,6 +1334,17 @@ func TestPackages_VersionLimitByPolicy(t *testing.T) {
 	uploadDeb(t, asCI, path, "1.1", "stable").AssertStatus(http.StatusCreated)
 	assert.Equal(t, []string{"1.1"}, versionsOf(api, path, "distribution=stable"))
 	assert.Equal(t, []string{"1.1"}, versionsOf(api, path, ""))
+
+	// 4. Too old.
+	res := uploadDeb(t, asCI, path, "1.0", "stable")
+	res.AssertProblemType(versionTooOld)
+	var problem map[string]any
+	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &problem))
+	assert.Equal(t, "stable", problem["distribution"])
+	assert.InDelta(t, 1, problem["maxVersions"], 0)
+	assert.NotContains(t, problem, "name")
+	assert.NotContains(t, problem, "version")
+	assert.NotContains(t, problem["detail"], "hello")
 }
 
 // waitForLocks waits until n queries of the database wait for a lock.
@@ -1400,6 +1413,109 @@ func TestPackages_VersionLimitRace(t *testing.T) {
 			api.Get(helloPath + "/file").AssertStatus(http.StatusOK)
 		})
 	}
+}
+
+// TestPackages_VersionLimitNewDistribution publishes a version into a distribution that is created while an upload
+// into testing, which keeps 1, waits to clean the version up, as admin. The cleanup holds no lock of the new
+// distribution's index, so only the package itself tells that it's about to be published:
+//
+//  1. Create internal (deb) with testing and stable. Upload hello 1.0 into testing. Hold the lock of stable's index.
+//  2. Upload 2.0 into testing: it waits for the lock, with testing's already taken.
+//  3. Create release. Publish 1.0 into it in a transaction of the test's own, which stays open.
+//  4. Release the lock of stable's index: the cleanup takes 1.0 out of testing, and waits for the transaction.
+//  5. Commit it. The upload answers 201: 1.0 is gone from testing, but it's in release, with its file.
+func TestPackages_VersionLimitNewDistribution(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+	// The two transactions of the test, the upload, and the test's queries or requests each hold one.
+	db.SetMaxOpenConns(4)
+
+	// 1. Create.
+	path := createRepository(api, "internal", "deb")
+	createLimited(api, path, "testing", 1)
+	createDistributions(api, path, "stable")
+	hello := uploadDeb(t, api, path, "1.0", "testing").DecodeResource[pkg](http.StatusCreated)
+	lock, err := db.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Rollback() })
+	_, err = lock.ExecContext(t.Context(), `SELECT 1 FROM indexes WHERE distribution = 'stable' FOR UPDATE`)
+	require.NoError(t, err)
+
+	// 2. Upload.
+	var cleanup *apitest.Response
+	var wg sync.WaitGroup
+	wg.Go(func() { cleanup = uploadDeb(t, api, path, "2.0", "testing") })
+	waitForLocks(t, db, 1)
+
+	// 3. Publish into a new distribution.
+	createDistributions(api, path, "release")
+	publish, err := db.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = publish.Rollback() })
+	_, err = publish.ExecContext(t.Context(), `
+		INSERT INTO publications (repository_id, package_id, distribution)
+		SELECT repository_id, id, 'release' FROM packages WHERE id = $1`, hello.ID)
+	require.NoError(t, err)
+
+	// 4. Clean up.
+	require.NoError(t, lock.Rollback())
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := db.GetContext(t.Context(), &waiting, `
+			SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FROM packages%'
+			)`)
+		return err == nil && waiting
+	}, 30*time.Second, 5*time.Millisecond)
+
+	// 5. Commit.
+	require.NoError(t, publish.Commit())
+	wg.Wait()
+	cleanup.AssertStatus(http.StatusCreated)
+	assert.Equal(t, []string{"2.0"}, versionsOf(api, path, "distribution=testing"))
+	assert.Equal(t, []string{"1.0"}, versionsOf(api, path, "distribution=release"))
+	api.Get(path + "/" + hello.ID.String() + "/file").AssertStatus(http.StatusOK)
+}
+
+// TestPackages_VersionLimitTurnedOff turns the limit of testing off while an upload into it waits for the lock of an
+// index, as admin:
+//
+//  1. Create internal (deb) with testing, which keeps 1. Upload hello 1.0 into it. Hold the lock of its index.
+//  2. Upload 2.0 into testing: it waits, after it read the limit.
+//  3. Turn the limit off: 200.
+//  4. Release the lock. The upload answers 201, and testing holds both versions.
+func TestPackages_VersionLimitTurnedOff(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+	// The lock, the upload, and the test's queries or requests each hold one.
+	db.SetMaxOpenConns(3)
+
+	// 1. Create.
+	path := createRepository(api, "internal", "deb")
+	createLimited(api, path, "testing", 1)
+	uploadDeb(t, api, path, "1.0", "testing").AssertStatus(http.StatusCreated)
+	lock, err := db.BeginTxx(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Rollback() })
+	_, err = lock.ExecContext(t.Context(), `SELECT 1 FROM indexes WHERE distribution = 'testing' FOR UPDATE`)
+	require.NoError(t, err)
+
+	// 2. Upload.
+	var res *apitest.Response
+	var wg sync.WaitGroup
+	wg.Go(func() { res = uploadDeb(t, api, path, "2.0", "testing") })
+	waitForLocks(t, db, 1)
+
+	// 3. Turn the limit off.
+	api.Patch(strings.TrimSuffix(path, "/packages")+"/distributions/testing", `{"maxVersions":0}`).
+		AssertStatus(http.StatusOK)
+
+	// 4. Release the lock.
+	require.NoError(t, lock.Rollback())
+	wg.Wait()
+	res.AssertStatus(http.StatusCreated)
+	assert.Equal(t, []string{"2.0", "1.0"}, versionsOf(api, path, "distribution=testing"))
 }
 
 // TestPackages_VersionLimitConcurrent uploads versions concurrently into alpha and omega, which keep 1, while each

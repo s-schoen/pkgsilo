@@ -522,7 +522,18 @@ func TestTools_ServiceErrors(t *testing.T) {
 
 // errVersionTooOld is the service's error for a version that a distribution wouldn't keep.
 var errVersionTooOld = &service.VersionTooOldError{
-	Name: "hello", Version: "1.9", Distribution: "stable", MaxVersions: 3,
+	Name: authz.Visible("hello"), Version: authz.Visible("1.9"), Distribution: "stable", MaxVersions: 3,
+}
+
+// TestVersionTooOldError checks that the error names the package only if the actor may read its name and version.
+func TestVersionTooOldError(t *testing.T) {
+	t.Parallel()
+	hidden := *errVersionTooOld
+	hidden.Version = authz.Field[string]{}
+
+	assert.Contains(t, versionTooOldError(errVersionTooOld).Error(), "hello 1.9 would not be among them")
+	assert.Contains(t, versionTooOldError(&hidden).Error(), "this version would not be among them")
+	assert.NotContains(t, versionTooOldError(&hidden).Error(), "hello")
 }
 
 // keyID is the ID of an expired signing key that the service names.

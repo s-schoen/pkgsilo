@@ -31,11 +31,12 @@ export function isPackageExists(error: unknown): boolean {
   return status === 409 && info?.type === packageProblemTypes.packageExists;
 }
 
-// What the API's 409 says about a version that a distribution wouldn't keep: the package, and the
-// distribution with how many versions of each package it keeps.
+// What the API's 409 says about a version that a distribution wouldn't keep: the package, whose name
+// or version is absent if the actor may not read it, and the distribution with how many versions of
+// each package it keeps.
 type VersionTooOld = {
-  name: string;
-  version: string;
+  name?: string;
+  version?: string;
   distribution: string;
   maxVersions: number;
 };
@@ -48,26 +49,22 @@ function versionTooOld(error: unknown): VersionTooOld | undefined {
     return undefined;
   }
   const { name, version, distribution, maxVersions } = info as Partial<VersionTooOld>;
-  return name === undefined ||
-    version === undefined ||
-    distribution === undefined ||
-    maxVersions === undefined
+  return distribution === undefined || maxVersions === undefined
     ? undefined
     : { name, version, distribution, maxVersions };
 }
 
-// What the UI says about versionTooOld(error), wherever a package is published; undefined for any
-// other failure.
+// What the UI says about versionTooOld(error), wherever a package is published, naming the package if
+// the API does; undefined for any other failure.
 export function versionTooOldMessage(error: unknown): string | undefined {
   const tooOld = versionTooOld(error);
-  return (
-    tooOld &&
-    m.packagePublishTooOld({
-      name: `${tooOld.name} ${tooOld.version}`,
-      distribution: tooOld.distribution,
-      count: tooOld.maxVersions,
-    })
-  );
+  if (tooOld === undefined) {
+    return undefined;
+  }
+  const { name, version, distribution, maxVersions: count } = tooOld;
+  return name === undefined || version === undefined
+    ? m.packagePublishTooOldUnnamed({ distribution, count })
+    : m.packagePublishTooOld({ name: `${name} ${version}`, distribution, count });
 }
 
 // The API's 413 for an upload larger than MAX_PACKAGE_SIZE.

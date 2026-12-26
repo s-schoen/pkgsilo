@@ -98,8 +98,10 @@ func Docs() openapi.Section {
 				Method: http.MethodPost, Pattern: "/{id}/distributions", ID: "createRepositoryDistribution",
 				Summary: "Create a repository distribution",
 				Description: "Creates an empty distribution in a repository, with an index that lists no packages, " +
-					"signed with the repository's signing key, so that clients can read it right away. If that key " +
-					"has expired, it answers 422 signing-key-expired, naming the key, and creates nothing.",
+					"signed with the repository's signing key, so that clients can read it right away. It needs " +
+					"repository:createDistribution on the repository, and repository:updateDistribution too if " +
+					"maxVersions isn't 0, since a limit gets packages deleted. If the signing key has expired, it " +
+					"answers 422 signing-key-expired, naming the key, and creates nothing.",
 				Parameters: []openapi.Parameter{id},
 				Body:       openapi.JSONBody[CreateDistributionRequest]("The new distribution."),
 				Responses:  []openapi.Response{openapi.Created[DistributionResponse]("The new distribution.")},
@@ -122,7 +124,8 @@ func Docs() openapi.Section {
 				Method: http.MethodPatch, Pattern: "/{id}/distributions/{name}", ID: "patchRepositoryDistribution",
 				Summary: "Change a repository distribution",
 				Description: "Changes the fields of a distribution that the JSON Merge Patch sets, and keeps the " +
-					"others. It needs repository:updateDistribution on the repository. A change of maxVersions " +
+					"others. It needs repository:updateDistribution on the repository. If the caller may not read " +
+					"the repository's distributions, it answers like for a missing one. A change of maxVersions " +
 					"removes no packages by itself.",
 				Parameters: []openapi.Parameter{id, name},
 				Body:       openapi.MergePatchBody[PatchDistributionRequest]("The fields to change."),

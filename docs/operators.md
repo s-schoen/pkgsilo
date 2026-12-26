@@ -564,7 +564,10 @@ A distribution's `maxVersions`, set when it's created or later with `PATCH /api/
   Packages that are in no distribution are never touched.
 - A publish or upload of a version that the distribution wouldn't keep answers `409 version-too-old`, and changes nothing.
   Running an old pipeline again can answer this, once its version was removed.
-- Whoever may publish a package triggers the cleanup, without the right to unpublish or delete: whoever set the limit, which needs `repository:updateDistribution` or `repository:createDistribution`, allowed it.
+- Whoever may publish a package triggers the cleanup, without the right to unpublish or delete: whoever set the limit allowed it.
+  Setting one needs `repository:updateDistribution`, also when creating the distribution, so permit that action only to those who may decide that old versions get deleted.
+- Raising the limit or turning it off also protects versions from a publish that is still waiting for its turn.
+  A publish that has started to clean up finishes with the limit it found.
 - The [change log](#change-log) names every version removed, with the `reason` `max_versions`.
 
 Before you set one, know that:
