@@ -52,7 +52,7 @@ export const Apt = meta.story({
     ).toBeVisible();
     await expect(canvas.getByText(/Signed-By: \/etc\/apt\/keyrings\/internal\.asc/)).toBeVisible();
     await expect(
-      canvas.getByText(new RegExp(`machine ${origin.replaceAll(".", "\\.")}/repos/internal/`)),
+      canvas.getByText(`machine ${origin}/repos/internal/`, { exact: false }),
     ).toBeVisible();
 
     const writeText = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
