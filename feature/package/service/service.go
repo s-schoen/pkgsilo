@@ -35,6 +35,13 @@ import (
 // Every change to what a distribution holds rebuilds the distribution's index in the change's transaction: a
 // failed rebuild fails the change, and a *SigningKeyExpiredError, naming the key, reports one that the
 // repository's expired key can't sign. Nothing changes then.
+//
+// A distribution with a limit of versions keeps only that many versions of each package, the highest ones, counted per
+// name and architecture. Whenever Upload, Publish or UpdatePublications newly publishes a package into it, the same
+// transaction takes the package's other versions out of it, and deletes those that no distribution holds anymore. The
+// actor needs no permission for that, since the limit has it. A package that the change publishes, but that wouldn't
+// be kept, fails the change with a *VersionTooOldError, and nothing changes. Packages that the change doesn't newly
+// publish keep all their versions.
 type PackageService interface {
 	// Upload stores the package file read from body in the pool of the repository with the given ID, parsed as
 	// the repository's format, publishes it into the repository's distributions with the given names, and
@@ -114,6 +121,10 @@ type Repositories interface {
 	DistributionNames(ctx context.Context, actor, repositoryID uuid.UUID) ([]string, error)
 	// ReadableIDs returns the IDs of the repositories that the actor may read, in the order to list them in.
 	ReadableIDs(ctx context.Context, actor uuid.UUID) ([]uuid.UUID, error)
+	// VersionLimits returns how many versions of each package the distributions with the given names of the
+	// repository with the given ID keep, by name, without those that are unlimited or missing. It takes no actor,
+	// since the limits don't depend on what one may read.
+	VersionLimits(ctx context.Context, repositoryID uuid.UUID, distributions []string) (map[string]int, error)
 }
 
 // Indexer builds the indexes of the distributions, the files that package clients read, as the package service
@@ -396,13 +407,7 @@ func (s *packageService) Delete(ctx context.Context, actor, repositoryID, id uui
 		if err := s.repo.Delete(ctx, repositoryID, id); err != nil {
 			return translateError(err)
 		}
-		// The record goes first, so that no package is left without its file.
-		s.tx.AfterCommit(ctx, func(ctx context.Context) {
-			if err := s.files.Delete(ctx, repositoryID, id); err != nil {
-				s.logger.ErrorContext(ctx, "the file of a deleted package is left behind",
-					"error", err, "repository_id", repositoryID, "package_id", id)
-			}
-		})
+		s.deleteFileAfterCommit(ctx, repositoryID, id)
 		return s.rebuild(ctx, repositoryID, rec.Distributions)
 	})
 	if err != nil {
@@ -443,6 +448,17 @@ func (s *packageService) UpdatePublications(
 	return nil
 }
 
+// deleteFileAfterCommit deletes the file of the package once the transaction in ctx, which deleted its record, has
+// committed. The record goes first, so that no package is left without its file.
+func (s *packageService) deleteFileAfterCommit(ctx context.Context, repositoryID, id uuid.UUID) {
+	s.tx.AfterCommit(ctx, func(ctx context.Context) {
+		if err := s.files.Delete(ctx, repositoryID, id); err != nil {
+			s.logger.ErrorContext(ctx, "the file of a deleted package is left behind",
+				"error", err, "repository_id", repositoryID, "package_id", id)
+		}
+	})
+}
+
 // changePublications is UpdatePublications, which Publish and Unpublish share.
 func (s *packageService) changePublications(
 	ctx context.Context, actor, repositoryID uuid.UUID, change PublicationChange,
@@ -458,7 +474,11 @@ func (s *packageService) changePublications(
 		return err //nolint:wrapcheck // The callers wrap it.
 	}
 
-	toPublish, toUnpublish, err := s.readablePublications(ctx, decider, actor, repositoryID, publish, unpublish)
+	format, err := s.repositories.Format(ctx, actor, repositoryID)
+	if err != nil {
+		return translateError(err)
+	}
+	toPublish, toUnpublish, err := s.readablePublications(ctx, decider, repositoryID, publish, unpublish)
 	if err != nil {
 		return err
 	}
@@ -472,7 +492,7 @@ func (s *packageService) changePublications(
 		return nil
 	}
 
-	changed, err := s.writePublications(ctx, repository.PublicationChange{
+	changed, removals, err := s.writePublications(ctx, format, toPublish, repository.PublicationChange{
 		RepositoryID: repositoryID,
 		Distribution: change.Distribution,
 		Publish:      publish,
@@ -483,18 +503,25 @@ func (s *packageService) changePublications(
 		return err
 	}
 	s.logPublications(ctx, actor, change.Distribution, changed, slices.Concat(toPublish, toUnpublish))
+	s.logRemovals(ctx, actor, removals)
 
 	return nil
 }
 
-// writePublications stores the change, and rebuilds the distribution's index if it changed what the distribution
-// holds, in one transaction. It returns what it changed.
+// writePublications stores the change, whose packages to publish have the records of toPublish and the format,
+// applies the distribution's limit of versions, and rebuilds the distribution's index if it changed what the
+// distribution holds, in one transaction. It returns what it changed, and what the limit removed.
 func (s *packageService) writePublications(
-	ctx context.Context, change repository.PublicationChange,
-) (repository.ChangedPublications, error) {
-	var changed repository.ChangedPublications
+	ctx context.Context, format string, toPublish []repository.Record, change repository.PublicationChange,
+) (repository.ChangedPublications, []removal, error) {
+	var (
+		changed  repository.ChangedPublications
+		removals []removal
+	)
+	distributions := []string{change.Distribution}
 	err := s.tx.Run(ctx, func(ctx context.Context) error {
-		if err := s.lock(ctx, change.RepositoryID, []string{change.Distribution}); err != nil {
+		limits, err := s.lockChange(ctx, change)
+		if err != nil {
 			return err
 		}
 		stored, err := s.repo.ChangePublications(ctx, change)
@@ -505,13 +532,34 @@ func (s *packageService) writePublications(
 		if len(changed.Published) == 0 && len(changed.Unpublished) == 0 {
 			return nil
 		}
-		return s.rebuild(ctx, change.RepositoryID, []string{change.Distribution})
+		removals, err = s.applyLimits(ctx, newPublications{
+			repositoryID: change.RepositoryID, format: format, limits: limits, distributions: distributions,
+			requested: toPublish, published: changed.Published,
+		})
+		if err != nil {
+			return err
+		}
+		return s.rebuild(ctx, change.RepositoryID, distributions)
 	})
 	if err != nil {
-		return repository.ChangedPublications{}, err //nolint:wrapcheck // The callers wrap it.
+		return repository.ChangedPublications{}, nil, err //nolint:wrapcheck // The callers wrap it.
 	}
 
-	return changed, nil
+	return changed, removals, nil
+}
+
+// lockChange locks the indexes that the change needs, as lockToPublish does if it publishes anything, and returns
+// the distribution's limit of versions.
+func (s *packageService) lockChange(
+	ctx context.Context, change repository.PublicationChange,
+) (map[string]int, error) {
+	distributions := []string{change.Distribution}
+	if len(change.Publish) == 0 {
+		// Unpublishing applies no limit.
+		return nil, s.lock(ctx, change.RepositoryID, distributions)
+	}
+
+	return s.lockToPublish(ctx, change.RepositoryID, distributions)
 }
 
 // logPublications logs each package that a change published into the distribution or took out of it, for the
@@ -551,14 +599,11 @@ func logAttrs(actor uuid.UUID, rec repository.Record) []any {
 }
 
 // readablePublications returns the records of the packages with the IDs of publish and of unpublish of the
-// repository, checking that the actor may read the repository, and then each package, in that order.
+// repository, checking that the decider allows reading each package, in that order. The caller checked the
+// repository's read.
 func (s *packageService) readablePublications(
-	ctx context.Context, decider authz.Decider, actor, repositoryID uuid.UUID, publish, unpublish []uuid.UUID,
+	ctx context.Context, decider authz.Decider, repositoryID uuid.UUID, publish, unpublish []uuid.UUID,
 ) (toPublish, toUnpublish []repository.Record, err error) {
-	if _, err := s.repositories.Format(ctx, actor, repositoryID); err != nil {
-		return nil, nil, translateError(err)
-	}
-
 	records := func(ids []uuid.UUID) ([]repository.Record, error) {
 		recs := make([]repository.Record, len(ids))
 		for i, id := range ids {
@@ -689,10 +734,10 @@ func (s *packageService) store(
 }
 
 // insert inserts the record of the received file, or publishes the package that the repository has with the same
-// bytes into its distributions, and rebuilds the indexes of the distributions that didn't hold the package yet,
-// all in one transaction. names are the distributions that the actor may read, and access what it may do to the
-// new package. It reports whether it inserted the record: if so, the file stays, or is discarded if the
-// transaction rolls back; otherwise the caller discards it.
+// bytes into its distributions, applies the limits of versions of the distributions that didn't hold the package
+// yet, and rebuilds their indexes, all in one transaction. names are the distributions that the actor may read, and
+// access what it may do to the new package. It reports whether it inserted the record: if so, the file stays, or is
+// discarded if the transaction rolls back; otherwise the caller discards it.
 func (s *packageService) insert(
 	ctx context.Context, decider authz.Decider, received receivedPackage, rec repository.Record, names []string,
 	access authz.Access,
@@ -700,29 +745,43 @@ func (s *packageService) insert(
 	var (
 		upload    Upload
 		published []string
+		removals  []removal
 	)
 	inserted := false
 	err := s.tx.Run(ctx, func(ctx context.Context) error {
-		if err := s.lock(ctx, rec.RepositoryID, rec.Distributions); err != nil {
+		limits, err := s.lockToPublish(ctx, rec.RepositoryID, rec.Distributions)
+		if err != nil {
 			return err
 		}
 		stored, err := s.repo.Insert(ctx, rec)
-		if errors.Is(err, repository.ErrDuplicate) {
+		switch {
+		case errors.Is(err, repository.ErrDuplicate):
 			// Also the loser of two identical uploads that race.
 			upload, published, err = s.existing(ctx, decider, rec, received.format, names)
 			if err != nil {
 				return err
 			}
-			return s.rebuild(ctx, rec.RepositoryID, published)
-		}
-		if err != nil {
+			// The package that the repository has, not the new one that is discarded for it.
+			rec.ID = upload.Package.ID
+		case err != nil:
 			return translateError(err)
+		default:
+			inserted, published = true, rec.Distributions
+			s.tx.AfterRollback(ctx, received.discard)
+			upload = Upload{Package: toPackage(stored, access), Created: true}
 		}
-		inserted, published = true, rec.Distributions
-		s.tx.AfterRollback(ctx, received.discard)
-		upload = Upload{Package: toPackage(stored, access), Created: true}
-		return s.rebuild(ctx, rec.RepositoryID, rec.Distributions)
+		removals, err = s.applyLimits(ctx, newPublications{
+			repositoryID: rec.RepositoryID, format: received.format, limits: limits, distributions: published,
+			requested: []repository.Record{rec}, published: []uuid.UUID{rec.ID},
+		})
+		if err != nil {
+			return err
+		}
+		return s.rebuild(ctx, rec.RepositoryID, published)
 	})
+	if errors.Is(err, ErrVersionTooOld) {
+		s.metrics.recordOutcome(ctx, received.format, outcomeConflict)
+	}
 	if err != nil {
 		return Upload{}, inserted, fmt.Errorf("store package: %w", err)
 	}
@@ -732,9 +791,8 @@ func (s *packageService) insert(
 		o = outcomeCreated
 		s.logger.InfoContext(ctx, "uploaded package", logAttrs(rec.CreatedBy, rec)...)
 	}
-	// The package that the repository has, not the new one that was discarded for it.
-	rec.ID = upload.Package.ID
 	s.logPublished(ctx, rec.CreatedBy, rec, published...)
+	s.logRemovals(ctx, rec.CreatedBy, removals)
 	s.metrics.recordOutcome(ctx, received.format, o)
 
 	return upload, inserted, nil

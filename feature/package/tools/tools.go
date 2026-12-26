@@ -33,6 +33,14 @@ const (
 		"several versions of a package. Unpublishing or deleting a distribution keeps the package in the pool. " +
 		"Every change to what a distribution holds rebuilds its index, signed with the repository's signing key, " +
 		"before it answers, so that clients see it right away. "
+	// limitTerm says what publishing into a distribution with a limit of versions does, and versionTooOld what
+	// version_too_old means.
+	limitTerm = "A distribution whose maxVersions is not 0, as repository_list_distributions shows, keeps only that " +
+		"many versions of each package, the highest ones, counted per name and architecture: publishing a package " +
+		"that it does not hold yet takes the older versions past the limit out of it, and deletes those for good, " +
+		"with their files, that no other distribution holds. The output does not mention them. "
+	versionTooOld = "version_too_old if the distribution would not keep a package to publish, since it holds enough " +
+		"higher versions"
 	// keyExpired says what signing_key_expired means.
 	keyExpired = "signing_key_expired, naming the key, if the repository's signing key has expired, so that the " +
 		"index can't be signed"
@@ -109,13 +117,14 @@ func (t *Tools) registerPublications(reg *mcpserver.Registry) {
 		Name: "package_publish",
 		Description: "Publishes a package into a distribution of its repository, such as to promote it from " +
 			"testing to stable without uploading it again. Other versions of the package in the distribution " +
-			"stay. " + packageTerm + distributionTerm + "Publishing it again changes nothing and succeeds. The " +
-			"output is empty. " + notFound + "Fails with distribution_not_found if the repository has no " +
-			"distribution with the name, or if the policies do not allow you to read its distributions, with " +
-			"forbidden if the policies do not allow you to publish the package into it, and with " + keyExpired +
-			"; nothing is changed then.",
+			"stay, unless it has a limit of versions. " + packageTerm + distributionTerm + limitTerm +
+			"Publishing it again changes nothing and succeeds. The output is empty. " + notFound +
+			"Fails with distribution_not_found if the repository has no distribution with the name, or if the " +
+			"policies do not allow you to read its distributions, with " +
+			"forbidden if the policies do not allow you to publish the package into it, with " + versionTooOld +
+			", and with " + keyExpired + "; nothing is changed then.",
+		// Not Additive: a distribution's limit of versions may delete other packages.
 		Kind:       mcpserver.Write,
-		Additive:   true,
 		Idempotent: true,
 	}, t.publish)
 	reg.Add(mcpserver.Tool{
@@ -134,14 +143,16 @@ func (t *Tools) registerPublications(reg *mcpserver.Registry) {
 			"one step, which rebuilds the distribution's index once, so that clients never see a state in " +
 			"between, such as when replacing old versions of packages with new ones. Prefer it to several calls " +
 			"of package_publish and package_unpublish for the same distribution. " + packageTerm +
-			distributionTerm + "Every package is checked first, as package_publish and package_unpublish check " +
+			distributionTerm + limitTerm + "The limit applies to what the distribution would hold after the whole " +
+			"call. Every package is checked first, as package_publish and package_unpublish check " +
 			"it, and if any check fails, nothing is changed. A package that the distribution holds already " +
 			"stays, and changes nothing. The output is empty. Fails with repository_not_found if the repository " +
 			"does not exist, and with package_not_found if it has no package with one of the IDs; either also if " +
 			"the policies do not allow you to read it, which looks the same. Fails with distribution_not_found " +
 			"like package_publish, with forbidden if the policies do not allow you to publish one of the " +
 			"packages into the distribution or take one out of it, with package_not_published if the " +
-			"distribution does not hold a package to take out of it, and with " + keyExpired + ".",
+			"distribution does not hold a package to take out of it, with " + versionTooOld + ", and with " +
+			keyExpired + ".",
 		Kind: mcpserver.Write,
 	}, t.updatePublications)
 }

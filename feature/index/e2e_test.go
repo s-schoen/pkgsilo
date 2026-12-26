@@ -706,3 +706,71 @@ func TestRepos_Anonymous(t *testing.T) {
 	}
 	anonymous.Post("/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`).AssertProblem(unauthorized)
 }
+
+// TestRepos_VersionLimit uploads past the limit of a distribution and reads it as apt does:
+//
+//  1. Import a signing key and create the deb repository internal linked to it, with testing, which keeps 1 version,
+//     and stable. Upload hello 1.0-1 into testing and stable, and bye 1.0-1 into testing.
+//  2. Let the key expire. Upload bye 2.0-1 into testing: 422 signing-key-expired. testing and the pool are as
+//     before. Extend the key.
+//  3. Upload hello 2.0-1 and bye 2.0-1 into testing: its index lists only 2.0-1 of each, and stable's still
+//     hello 1.0-1. hello 1.0-1 can be fetched from the pool, and bye 1.0-1 answers 404.
+func TestRepos_VersionLimit(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+	client := basicClient(api)
+	notFound := envelope.NotFoundProblem.New(envelope.Occurrence{Detail: "The repository has no such file."})
+
+	// 1. Create.
+	key := importSigningKey(t, api)
+	internal := createRepository(api, "internal", "deb", &key.ID)
+	api.Post(internal.distributions, `{"name":"testing","maxVersions":1}`).AssertStatus(http.StatusCreated)
+	api.Post(internal.distributions, `{"name":"stable"}`).AssertStatus(http.StatusCreated)
+	put := func(name, version, query string) *apitest.Response {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, internal.pkgs+query,
+			bytes.NewReader(packagetest.NewDeb(name, version, "amd64").Build(t)))
+		req.Header.Set("Content-Type", "application/vnd.debian.binary-package")
+		return api.Do(req)
+	}
+	// listed returns the paths of the packages that the distribution's index lists.
+	listed := func(distribution string) []string {
+		t.Helper()
+		dists := "/repos/internal/dists/" + distribution + "/"
+		inRelease := string(fetch(t, client, dists+"InRelease", "text/plain; charset=utf-8", noCache))
+		hash := match(t, `(?m)^ ([0-9a-f]{64}) +\d+ main/binary-amd64/Packages\.gz$`, inRelease)
+		packages := gunzip(t, fetch(t, client, dists+"main/binary-amd64/by-hash/SHA256/"+hash, "application/gzip",
+			immutable))
+		var paths []string
+		for _, found := range regexp.MustCompile(`(?m)^Filename: (pool/\S+)$`).FindAllStringSubmatch(packages, -1) {
+			paths = append(paths, found[1])
+		}
+		return paths
+	}
+	pool := func(res *apitest.Response, filename string) string {
+		t.Helper()
+		return "pool/" + res.DecodeResource[packageapi.PackageResponse](http.StatusCreated).ID.String() + "/" + filename
+	}
+	hello1 := pool(put("hello", "1.0-1", "?distribution=testing&distribution=stable"), "hello_1.0-1_amd64.deb")
+	bye1 := pool(put("bye", "1.0-1", "?distribution=testing"), "bye_1.0-1_amd64.deb")
+	assert.ElementsMatch(t, []string{hello1, bye1}, listed("testing"))
+
+	// 2. A failed rebuild.
+	_, err := db.ExecContext(t.Context(),
+		`UPDATE signing_keys SET expires_at = now() - interval '1 hour' WHERE id = $1`, key.ID)
+	require.NoError(t, err)
+	put("bye", "2.0-1", "?distribution=testing").AssertProblemType(signingKeyExpired)
+	assert.ElementsMatch(t, []string{hello1, bye1}, listed("testing"))
+	client.Get("/repos/internal/" + bye1).AssertStatus(http.StatusOK)
+	inAYear := time.Now().Add(365 * 24 * time.Hour).UTC()
+	api.Patch(signingKeysPath+"/"+key.ID.String(), `{"expiresAt":"`+inAYear.Format(time.RFC3339)+`"}`).
+		AssertStatus(http.StatusOK)
+
+	// 3. Past the limit.
+	hello2 := pool(put("hello", "2.0-1", "?distribution=testing"), "hello_2.0-1_amd64.deb")
+	bye2 := pool(put("bye", "2.0-1", "?distribution=testing"), "bye_2.0-1_amd64.deb")
+	assert.ElementsMatch(t, []string{hello2, bye2}, listed("testing"))
+	assert.Equal(t, []string{hello1}, listed("stable"))
+	client.Get("/repos/internal/" + hello1).AssertStatus(http.StatusOK)
+	client.Get("/repos/internal/" + bye1).AssertProblem(notFound)
+}

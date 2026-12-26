@@ -210,6 +210,25 @@ var errKeyExpired = fmt.Errorf("publish package: rebuild indexes: %w", &service.
 	SigningKeyID: keyID,
 })
 
+// errPublishTooOld is the service's error for a version that a distribution wouldn't keep, wrapped as the service
+// wraps it.
+var errPublishTooOld = fmt.Errorf("publish package: %w", errVersionTooOld)
+
+var errVersionTooOld = &service.VersionTooOldError{
+	Name: "hello", Version: "1.9", Distribution: "stable", MaxVersions: 3,
+}
+
+// TestVersionTooOldProblem checks that the problem names the package, the version, the distribution and its limit.
+func TestVersionTooOldProblem(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, versionTooOldType.New(envelope.Occurrence{
+		Detail: "The distribution stable keeps only the highest versions of each package, at most 3, and hello 1.9 " +
+			"would not be among them, so nothing was changed. Publish a higher version, or raise the distribution's " +
+			"maxVersions.",
+	}), versionTooOldProblem(errVersionTooOld))
+}
+
 func TestHandler_Upload_Errors(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -220,6 +239,7 @@ func TestHandler_Upload_Errors(t *testing.T) {
 		"denied":                 {err: authz.ErrDenied, want: forbiddenProblem},
 		"exists":                 {err: service.ErrPackageExists, want: packageExistsProblem},
 		"too large":              {err: service.ErrPackageTooLarge, want: packageTooLargeProblem},
+		"version too old":        {err: errPublishTooOld, want: versionTooOldProblem(errVersionTooOld)},
 		"distribution not found": {err: service.ErrDistributionNotFound, want: distributionNotFoundProblem},
 		"signing key expired":    {err: errKeyExpired, want: signingKeyExpiredProblem(keyID)},
 		"invalid": {
@@ -714,6 +734,15 @@ func TestHandler_UpdatePublications_InvalidBody(t *testing.T) {
 		})
 }
 
+// TestHandler_Publish_VersionTooOld checks the problem that only publishing answers with, not unpublishing.
+func TestHandler_Publish_VersionTooOld(t *testing.T) {
+	t.Parallel()
+	api, svc := newTestClient(t, loggertest.Discard())
+	svc.EXPECT().Publish(mock.Anything, apitest.Actor, internalID, hello.ID, "stable").Return(errPublishTooOld)
+
+	api.Put(stablePath, "").AssertProblem(versionTooOldProblem(errVersionTooOld))
+}
+
 func TestHandler_UpdatePublications_Errors(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -724,6 +753,7 @@ func TestHandler_UpdatePublications_Errors(t *testing.T) {
 		"package not found":      {err: service.ErrPackageNotFound, want: packageNotFoundProblem},
 		"distribution not found": {err: service.ErrDistributionNotFound, want: distributionNotFoundProblem},
 		"not published":          {err: service.ErrPackageNotPublished, want: packageNotPublishedProblem},
+		"version too old":        {err: errPublishTooOld, want: versionTooOldProblem(errVersionTooOld)},
 		"denied":                 {err: authz.ErrDenied, want: forbiddenProblem},
 		"signing key expired":    {err: errKeyExpired, want: signingKeyExpiredProblem(keyID)},
 	}

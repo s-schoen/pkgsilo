@@ -840,6 +840,86 @@ func (_c *MockPackageRepository_ListOverview_Call) RunAndReturn(run func(ctx con
 	return _c
 }
 
+// ListPublished provides a mock function for the type MockPackageRepository
+func (_mock *MockPackageRepository) ListPublished(ctx context.Context, repositoryID uuid.UUID, distributions []string, names []string) ([]repository.Record, error) {
+	ret := _mock.Called(ctx, repositoryID, distributions, names)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListPublished")
+	}
+
+	var r0 []repository.Record
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, []string, []string) ([]repository.Record, error)); ok {
+		return returnFunc(ctx, repositoryID, distributions, names)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, []string, []string) []repository.Record); ok {
+		r0 = returnFunc(ctx, repositoryID, distributions, names)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]repository.Record)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, []string, []string) error); ok {
+		r1 = returnFunc(ctx, repositoryID, distributions, names)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPackageRepository_ListPublished_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListPublished'
+type MockPackageRepository_ListPublished_Call struct {
+	*mock.Call
+}
+
+// ListPublished is a helper method to define mock.On call
+//   - ctx context.Context
+//   - repositoryID uuid.UUID
+//   - distributions []string
+//   - names []string
+func (_e *MockPackageRepository_Expecter) ListPublished(ctx any, repositoryID any, distributions any, names any) *MockPackageRepository_ListPublished_Call {
+	return &MockPackageRepository_ListPublished_Call{Call: _e.mock.On("ListPublished", ctx, repositoryID, distributions, names)}
+}
+
+func (_c *MockPackageRepository_ListPublished_Call) Run(run func(ctx context.Context, repositoryID uuid.UUID, distributions []string, names []string)) *MockPackageRepository_ListPublished_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 []string
+		if args[2] != nil {
+			arg2 = args[2].([]string)
+		}
+		var arg3 []string
+		if args[3] != nil {
+			arg3 = args[3].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPackageRepository_ListPublished_Call) Return(records []repository.Record, err error) *MockPackageRepository_ListPublished_Call {
+	_c.Call.Return(records, err)
+	return _c
+}
+
+func (_c *MockPackageRepository_ListPublished_Call) RunAndReturn(run func(ctx context.Context, repositoryID uuid.UUID, distributions []string, names []string) ([]repository.Record, error)) *MockPackageRepository_ListPublished_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Publish provides a mock function for the type MockPackageRepository
 func (_mock *MockPackageRepository) Publish(ctx context.Context, repositoryID uuid.UUID, id uuid.UUID, distributions []string, attribution repository.Attribution) ([]repository.Publication, error) {
 	ret := _mock.Called(ctx, repositoryID, id, distributions, attribution)

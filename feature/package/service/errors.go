@@ -25,6 +25,8 @@ var (
 	ErrDistributionNotFound = errors.New("distribution not found")
 	// ErrPackageNotPublished is returned when a package to take out of a distribution isn't published in it.
 	ErrPackageNotPublished = errors.New("package not published")
+	// ErrVersionTooOld is wrapped by a *VersionTooOldError.
+	ErrVersionTooOld = errors.New("version too old")
 	// ErrInvalidPackage is wrapped by an *InvalidPackageError.
 	ErrInvalidPackage = errors.New("invalid package")
 	// ErrSigningKeyExpired is wrapped by a *SigningKeyExpiredError.
@@ -45,6 +47,26 @@ func (e *SigningKeyExpiredError) Error() string {
 
 func (*SigningKeyExpiredError) Unwrap() error {
 	return ErrSigningKeyExpired
+}
+
+// VersionTooOldError is returned when a change would publish a package into a distribution that wouldn't keep it,
+// since the distribution holds as many higher versions of the package as its limit allows: nothing changed. It names
+// the package even to an actor that may publish it, but not read its name or version. It wraps ErrVersionTooOld.
+type VersionTooOldError struct {
+	// Name and Version are those of the package.
+	Name, Version string
+	// Distribution is the name of the distribution, and MaxVersions its limit.
+	Distribution string
+	MaxVersions  int
+}
+
+func (e *VersionTooOldError) Error() string {
+	return fmt.Sprintf("%s %s isn't among the %d highest versions that the distribution %s keeps",
+		e.Name, e.Version, e.MaxVersions, e.Distribution)
+}
+
+func (*VersionTooOldError) Unwrap() error {
+	return ErrVersionTooOld
 }
 
 // InvalidPackageError is returned when an upload isn't a valid package of its repository's format. It wraps

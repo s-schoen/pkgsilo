@@ -2,6 +2,7 @@ package tools
 
 import (
 	"errors"
+	"strconv"
 	"uuid"
 
 	"pkgsilo/core/mcpserver"
@@ -36,10 +37,23 @@ func signingKeyExpiredError(signingKeyID uuid.UUID) *mcpserver.ToolError {
 			"or unlink it from the repository with the REST API's PATCH /api/v1/repositories/{id}.")
 }
 
+// versionTooOldError returns the error that answers a call that would publish a package into a distribution whose
+// limit of versions wouldn't keep it.
+func versionTooOldError(err *service.VersionTooOldError) *mcpserver.ToolError {
+	return mcpserver.DefineError("version_too_old",
+		"The distribution "+err.Distribution+" keeps only the highest versions of each package, at most "+
+			strconv.Itoa(err.MaxVersions)+", and "+err.Name+" "+err.Version+" would not be among them. Nothing was "+
+			"changed. Publish a higher version, or raise the distribution's maxVersions with "+
+			"repository_update_distribution.")
+}
+
 // translateError replaces the service's errors with their tool errors. Denials are left to mcpserver.
 func translateError(err error) error {
 	if expired, ok := errors.AsType[*service.SigningKeyExpiredError](err); ok {
 		return signingKeyExpiredError(expired.SigningKeyID)
+	}
+	if tooOld, ok := errors.AsType[*service.VersionTooOldError](err); ok {
+		return versionTooOldError(tooOld)
 	}
 
 	switch {
