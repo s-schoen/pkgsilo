@@ -2157,3 +2157,22 @@ func TestRepositoryService_ReadableIDs_Fails(t *testing.T) {
 		assert.ErrorIs(t, err, errDecision)
 	})
 }
+
+// TestRepositoryService_VersionLimits checks that the limits are answered without asking the authorizer, whose
+// queries would need a second connection inside the caller's transaction.
+func TestRepositoryService_VersionLimits(t *testing.T) {
+	t.Parallel()
+	names := []string{"stable", "testing"}
+	limits := map[string]int{"stable": 3}
+	// The mock fails the test if it's asked for a decider.
+	svc, m := newBareTestService(t, authzmocks.NewMockAuthorizer(t))
+	m.repo.EXPECT().ListVersionLimits(mock.Anything, stored.ID, names).Return(limits, nil).Once()
+
+	got, err := svc.VersionLimits(t.Context(), stored.ID, names)
+	require.NoError(t, err)
+	assert.Equal(t, limits, got)
+
+	m.repo.EXPECT().ListVersionLimits(mock.Anything, stored.ID, names).Return(nil, errDB).Once()
+	_, err = svc.VersionLimits(t.Context(), stored.ID, names)
+	assert.ErrorIs(t, err, errDB)
+}
