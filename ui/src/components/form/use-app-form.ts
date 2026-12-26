@@ -8,6 +8,7 @@ import { FileField } from "@/components/form/file-field.tsx";
 import { fieldContext, formContext } from "@/components/form/form-contexts.ts";
 import { Form } from "@/components/form/form.tsx";
 import { InlineTextField } from "@/components/form/inline-text-field.tsx";
+import { NumberField } from "@/components/form/number-field.tsx";
 import { PageActions } from "@/components/form/page-actions.tsx";
 import { PasswordField } from "@/components/form/password-field.tsx";
 import { Select } from "@/components/form/select.tsx";
@@ -26,6 +27,7 @@ export const { useAppForm, withForm } = createFormHook({
     TextField,
     TextArea,
     PasswordField,
+    NumberField,
     InlineTextField,
     Checkbox,
     CheckboxGroup,
