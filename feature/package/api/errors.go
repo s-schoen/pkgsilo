@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"uuid"
 
@@ -19,6 +20,8 @@ var (
 		"package-not-found", "Package not found", http.StatusNotFound)
 	packageExistsType = envelope.DefineProblemType(
 		"package-exists", "Package exists", http.StatusConflict)
+	versionTooOldType = envelope.DefineProblemType(
+		"version-too-old", "Version too old", http.StatusConflict)
 	packageTooLargeType = envelope.DefineProblemType(
 		"package-too-large", "Package too large", http.StatusRequestEntityTooLarge)
 	invalidPackageType = envelope.DefineProblemType(
@@ -77,6 +80,16 @@ func signingKeyExpiredProblem(signingKeyID uuid.UUID) envelope.Problem {
 	})
 }
 
+// versionTooOldProblem returns the problem of a change that would publish a package into a distribution whose limit
+// of versions wouldn't keep it.
+func versionTooOldProblem(err *service.VersionTooOldError) envelope.Problem {
+	return versionTooOldType.New(envelope.Occurrence{
+		Detail: "The distribution " + err.Distribution + " keeps only the highest versions of each package, at most " +
+			strconv.Itoa(err.MaxVersions) + ", and " + err.Name + " " + err.Version + " would not be among them, so " +
+			"nothing was changed. Publish a higher version, or raise the distribution's maxVersions.",
+	})
+}
+
 // detailedProblem returns the problem of a service error that carries details of its own, if err is one.
 func detailedProblem(err error) (envelope.Problem, bool) {
 	if invalid, ok := errors.AsType[*service.InvalidPackageError](err); ok {
@@ -84,6 +97,9 @@ func detailedProblem(err error) (envelope.Problem, bool) {
 	}
 	if expired, ok := errors.AsType[*service.SigningKeyExpiredError](err); ok {
 		return signingKeyExpiredProblem(expired.SigningKeyID), true
+	}
+	if tooOld, ok := errors.AsType[*service.VersionTooOldError](err); ok {
+		return versionTooOldProblem(tooOld), true
 	}
 
 	return envelope.Problem{}, false

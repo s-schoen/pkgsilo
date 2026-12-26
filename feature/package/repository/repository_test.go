@@ -251,6 +251,41 @@ func TestPostgresPackageRepository_ListAll(t *testing.T) {
 	assert.ElementsMatch(t, []Record{first, second}, got)
 }
 
+// TestPostgresPackageRepository_ListPublished checks that only the packages with one of the names that one of the
+// distributions holds are listed, with every distribution that holds them.
+func TestPostgresPackageRepository_ListPublished(t *testing.T) {
+	t.Parallel()
+	db := databasetest.New(t)
+	repo := NewPostgresPackageRepository(db)
+	repositoryID := insertRepository(t, db, "internal")
+	otherRepositoryID := insertRepository(t, db, "external")
+	insertDistributions(t, db, repositoryID, "stable", "testing", "unstable")
+	insertDistributions(t, db, otherRepositoryID, "stable")
+	insert := func(repositoryID uuid.UUID, name, version string, distributions ...string) Record {
+		t.Helper()
+		rec := newRecord(repositoryID)
+		rec.Name, rec.Version, rec.Distributions = name, version, distributions
+		stored, err := repo.Insert(t.Context(), rec)
+		require.NoError(t, err)
+		return stored
+	}
+	both := insert(repositoryID, "hello", "1.0", "stable", "unstable")
+	inTesting := insert(repositoryID, "hello", "1.1", "testing")
+	bye := insert(repositoryID, "bye", "1.0", "stable")
+	insert(repositoryID, "hello", "1.2", "unstable")
+	insert(repositoryID, "hello", "1.3")
+	insert(repositoryID, "other", "1.0", "stable")
+	insert(otherRepositoryID, "hello", "1.0", "stable")
+
+	got, err := repo.ListPublished(t.Context(), repositoryID, []string{"stable", "testing"}, []string{"hello", "bye"})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []Record{both, inTesting, bye}, got)
+
+	got, err = repo.ListPublished(t.Context(), repositoryID, nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
 func TestPostgresPackageRepository_ListAll_Empty(t *testing.T) {
 	t.Parallel()
 	repo, repositoryID := newTestRepo(t)

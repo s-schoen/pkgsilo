@@ -119,6 +119,8 @@ type testService struct {
 	indexer      *MockIndexer
 	recorder     *telemetrytest.Recorder
 	logs         *bytes.Buffer
+	// limits are the limits of versions of the repository's distributions, none by default.
+	limits map[string]int
 
 	// committed and rolledBack are the hooks that the service registered with the transactor.
 	committed, rolledBack []func(context.Context)
@@ -143,6 +145,8 @@ func newTestServiceWith(t *testing.T, authorizer authz.Authorizer) *testService 
 	require.True(t, ok)
 	svc.now = func() time.Time { return now }
 	s.packageService = svc
+	s.repositories.EXPECT().VersionLimits(inTx, repositoryID, mock.Anything).RunAndReturn(
+		func(context.Context, uuid.UUID, []string) (map[string]int, error) { return s.limits, nil }).Maybe()
 
 	tx.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, fn func(context.Context) error) error {

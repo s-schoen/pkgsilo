@@ -27,6 +27,9 @@ type PackageRepository interface {
 	// ListAll returns every record of the repository, in no particular order, for the service to filter and
 	// sort per row.
 	ListAll(ctx context.Context, repositoryID uuid.UUID) ([]Record, error)
+	// ListPublished returns the records of the repository with any of the names that are published in any of the
+	// distributions, in no particular order, for the service to compare their versions.
+	ListPublished(ctx context.Context, repositoryID uuid.UUID, distributions, names []string) ([]Record, error)
 	// ListOverview returns the overview record of every package of all repositories, in no particular order, for
 	// the service to filter per row.
 	ListOverview(ctx context.Context) ([]OverviewRecord, error)
@@ -148,6 +151,25 @@ func (r *PostgresPackageRepository) ListAll(ctx context.Context, repositoryID uu
 		`SELECT `+recordColumns+` FROM packages WHERE repository_id = $1`, repositoryID)
 	if err != nil {
 		return nil, fmt.Errorf("list packages: %w", translateError(err))
+	}
+
+	return recs, nil
+}
+
+// ListPublished returns the records of the repository with any of the names that are published in any of the
+// distributions, in no particular order.
+func (r *PostgresPackageRepository) ListPublished(
+	ctx context.Context, repositoryID uuid.UUID, distributions, names []string,
+) ([]Record, error) {
+	recs := []Record{}
+	err := r.querier(ctx).SelectContext(ctx, &recs, `
+		SELECT `+recordColumns+` FROM packages
+		WHERE repository_id = $1 AND name = ANY($2::text[]) AND EXISTS (
+			SELECT 1 FROM publications WHERE package_id = packages.id AND distribution = ANY($3::text[])
+		)`,
+		repositoryID, names, distributions)
+	if err != nil {
+		return nil, fmt.Errorf("list published packages: %w", translateError(err))
 	}
 
 	return recs, nil

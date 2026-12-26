@@ -25,7 +25,12 @@ func Docs() openapi.Section {
 			"change to what a distribution holds rebuilds its index, signed with the repository's signing key, " +
 			"before it answers, so that clients see it right away. If that key has expired, the change answers 422 " +
 			"signing-key-expired, naming the key, and nothing changes: extend the key, or unlink it from the " +
-			"repository.",
+			"repository. A distribution whose maxVersions isn't 0 keeps only that many versions of each package, the " +
+			"highest ones as the repository's format compares them, counted per name and architecture: whenever a " +
+			"package is newly published into it, the older versions past the limit are taken out of it, and deleted " +
+			"for good, with their files, if no other distribution holds them. The caller needs no permission for " +
+			"that, and the response doesn't mention it. A package that the distribution wouldn't keep answers 409 " +
+			"version-too-old, naming the distribution and its limit, and nothing changes.",
 		Operations: []openapi.Operation{
 			{
 				Method: http.MethodGet, Pattern: "/", ID: "listPackages", Summary: "List packages",
@@ -53,8 +58,10 @@ func Docs() openapi.Section {
 					"the existing package, so that a retry succeeds; other bytes with the same name, version and " +
 					"architecture answer 409, since a package is never overwritten. Each distribution given is one " +
 					"that the package is published into, the existing one's too; if any is missing, or the caller " +
-					"may not publish into it, nothing is stored. The whole body is received before the policies " +
-					"decide on the package parsed from it. The body may take any time to arrive, but one that stops " +
+					"may not publish into it, nothing is stored. A distribution with a limit of versions removes the " +
+					"older ones past it; if any of the distributions wouldn't keep the package itself, nothing is " +
+					"stored either, and the upload answers 409 version-too-old. The whole body is received before the " +
+					"policies decide on the package parsed from it. The body may take any time to arrive, but one that stops " +
 					"arriving for 15 seconds, or breaks off, is answered with 400.",
 				Parameters: []openapi.Parameter{
 					repositoryID,
@@ -69,8 +76,8 @@ func Docs() openapi.Section {
 				},
 				Problems: []envelope.ProblemType{
 					envelope.BadRequestProblem, envelope.ForbiddenProblem, repositoryNotFoundType,
-					distributionNotFoundType, packageExistsType, packageTooLargeType, invalidPackageType,
-					signingKeyExpiredType,
+					distributionNotFoundType, packageExistsType, versionTooOldType, packageTooLargeType,
+					invalidPackageType, signingKeyExpiredType,
 				},
 			},
 			{
@@ -82,8 +89,11 @@ func Docs() openapi.Section {
 					"first, as publishPackage and unpublishPackage check it: if any is missing, may not be read, " +
 					"published or unpublished, or isn't published in the distribution to take it out of, the " +
 					"request answers as those routes do, and nothing changes. A package that the distribution " +
-					"holds already stays, and changes nothing. A distribution that the caller may not read is " +
-					"answered like a missing one.",
+					"holds already stays, and changes nothing. If the distribution has a limit of versions, the older " +
+					"versions past it of the packages that it didn't hold yet are removed. The limit applies to what " +
+					"the distribution would hold after the whole request: if it wouldn't keep one of the packages to " +
+					"publish, the request answers 409 version-too-old, and nothing changes. A distribution that the " +
+					"caller may not read is answered like a missing one.",
 				Parameters: []openapi.Parameter{repositoryID},
 				Body:       openapi.JSONBody[UpdatePublicationsRequest]("The distribution and the packages to change."),
 				Responses: []openapi.Response{
@@ -91,7 +101,7 @@ func Docs() openapi.Section {
 				},
 				Problems: []envelope.ProblemType{
 					envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType, distributionNotFoundType,
-					packageNotPublishedType, signingKeyExpiredType,
+					packageNotPublishedType, versionTooOldType, signingKeyExpiredType,
 				},
 			},
 			{
@@ -141,13 +151,15 @@ func Docs() openapi.Section {
 				Method: http.MethodPut, Pattern: "/{packageID}/distributions/{name}", ID: "publishPackage",
 				Summary: "Publish a package",
 				Description: "Publishes a package into a distribution of its repository. Publishing it again " +
-					"changes nothing. Other versions of the package in the distribution stay. A distribution that " +
-					"the caller may not read is answered like a missing one. The request has no body.",
+					"changes nothing. Other versions of the package in the distribution stay, unless it has a limit " +
+					"of versions: then the older ones past the limit are removed, and a package that it wouldn't " +
+					"keep answers 409 version-too-old. A distribution that the caller may not read is answered like " +
+					"a missing one. The request has no body.",
 				Parameters: []openapi.Parameter{repositoryID, packageID, distribution},
 				Responses:  []openapi.Response{openapi.NoContent("The distribution holds the package.")},
 				Problems: []envelope.ProblemType{
 					envelope.BadRequestProblem, envelope.ForbiddenProblem, repositoryNotFoundType, packageNotFoundType,
-					distributionNotFoundType, signingKeyExpiredType,
+					distributionNotFoundType, versionTooOldType, signingKeyExpiredType,
 				},
 			},
 			{

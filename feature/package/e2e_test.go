@@ -10,14 +10,17 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -40,6 +43,7 @@ var (
 		"repository-not-found", "Repository not found", http.StatusNotFound)
 	packageNotFound = envelope.DefineProblemType("package-not-found", "Package not found", http.StatusNotFound)
 	packageExists   = envelope.DefineProblemType("package-exists", "Package exists", http.StatusConflict)
+	versionTooOld   = envelope.DefineProblemType("version-too-old", "Version too old", http.StatusConflict)
 	packageTooLarge = envelope.DefineProblemType(
 		"package-too-large", "Package too large", http.StatusRequestEntityTooLarge)
 	invalidPackage = envelope.DefineProblemType(
@@ -1072,4 +1076,390 @@ func uploadsIn(overview packageapi.PackageOverviewResponse) int {
 	}
 
 	return n
+}
+
+// createLimited creates a distribution with the name and the limit of versions in the repository whose packages are
+// at path.
+func createLimited(api *apitest.Client, path, name string, limit int) {
+	api.Post(strings.TrimSuffix(path, "/packages")+"/distributions",
+		`{"name":"`+name+`","maxVersions":`+strconv.Itoa(limit)+`}`).AssertStatus(http.StatusCreated)
+}
+
+// versionsOf returns the versions of the packages of the repository at path that the query selects, as listed.
+func versionsOf(api *apitest.Client, path, query string) []string {
+	packages := api.Get(path + "?limit=100&" + query).DecodeCollection[pkg](http.StatusOK).Data
+	versions := make([]string, len(packages))
+	for i, p := range packages {
+		versions[i] = p.Version.Value
+	}
+
+	return versions
+}
+
+// uploadDeb uploads hello in the version for amd64 to the packages at path, published into the distributions.
+func uploadDeb(t *testing.T, api *apitest.Client, path, version string, distributions ...string) *apitest.Response {
+	t.Helper()
+	query := url.Values{"distribution": distributions}
+
+	return upload(t, api, path+"?"+query.Encode(), "application/octet-stream",
+		packagetest.NewDeb("hello", version, "amd64").Build(t))
+}
+
+// TestPackages_VersionLimit uploads versions of a package, in no order, into a distribution that keeps two, as admin,
+// for each format:
+//
+//  1. Create a repository with testing, which keeps 2 versions, and stable, which keeps all.
+//  2. Upload 1.9 into testing and stable, 1.10 into testing, 1.10 for another architecture and of another name into
+//     testing, and 1.8 into the pool.
+//  3. Upload 1.11 into testing: testing holds 1.11 and 1.10, and the others of 1.10. 1.9 stays in stable, with its
+//     file. 1.8, which was never published, stays in the pool.
+//  4. Upload 1.12 into testing: 1.10 is gone from the pool, and so is its file.
+//  5. Upload 1.10 into testing and stable again: 409 version-too-old, naming the package, the version, testing and
+//     its limit. Neither holds it, and no file is left behind.
+func TestPackages_VersionLimit(t *testing.T) {
+	t.Parallel()
+	formats := map[string]struct {
+		build        func(name, version, arch string) []byte
+		arch, other  string
+		versionOfPkg func(version string) string
+	}{
+		"deb": {
+			build: func(name, version, arch string) []byte { return packagetest.NewDeb(name, version, arch).Build(t) },
+			arch:  "amd64", other: "arm64",
+			versionOfPkg: func(version string) string { return version },
+		},
+		"rpm": {
+			build: func(name, version, arch string) []byte {
+				return packagetest.NewRpm(name, version, "1", arch).Build(t)
+			},
+			arch: "x86_64", other: "aarch64",
+			versionOfPkg: func(version string) string { return version + "-1" },
+		},
+	}
+	for format, tt := range formats {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+			api, storageDir := apptest.NewWithStorage(t)
+
+			// 1. Create.
+			path := createRepository(api, "internal", format)
+			createLimited(api, path, "testing", 2)
+			createDistributions(api, path, "stable")
+			repositoryDir := filepath.Join(storageDir, path[len("/api/v1/repositories/"):len(path)-len("/packages")])
+			files := func() []string {
+				t.Helper()
+				entries, err := os.ReadDir(repositoryDir)
+				require.NoError(t, err)
+				names := []string{}
+				for _, entry := range entries {
+					if !entry.IsDir() {
+						names = append(names, entry.Name())
+					}
+				}
+				return names
+			}
+			hello := "name=hello&architecture=" + tt.arch
+			assertVersions := func(query string, want ...string) {
+				t.Helper()
+				for i := range want {
+					want[i] = tt.versionOfPkg(want[i])
+				}
+				assert.Equal(t, want, versionsOf(api, path, query))
+			}
+			put := func(name, version, arch, query string) pkg {
+				t.Helper()
+				return upload(t, api, path+query, "application/octet-stream", tt.build(name, version, arch)).
+					DecodeResource[pkg](http.StatusCreated)
+			}
+
+			// 2. Upload.
+			hello19 := put("hello", "1.9", tt.arch, "?distribution=testing&distribution=stable")
+			hello110 := put("hello", "1.10", tt.arch, "?distribution=testing")
+			put("hello", "1.10", tt.other, "?distribution=testing")
+			put("bye", "1.10", tt.arch, "?distribution=testing")
+			put("hello", "1.8", tt.arch, "")
+			assertVersions(hello+"&distribution=testing", "1.10", "1.9")
+
+			// 3. Past the limit, but still in stable.
+			put("hello", "1.11", tt.arch, "?distribution=testing")
+			assertVersions(hello+"&distribution=testing", "1.11", "1.10")
+			assertVersions("name=hello&distribution=testing&architecture="+tt.other, "1.10")
+			assertVersions("name=bye&distribution=testing", "1.10")
+			assertVersions(hello+"&distribution=stable", "1.9")
+			assertVersions(hello, "1.11", "1.10", "1.9", "1.8")
+			api.Get(path + "/" + hello19.ID.String() + "/file").AssertStatus(http.StatusOK)
+
+			// 4. Past the limit, and nowhere else.
+			assert.Contains(t, files(), hello110.ID.String())
+			put("hello", "1.12", tt.arch, "?distribution=testing")
+			assertVersions(hello, "1.12", "1.11", "1.9", "1.8")
+			api.Get(path + "/" + hello110.ID.String()).AssertProblemType(packageNotFound)
+			assert.NotContains(t, files(), hello110.ID.String())
+
+			// 5. Too old.
+			before := files()
+			res := upload(t, api, path+"?distribution=testing&distribution=stable", "application/octet-stream",
+				tt.build("hello", "1.10", tt.arch))
+			res.AssertProblemType(versionTooOld)
+			for _, named := range []string{"hello " + tt.versionOfPkg("1.10"), "testing", "at most 2"} {
+				assert.Contains(t, detail(t, res), named)
+			}
+			assertVersions(hello, "1.12", "1.11", "1.9", "1.8")
+			assertVersions(hello+"&distribution=stable", "1.9")
+			assert.Equal(t, before, files())
+		})
+	}
+}
+
+// TestPackages_VersionLimitPublications publishes packages of the pool into stable, which keeps 2 versions, as admin.
+// Every step but the last starts with 2.1 and 2.2 in stable:
+//
+//  1. Create internal (deb) with stable. Upload hello 1.8, 1.9, 2.0 and 2.3 into the pool and into archive, which
+//     keeps all, and 2.1 and 2.2 into both.
+//  2. Publish 2.1 again, with a limit lowered to 1: 204, and stable keeps both. Raise the limit to 2 again.
+//  3. Publish 1.9: 409 version-too-old. With package_publish: version_too_old.
+//  4. Take 2.2 out and publish 1.9 in one call: 204, since it's kept: 2.1 and 1.9. Restore 2.2 and take out 1.9.
+//  5. Publish 1.8, 1.9 and 2.0 in one call, taking out 2.1 and 2.2: 409, more than stable keeps.
+//  6. Publish 2.1, which stable holds, and 2.3: 409, since 2.3 pushes 2.1 out. Nothing changed.
+//  7. Publish 2.3 on its own: 2.3 and 2.2. 2.1 stays in archive.
+//  8. Take 2.3 out: stable holds 2.2. Lower the limit to 1 and publish 2.3 again: only 2.3.
+func TestPackages_VersionLimitPublications(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+	mcp := apptest.MCP(t, api)
+
+	// 1. Create.
+	path := createRepository(api, "internal", "deb")
+	createLimited(api, path, "stable", 2)
+	createDistributions(api, path, "archive")
+	ids := map[string]string{}
+	for _, version := range []string{"1.8", "1.9", "2.0", "2.3"} {
+		ids[version] = uploadDeb(t, api, path, version, "archive").DecodeResource[pkg](http.StatusCreated).ID.String()
+	}
+	for _, version := range []string{"2.1", "2.2"} {
+		ids[version] = uploadDeb(t, api, path, version, "archive", "stable").
+			DecodeResource[pkg](http.StatusCreated).ID.String()
+	}
+	list := func(versions []string) string {
+		quoted := make([]string, len(versions))
+		for i, version := range versions {
+			quoted[i] = `"` + ids[version] + `"`
+		}
+		return "[" + strings.Join(quoted, ",") + "]"
+	}
+	update := func(publish, unpublish []string) *apitest.Response {
+		return api.Post(path+"/publications",
+			`{"distribution":"stable","publish":`+list(publish)+`,"unpublish":`+list(unpublish)+`}`)
+	}
+	publish := func(version string) *apitest.Response {
+		return api.Put(path+"/"+ids[version]+"/distributions/stable", "")
+	}
+	setLimit := func(limit string) {
+		api.Patch(strings.TrimSuffix(path, "/packages")+"/distributions/stable", `{"maxVersions":`+limit+`}`).
+			AssertStatus(http.StatusOK)
+	}
+	assertStable := func(want ...string) {
+		t.Helper()
+		assert.Equal(t, want, versionsOf(api, path, "distribution=stable"))
+	}
+
+	// 2. Already published.
+	setLimit("1")
+	assertStable("2.2", "2.1")
+	publish("2.1").AssertNoContent()
+	assertStable("2.2", "2.1")
+	setLimit("2")
+
+	// 3. Too old.
+	publish("1.9").AssertProblemType(versionTooOld)
+	mcp.Call("package_publish", `{"repositoryId":"`+path[len("/api/v1/repositories/"):len(path)-len("/packages")]+
+		`","id":"`+ids["1.9"]+`","distribution":"stable"}`).AssertToolError(mcpserver.DefineError("version_too_old",
+		"The distribution stable keeps only the highest versions of each package, at most 2, and hello 1.9 would "+
+			"not be among them. Nothing was changed. Publish a higher version, or raise the distribution's "+
+			"maxVersions with repository_update_distribution."))
+	assertStable("2.2", "2.1")
+
+	// 4. Kept in the end.
+	update([]string{"1.9"}, []string{"2.2"}).AssertNoContent()
+	assertStable("2.1", "1.9")
+	update([]string{"2.2"}, []string{"1.9"}).AssertNoContent()
+	assertStable("2.2", "2.1")
+
+	// 5. Too many.
+	update([]string{"1.8", "1.9", "2.0"}, []string{"2.1", "2.2"}).AssertProblemType(versionTooOld)
+	assertStable("2.2", "2.1")
+
+	// 6. Pushed out by the same call.
+	update([]string{"2.1", "2.3"}, nil).AssertProblemType(versionTooOld)
+	assertStable("2.2", "2.1")
+
+	// 7. On its own.
+	publish("2.3").AssertNoContent()
+	assertStable("2.3", "2.2")
+	assert.Equal(t, []string{"2.3", "2.2", "2.1", "2.0", "1.9", "1.8"}, versionsOf(api, path, "distribution=archive"))
+
+	// 8. Lowered.
+	update(nil, []string{"2.3"}).AssertNoContent()
+	assertStable("2.2")
+	setLimit("1")
+	assertStable("2.2")
+	publish("2.3").AssertNoContent()
+	assertStable("2.3")
+}
+
+// TestPackages_VersionLimitByPolicy publishes as ci, an identity that may upload and publish, but neither read,
+// unpublish nor delete packages:
+//
+//  1. As admin, create internal (deb) with stable, which keeps 1 version. Upload hello 1.0 into it.
+//  2. As ci, delete hello 1.0: package-not-found, since ci may not read it.
+//  3. As ci, upload hello 1.1 into stable: 201. Only 1.1 is left, in stable and in the pool.
+func TestPackages_VersionLimitByPolicy(t *testing.T) {
+	t.Parallel()
+	api := apptest.New(t)
+
+	// 1. Create.
+	path := createRepository(api, "internal", "deb")
+	createLimited(api, path, "stable", 1)
+	hello := uploadDeb(t, api, path, "1.0", "stable").DecodeResource[pkg](http.StatusCreated)
+	ci, asCI := apptest.NewIdentity(api, "ci-bot")
+	addPolicy(t, api, `permit (principal == Identity::"`+ci.ID.String()+`", action in [Action::"repository:read", `+
+		`Action::"repository:readDistributions", Action::"package:create", Action::"package:publish"], resource);`)
+
+	// 2. Delete.
+	asCI.Delete(path + "/" + hello.ID.String()).AssertProblemType(packageNotFound)
+
+	// 3. Upload.
+	uploadDeb(t, asCI, path, "1.1", "stable").AssertStatus(http.StatusCreated)
+	assert.Equal(t, []string{"1.1"}, versionsOf(api, path, "distribution=stable"))
+	assert.Equal(t, []string{"1.1"}, versionsOf(api, path, ""))
+}
+
+// waitForLocks waits until n queries of the database wait for a lock.
+func waitForLocks(t *testing.T, db *sqlx.DB, n int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := db.GetContext(t.Context(), &waiting, `
+			SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`)
+		return err == nil && waiting == n
+	}, 30*time.Second, 5*time.Millisecond)
+}
+
+// TestPackages_VersionLimitRace publishes a version into stable, which keeps all, while an upload into testing, which
+// keeps 1, cleans it up there, as admin. The test holds the lock of stable's index, so that both requests wait for it
+// in a known order, and releases it:
+//
+//   - The cleanup first: the version is deleted, and publishing it answers package-not-found.
+//   - The publish first: the version is in stable, with its file, and gone from testing.
+func TestPackages_VersionLimitRace(t *testing.T) {
+	t.Parallel()
+	for _, cleanupFirst := range []bool{true, false} {
+		t.Run("cleanup first "+strconv.FormatBool(cleanupFirst), func(t *testing.T) {
+			t.Parallel()
+			api, db := apptest.NewWithDB(t)
+			// The lock, the two requests and waitForLocks each hold one.
+			db.SetMaxOpenConns(4)
+			path := createRepository(api, "internal", "deb")
+			createLimited(api, path, "testing", 1)
+			createDistributions(api, path, "stable")
+			hello := uploadDeb(t, api, path, "1.0", "testing").DecodeResource[pkg](http.StatusCreated)
+			helloPath := path + "/" + hello.ID.String()
+
+			lock, err := db.BeginTxx(t.Context(), nil)
+			require.NoError(t, err)
+			defer func() { _ = lock.Rollback() }()
+			_, err = lock.ExecContext(t.Context(), `SELECT 1 FROM indexes WHERE distribution = 'stable' FOR UPDATE`)
+			require.NoError(t, err)
+			var cleanup, publish *apitest.Response
+			requests := []func(){
+				func() { cleanup = uploadDeb(t, api, path, "2.0", "testing") },
+				func() { publish = api.Put(helloPath+"/distributions/stable", "") },
+			}
+			if !cleanupFirst {
+				requests[0], requests[1] = requests[1], requests[0]
+			}
+			var wg sync.WaitGroup
+			for i, request := range requests {
+				wg.Go(request)
+				waitForLocks(t, db, i+1)
+			}
+			require.NoError(t, lock.Rollback())
+			wg.Wait()
+
+			cleanup.AssertStatus(http.StatusCreated)
+			assert.Equal(t, []string{"2.0"}, versionsOf(api, path, "distribution=testing"))
+			if cleanupFirst {
+				publish.AssertProblemType(packageNotFound)
+				api.Get(helloPath).AssertProblemType(packageNotFound)
+				assert.Empty(t, versionsOf(api, path, "distribution=stable"))
+				return
+			}
+			publish.AssertNoContent()
+			assert.Equal(t, []string{"1.0"}, versionsOf(api, path, "distribution=stable"))
+			api.Get(helloPath + "/file").AssertStatus(http.StatusOK)
+		})
+	}
+}
+
+// TestPackages_VersionLimitConcurrent uploads versions concurrently into alpha and omega, which keep 1, while each
+// is published into stable, which keeps all, as admin. No request may fail with a deadlock:
+//
+//  1. Every upload answers 201, or 409 version-too-old if a higher version was faster. Every publish of an uploaded
+//     version answers 204, or package-not-found if it was cleaned up before.
+//  2. alpha and omega hold the highest version, and stable exactly those whose publish answered 204, with their files.
+func TestPackages_VersionLimitConcurrent(t *testing.T) {
+	t.Parallel()
+	api, db := apptest.NewWithDB(t)
+	// Enough for the changes to wait for each other's locks rather than for a connection.
+	db.SetMaxOpenConns(8)
+	path := createRepository(api, "internal", "deb")
+	createLimited(api, path, "alpha", 1)
+	createLimited(api, path, "omega", 1)
+	createDistributions(api, path, "stable")
+
+	// 1. Upload and publish.
+	const versions = 12
+	uploads, publishes := make([]*apitest.Response, versions), make([]*apitest.Response, versions)
+	var wg sync.WaitGroup
+	for i := range versions {
+		wg.Go(func() {
+			res := uploadDeb(t, api, path, "1."+strconv.Itoa(i), "omega", "alpha")
+			uploads[i] = res
+			if res.Code != http.StatusCreated {
+				return
+			}
+			var body struct {
+				Data pkg `json:"data"`
+			}
+			if assert.NoError(t, json.Unmarshal(res.Body.Bytes(), &body)) {
+				publishes[i] = api.Put(path+"/"+body.Data.ID.String()+"/distributions/stable", "")
+			}
+		})
+	}
+	wg.Wait()
+
+	// 2. The outcome.
+	wantStable := []string{}
+	for i := versions - 1; i >= 0; i-- {
+		if uploads[i].Code != http.StatusCreated {
+			uploads[i].AssertProblemType(versionTooOld)
+			continue
+		}
+		require.NotNil(t, publishes[i])
+		if publishes[i].Code != http.StatusNoContent {
+			publishes[i].AssertProblemType(packageNotFound)
+			continue
+		}
+		wantStable = append(wantStable, "1."+strconv.Itoa(i))
+	}
+	highest := "1." + strconv.Itoa(versions-1)
+	uploads[versions-1].AssertStatus(http.StatusCreated)
+	assert.Equal(t, []string{highest}, versionsOf(api, path, "distribution=alpha"))
+	assert.Equal(t, []string{highest}, versionsOf(api, path, "distribution=omega"))
+	assert.Equal(t, wantStable, versionsOf(api, path, "distribution=stable"))
+	assert.Equal(t, wantStable, versionsOf(api, path, ""), "a version in no distribution is deleted")
+	for _, p := range api.Get(path + "?limit=100").DecodeCollection[pkg](http.StatusOK).Data {
+		api.Get(path + "/" + p.ID.String() + "/file").AssertStatus(http.StatusOK)
+	}
 }

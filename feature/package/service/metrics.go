@@ -30,7 +30,8 @@ const (
 	outcomeExisting outcome = "existing"
 	// outcomeInvalid is an upload that isn't a package of the repository's format, or is too large.
 	outcomeInvalid outcome = "invalid"
-	// outcomeConflict is an upload of other bytes than the package with its name, version and architecture.
+	// outcomeConflict is an upload of other bytes than the package with its name, version and architecture, or of a
+	// version that one of its distributions wouldn't keep.
 	outcomeConflict outcome = "conflict"
 	// outcomeDenied is an upload that the policies don't allow.
 	outcomeDenied outcome = "denied"

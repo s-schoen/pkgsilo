@@ -48,7 +48,7 @@
     },
     {
       "name": "Packages",
-      "description": "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the same format. It's identified within its repository by its name, version and architecture, read from the file, and never changes: a new version is a new package. Fields that the policies don't allow the caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP. A package is published into any number of the repository's distributions, and stays in the pool when it's taken out of them or they're deleted. A distribution can hold several versions of a package. Every change to what a distribution holds rebuilds its index, signed with the repository's signing key, before it answers, so that clients see it right away. If that key has expired, the change answers 422 signing-key-expired, naming the key, and nothing changes: extend the key, or unlink it from the repository."
+      "description": "A package is one binary package file, a .deb or an .rpm, in the pool of a repository of the same format. It's identified within its repository by its name, version and architecture, read from the file, and never changes: a new version is a new package. Fields that the policies don't allow the caller to read are absent from a response. Packages can't be uploaded or downloaded over MCP. A package is published into any number of the repository's distributions, and stays in the pool when it's taken out of them or they're deleted. A distribution can hold several versions of a package. Every change to what a distribution holds rebuilds its index, signed with the repository's signing key, before it answers, so that clients see it right away. If that key has expired, the change answers 422 signing-key-expired, naming the key, and nothing changes: extend the key, or unlink it from the repository. A distribution whose maxVersions isn't 0 keeps only that many versions of each package, the highest ones as the repository's format compares them, counted per name and architecture: whenever a package is newly published into it, the older versions past the limit are taken out of it, and deleted for good, with their files, if no other distribution holds them. The caller needs no permission for that, and the response doesn't mention it. A package that the distribution wouldn't keep answers 409 version-too-old, naming the distribution and its limit, and nothing changes."
     },
     {
       "name": "Package overview",
@@ -8586,7 +8586,7 @@
           "Packages"
         ],
         "summary": "Upload a package",
-        "description": "Uploads a package file into the pool of a repository, as the raw request body, such as with `curl -H 'Content-Type: application/octet-stream' --data-binary @hello_1.0-1_amd64.deb`. The file is parsed as the repository's format. Uploading the same bytes again answers 200 with the existing package, so that a retry succeeds; other bytes with the same name, version and architecture answer 409, since a package is never overwritten. Each distribution given is one that the package is published into, the existing one's too; if any is missing, or the caller may not publish into it, nothing is stored. The whole body is received before the policies decide on the package parsed from it. The body may take any time to arrive, but one that stops arriving for 15 seconds, or breaks off, is answered with 400.",
+        "description": "Uploads a package file into the pool of a repository, as the raw request body, such as with `curl -H 'Content-Type: application/octet-stream' --data-binary @hello_1.0-1_amd64.deb`. The file is parsed as the repository's format. Uploading the same bytes again answers 200 with the existing package, so that a retry succeeds; other bytes with the same name, version and architecture answer 409, since a package is never overwritten. Each distribution given is one that the package is published into, the existing one's too; if any is missing, or the caller may not publish into it, nothing is stored. A distribution with a limit of versions removes the older ones past it; if any of the distributions wouldn't keep the package itself, nothing is stored either, and the upload answers 409 version-too-old. The whole body is received before the policies decide on the package parsed from it. The body may take any time to arrive, but one that stops arriving for 15 seconds, or breaks off, is answered with 400.",
         "operationId": "uploadPackage",
         "parameters": [
           {
@@ -8783,7 +8783,7 @@
             }
           },
           "409": {
-            "description": "A problem of one of these types:\n\n- Package exists: `https://pkgsilo/problems/package-exists`",
+            "description": "A problem of one of these types:\n\n- Package exists: `https://pkgsilo/problems/package-exists`\n- Version too old: `https://pkgsilo/problems/version-too-old`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8793,7 +8793,8 @@
                     },
                     "type": {
                       "enum": [
-                        "https://pkgsilo/problems/package-exists"
+                        "https://pkgsilo/problems/package-exists",
+                        "https://pkgsilo/problems/version-too-old"
                       ]
                     }
                   },
@@ -8912,7 +8913,7 @@
           "Packages"
         ],
         "summary": "Publish and unpublish packages",
-        "description": "Publishes packages into a distribution of the repository and takes others out of it in one step, which rebuilds the distribution's index once, so that clients never see a state in between, such as when replacing old versions with new ones. Every package is checked first, as publishPackage and unpublishPackage check it: if any is missing, may not be read, published or unpublished, or isn't published in the distribution to take it out of, the request answers as those routes do, and nothing changes. A package that the distribution holds already stays, and changes nothing. A distribution that the caller may not read is answered like a missing one.",
+        "description": "Publishes packages into a distribution of the repository and takes others out of it in one step, which rebuilds the distribution's index once, so that clients never see a state in between, such as when replacing old versions with new ones. Every package is checked first, as publishPackage and unpublishPackage check it: if any is missing, may not be read, published or unpublished, or isn't published in the distribution to take it out of, the request answers as those routes do, and nothing changes. A package that the distribution holds already stays, and changes nothing. If the distribution has a limit of versions, the older versions past it of the packages that it didn't hold yet are removed. The limit applies to what the distribution would hold after the whole request: if it wouldn't keep one of the packages to publish, the request answers 409 version-too-old, and nothing changes. A distribution that the caller may not read is answered like a missing one.",
         "operationId": "updatePublications",
         "parameters": [
           {
@@ -9029,6 +9030,30 @@
                         "https://pkgsilo/problems/package-not-found",
                         "https://pkgsilo/problems/package-not-published",
                         "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A problem of one of these types:\n\n- Version too old: `https://pkgsilo/problems/version-too-old`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 409
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/version-too-old"
                       ]
                     }
                   },
@@ -9748,7 +9773,7 @@
           "Packages"
         ],
         "summary": "Publish a package",
-        "description": "Publishes a package into a distribution of its repository. Publishing it again changes nothing. Other versions of the package in the distribution stay. A distribution that the caller may not read is answered like a missing one. The request has no body.",
+        "description": "Publishes a package into a distribution of its repository. Publishing it again changes nothing. Other versions of the package in the distribution stay, unless it has a limit of versions: then the older ones past the limit are removed, and a package that it wouldn't keep answers 409 version-too-old. A distribution that the caller may not read is answered like a missing one. The request has no body.",
         "operationId": "publishPackage",
         "parameters": [
           {
@@ -9872,6 +9897,30 @@
                         "https://pkgsilo/problems/distribution-not-found",
                         "https://pkgsilo/problems/package-not-found",
                         "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A problem of one of these types:\n\n- Version too old: `https://pkgsilo/problems/version-too-old`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 409
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/version-too-old"
                       ]
                     }
                   },

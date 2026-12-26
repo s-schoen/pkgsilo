@@ -384,8 +384,9 @@ func TestTools_Hints(t *testing.T) {
 		"package_list_dependencies": "read-only",
 		"package_overview":          "read-only",
 		"package_delete":            "destructive, idempotent",
-		"package_publish":           "additive, idempotent",
-		"package_unpublish":         "destructive, idempotent",
+		// A distribution's limit of versions may delete other packages.
+		"package_publish":   "destructive, idempotent",
+		"package_unpublish": "destructive, idempotent",
 		// Taking packages out of a distribution takes them away from its clients, and a repeated call fails for
 		// a package that is no longer published.
 		"package_update_publications": "destructive",
@@ -476,6 +477,12 @@ func TestTools_ServiceErrors(t *testing.T) {
 		"package_unpublish distribution not found": {
 			err: fmt.Errorf("unpublish package: %w", service.ErrDistributionNotFound), want: errDistributionNotFound,
 		},
+		"package_publish version too old": {
+			err: fmt.Errorf("publish package: %w", errVersionTooOld), want: versionTooOldError(errVersionTooOld),
+		},
+		"package_update_publications version too old": {
+			err: fmt.Errorf("update publications: %w", errVersionTooOld), want: versionTooOldError(errVersionTooOld),
+		},
 		"package_unpublish not published": {
 			err: fmt.Errorf("unpublish package: %w", service.ErrPackageNotPublished), want: errPackageNotPublished,
 		},
@@ -511,6 +518,11 @@ func TestTools_ServiceErrors(t *testing.T) {
 			mcp.Call(tool, calls[tool].args).AssertToolError(tt.want)
 		})
 	}
+}
+
+// errVersionTooOld is the service's error for a version that a distribution wouldn't keep.
+var errVersionTooOld = &service.VersionTooOldError{
+	Name: "hello", Version: "1.9", Distribution: "stable", MaxVersions: 3,
 }
 
 // keyID is the ID of an expired signing key that the service names.
