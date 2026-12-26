@@ -6,7 +6,7 @@
 # multi-platform build doesn't run Go or Node under QEMU. Only the Debian setup does.
 #
 # The build uses the development tools' versions, and Renovate moves each copy in the same pull request
-# as the original (.github/renovate.jsonc): node and pnpm with mise.toml, golang with the toolchain
+# as the original (.github/renovate.json5): node and pnpm with mise.toml, golang with the toolchain
 # line of go.mod.
 
 # The web UI, which the Go binary embeds. Mirrors the dependencies of `task ui:build` (gen:api, i18n
