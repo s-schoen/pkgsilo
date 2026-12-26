@@ -1,6 +1,7 @@
 import IconFileText from "@tabler/icons-react/icons/IconFileText";
 import IconPlugConnected from "@tabler/icons-react/icons/IconPlugConnected";
 import IconTrash from "@tabler/icons-react/icons/IconTrash";
+import IconVersions from "@tabler/icons-react/icons/IconVersions";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
@@ -19,6 +20,7 @@ import {
   repositoryDistributionQueryOptions,
 } from "@/features/repositories/api/repository-distribution-query.ts";
 import { distributionKey } from "@/features/repositories/api/repository-distributions-collection.ts";
+import { ChangeMaxVersionsDialog } from "@/features/repositories/components/change-max-versions-dialog.tsx";
 import { DistributionIndex } from "@/features/repositories/components/distribution-index.tsx";
 import { DistributionProperties } from "@/features/repositories/components/distribution-properties.tsx";
 import { DistributionUse } from "@/features/repositories/components/distribution-use.tsx";
@@ -48,7 +50,8 @@ type DistributionPageProps = {
 // with package clients, where the actor may pull the repository. A distribution or a repository that isn't there, since it
 // doesn't exist or the actor can't read it, is a page that doesn't exist. The breadcrumbs lead to
 // the repositories, where the actor may list them, and to the repository's page. The header's ⋯
-// menu deletes the distribution, where the repository allows it.
+// menu changes how many versions the distribution keeps and deletes it, each where the repository
+// allows it.
 export function DistributionPage({ extraTabs = [] }: DistributionPageProps) {
   const { id, name } = route.useParams();
   const { data: repository } = useLiveQuery((q) =>
@@ -89,7 +92,8 @@ type DistributionDetailsProps = {
 // The page of a distribution that's there: its header, title, tabs and sidebar.
 function DistributionDetails({ repository, distribution, extraTabs }: DistributionDetailsProps) {
   const repositoryPermissions = useRepositoryPermissions();
-  const { canDeleteDistribution, canPull } = repositoryPermissions.of(repository);
+  const { canUpdateDistribution, canDeleteDistribution, canPull } =
+    repositoryPermissions.of(repository);
   const name = distributionKey(distribution);
 
   return (
@@ -110,9 +114,14 @@ function DistributionDetails({ repository, distribution, extraTabs }: Distributi
           {
             id: "menu",
             element: (
-              <DistributionActions repositoryId={repository.id} distribution={distribution} />
+              <DistributionActions
+                repositoryId={repository.id}
+                distribution={distribution}
+                canUpdate={canUpdateDistribution}
+                canDelete={canDeleteDistribution}
+              />
             ),
-            isVisible: canDeleteDistribution,
+            isVisible: canUpdateDistribution || canDeleteDistribution,
           },
         ]}
       />
@@ -191,14 +200,29 @@ function DistributionTabs({ tabs }: { tabs: ReadonlyArray<ExtraRepositoryTab> })
 type DistributionActionsProps = {
   repositoryId: string;
   distribution: DistributionResponse;
+  // What the actor may do to the repository's distributions, which shows each action.
+  canUpdate: boolean;
+  canDelete: boolean;
 };
 
-// The ⋯ menu of a distribution's page, with Delete, which asks first and says that its packages
+// The dialog of the ⋯ menu that's open, if any.
+type OpenDialog = "maxVersions" | "delete" | undefined;
+
+// The ⋯ menu of a distribution's page, with the change of how many versions it keeps, which opens a
+// dialog, and with Delete, which asks first and says that its packages
 // stay in the repository's pool. Once the API has deleted the distribution, the page goes to the
 // repository's Distributions tab; if the delete fails, which a toast reports, the dialog and the
 // page stay.
-function DistributionActions({ repositoryId, distribution }: DistributionActionsProps) {
-  const [isDeleteOpen, setDeleteOpen] = useState(false);
+function DistributionActions({
+  repositoryId,
+  distribution,
+  canUpdate,
+  canDelete,
+}: DistributionActionsProps) {
+  const [openDialog, setOpenDialog] = useState<OpenDialog>();
+  const onOpenChange = (dialog: Exclude<OpenDialog, undefined>) => (isOpen: boolean) => {
+    setOpenDialog(isOpen ? dialog : undefined);
+  };
   const deleteDistributions = useDeleteDistributions(repositoryId);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -223,19 +247,36 @@ function DistributionActions({ repositoryId, distribution }: DistributionActions
         aria-label={m.repositoryDistributionActions()}
         items={[
           {
+            id: "maxVersions",
+            label: m.repositoryDistributionChangeMaxVersions(),
+            icon: IconVersions,
+            isVisible: canUpdate,
+            onAction: () => {
+              setOpenDialog("maxVersions");
+            },
+          },
+          {
             id: "delete",
             label: m.repositoryDistributionDelete(),
             icon: IconTrash,
             variant: "danger",
+            isVisible: canDelete,
             onAction: () => {
-              setDeleteOpen(true);
+              setOpenDialog("delete");
             },
           },
         ]}
       />
+      <ChangeMaxVersionsDialog
+        repositoryId={repositoryId}
+        name={name}
+        maxVersions={distribution.maxVersions ?? 0}
+        isOpen={openDialog === "maxVersions"}
+        onOpenChange={onOpenChange("maxVersions")}
+      />
       <ConfirmDialog
-        isOpen={isDeleteOpen}
-        onOpenChange={setDeleteOpen}
+        isOpen={openDialog === "delete"}
+        onOpenChange={onOpenChange("delete")}
         title={m.repositoryDistributionDeleteTitle({ name })}
         description={m.repositoryDistributionDeleteDescription()}
         confirmLabel={m.repositoryDistributionDelete()}

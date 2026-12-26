@@ -23,7 +23,7 @@ import type { SigningKeyResponse } from "@/api/gen/client/model/signingKeyRespon
 
 const day = 24 * 60 * 60 * 1000;
 
-// internal, whose distributions the actor may read and delete.
+// internal, whose distributions the actor may read, change and delete.
 const internal: RepositoryResponse = {
   id: "00000000-0000-4000-8000-000000000401",
   name: "internal",
@@ -34,8 +34,11 @@ const internal: RepositoryResponse = {
 
 const stable: DistributionResponse = {
   name: "stable",
+  maxVersions: 0,
   createdBy: testIdentity.id,
   createdAt: new Date(Date.now() - 2 * day).toISOString(),
+  updatedBy: testIdentity.id,
+  updatedAt: new Date(Date.now() - day).toISOString(),
 };
 
 // Packages that the actor may do everything to.
@@ -247,9 +250,15 @@ describe("/repositories/$id/distributions/$name", () => {
 
     await findTitle();
     expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual([
+      m.repositoryDistributionMaxVersions(),
       m.repositoryDistributionCreatedBy(),
       m.repositoryDistributionCreatedAt(),
+      m.repositoryDistributionUpdatedBy(),
+      m.repositoryDistributionUpdatedAt(),
     ]);
+    expect(property(m.repositoryDistributionMaxVersions())).toHaveTextContent(
+      m.repositoryDistributionMaxVersionsAll(),
+    );
     await waitFor(() => {
       expect(property(m.repositoryDistributionCreatedBy())).toHaveTextContent(
         testIdentity.displayName,
@@ -323,7 +332,7 @@ describe("/repositories/$id/distributions/$name", () => {
     expect(packageRequests).toEqual([]);
   });
 
-  it("shows no ⋯ menu where the actor may not delete the distribution, and no unpublish without package:unpublish", async () => {
+  it("shows no ⋯ menu where the actor may neither change nor delete the distribution, and no unpublish without package:unpublish", async () => {
     stored = [hello, tool].map((pkg) => ({ ...pkg, allowedActions: [] }));
     // MSW takes the first handler of one server.use, so the repositories go before reads()'s.
     server.use(
@@ -333,7 +342,9 @@ describe("/repositories/$id/distributions/$name", () => {
           {
             ...internal,
             allowedActions: internal.allowedActions?.filter(
-              (action) => action !== "repository:deleteDistribution",
+              (action) =>
+                action !== "repository:updateDistribution" &&
+                action !== "repository:deleteDistribution",
             ),
           },
         ],
@@ -486,6 +497,85 @@ describe("/repositories/$id/distributions/$name", () => {
     ).toBeInTheDocument();
     expect(changes).toEqual([{ distribution: "testing", publish: [tool.id] }]);
     expect(await findPackages()).toEqual([hello.id, tool.id]);
+  });
+
+  it.each([
+    ["repository:updateDistribution", m.repositoryDistributionChangeMaxVersions],
+    ["repository:deleteDistribution", m.repositoryDistributionDelete],
+  ] as const)("offers in the ⋯ menu only what %s allows", async (action, label) => {
+    // MSW takes the first handler of one server.use, so the repositories go before reads()'s.
+    server.use(
+      ...signedIn(),
+      getListRepositoriesMockHandler({
+        data: [{ ...internal, allowedActions: ["repository:readDistributions", action] }],
+        pagination: { offset: 0, limit: 100, nextOffset: null },
+      }),
+      ...reads(),
+    );
+    const user = userEvent.setup();
+    renderRoute(path);
+
+    await findTitle();
+    await user.click(screen.getByRole("button", { name: m.repositoryDistributionActions() }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([label()]);
+  });
+
+  it("changes how many versions the distribution keeps, and shows it on the page and in the distributions", async () => {
+    const patches: Array<unknown> = [];
+    let lists = 0;
+    server.use(
+      ...signedIn(),
+      http.get("/api/v1/repositories/:id/distributions", () => {
+        lists += 1;
+      }),
+      ...reads(),
+      http.patch("/api/v1/repositories/:id/distributions/:name", async ({ request }) => {
+        const body = (await request.json()) as { maxVersions: number };
+        patches.push(body);
+        const changed = { ...stable, ...body, updatedAt: new Date().toISOString() };
+        distributions = distributions.map((row) => (row.name === "stable" ? changed : row));
+        return HttpResponse.json({ data: changed });
+      }),
+    );
+    const user = userEvent.setup();
+    const { router } = renderRoute(path);
+
+    await findTitle();
+    await user.click(screen.getByRole("button", { name: m.repositoryDistributionActions() }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: m.repositoryDistributionChangeMaxVersions() }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: m.repositoryDistributionChangeMaxVersions(),
+    });
+    const input = within(dialog).getByRole("textbox", {
+      name: m.repositoryDistributionMaxVersions(),
+    });
+    expect(input).toHaveValue("0");
+    await user.clear(input);
+    await user.type(input, "3");
+    const before = lists;
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: m.repositoryDistributionChangeMaxVersionsSubmit(),
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        m.repositoryDistributionMaxVersionsChanged({ name: "stable", count: 3 }),
+      ),
+    ).toBeInTheDocument();
+    expect(patches).toEqual([{ maxVersions: 3 }]);
+    expect(property(m.repositoryDistributionMaxVersions())).toHaveTextContent("3");
+
+    // The repository's distributions have loaded again by the time their tab shows.
+    await router.navigate({ to: `/repositories/${internal.id}?tab=distributions` });
+    await screen.findByRole("grid", { name: m.repositoryDistributions() });
+    await waitFor(() => {
+      expect(lists).toBeGreaterThan(before);
+    });
   });
 
   it("deletes the distribution after a confirmation and goes to the repository's distributions", async () => {

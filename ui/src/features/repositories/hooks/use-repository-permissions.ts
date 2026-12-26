@@ -33,6 +33,8 @@ export type RepositoryPermissions = {
   canEdit: { description: boolean; signingKeyId: boolean };
   canReadDistributions: boolean;
   canCreateDistribution: boolean;
+  // Whether the actor may change the limit of versions of the repository's distributions.
+  canUpdateDistribution: boolean;
   canDeleteDistribution: boolean;
   // Whether package clients of the actor may read some distribution of the repository, which a
   // distribution's page shows the setup of (repository:pull).
@@ -64,6 +66,7 @@ export function useRepositoryPermissions() {
       },
       canReadDistributions: canReadRepositoryDistributions(repository),
       canCreateDistribution: allows(repository, "repository:createDistribution"),
+      canUpdateDistribution: allows(repository, "repository:updateDistribution"),
       canDeleteDistribution: allows(repository, "repository:deleteDistribution"),
       canPull: allows(repository, "repository:pull"),
       canViewDistributions:

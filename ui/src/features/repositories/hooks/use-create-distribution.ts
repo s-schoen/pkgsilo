@@ -19,7 +19,7 @@ export type CreateDistributionResult =
   | { status: "failed" };
 
 // Creates a distribution in the repository repositoryId (POST /repositories/{id}/distributions), for
-// the create distribution dialog: create resolves once the API has answered, and isPending tells
+// the create distribution dialog, with its limit of versions, 0 for none: create resolves once the API has answered, and isPending tells
 // whether a create runs. Once created, a toast says so, and the repository's distributions
 // (repositoryDistributionsCollection, whose query key is the list's) load again where they show. A
 // denied create (403) shows a toast, and refreshes the permissions, the distributions and the
@@ -30,9 +30,9 @@ export function useCreateDistribution(repositoryId: string) {
   const { mutateAsync, isPending } = useCreateRepositoryDistribution();
 
   const create = useCallback(
-    async (name: string): Promise<CreateDistributionResult> => {
+    async (name: string, maxVersions: number): Promise<CreateDistributionResult> => {
       try {
-        await mutateAsync({ id: repositoryId, data: { name } });
+        await mutateAsync({ id: repositoryId, data: { name, maxVersions } });
       } catch (error) {
         if (isDistributionNameTaken(error)) {
           return { status: "name-taken" };
