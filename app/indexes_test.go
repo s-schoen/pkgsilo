@@ -64,7 +64,8 @@ func TestBuildIndexes(t *testing.T) {
 		repositoryservice.RepositoryInput{Name: "internal", Format: repositoryservice.FormatDeb})
 	require.NoError(t, err)
 	for _, name := range []string{"stable", "testing"} {
-		_, err := repositories.CreateDistribution(t.Context(), audit.SystemActor(), repo.ID, name)
+		_, err := repositories.CreateDistribution(t.Context(), audit.SystemActor(), repo.ID,
+			repositoryservice.DistributionInput{Name: name})
 		require.NoError(t, err)
 	}
 	upload, err := packages.Upload(t.Context(), audit.SystemActor(), repo.ID,

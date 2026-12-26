@@ -49,6 +49,10 @@ type Repository interface {
 	ListDistributionNamesOf(ctx context.Context, repositoryIDs []uuid.UUID) (map[uuid.UUID][]string, error)
 	// GetDistribution returns the distribution record with the name from the repository.
 	GetDistribution(ctx context.Context, repositoryID uuid.UUID, name string) (DistributionRecord, error)
+	// PatchDistribution overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the distribution record
+	// with patch.Name of the repository with patch.RepositoryID, and returns it as stored. It writes no other
+	// column, so that concurrent patches of other fields are kept.
+	PatchDistribution(ctx context.Context, patch DistributionPatch) (DistributionRecord, error)
 	// DeleteDistribution removes the distribution record with the name from the repository.
 	DeleteDistribution(ctx context.Context, repositoryID uuid.UUID, name string) error
 }
@@ -56,7 +60,7 @@ type Repository interface {
 const (
 	repositoryColumns = "id, name, format, description, signing_key_id, created_by, updated_by, created_at, " +
 		"updated_at"
-	distributionColumns = "repository_id, name, created_by, created_at"
+	distributionColumns = "repository_id, name, max_versions, created_by, updated_by, created_at, updated_at"
 )
 
 // PostgresRepository stores repository records in the repositories table of PostgreSQL and their distribution
@@ -225,9 +229,9 @@ func (r *PostgresRepository) InsertDistribution(
 	var stored DistributionRecord
 	err := r.querier(ctx).GetContext(ctx, &stored, `
 		INSERT INTO distributions (`+distributionColumns+`)
-		VALUES ($1, $2, $3, $4)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING `+distributionColumns,
-		rec.RepositoryID, rec.Name, rec.CreatedBy, rec.CreatedAt,
+		rec.RepositoryID, rec.Name, rec.MaxVersions, rec.CreatedBy, rec.UpdatedBy, rec.CreatedAt, rec.UpdatedAt,
 	)
 	if err != nil {
 		return DistributionRecord{}, fmt.Errorf("insert distribution: %w", translateError(err))
@@ -313,6 +317,30 @@ func (r *PostgresRepository) GetDistribution(
 	}
 
 	return rec, nil
+}
+
+// PatchDistribution overwrites the fields that patch sets, UpdatedBy and UpdatedAt of the distribution record and
+// returns it as stored. It writes no other column, so that concurrent patches of other fields are kept.
+func (r *PostgresRepository) PatchDistribution(
+	ctx context.Context, patch DistributionPatch,
+) (DistributionRecord, error) {
+	var stored DistributionRecord
+	err := r.querier(ctx).GetContext(ctx, &stored, `
+		UPDATE distributions
+		SET max_versions = COALESCE($3::integer, max_versions), updated_by = $4, updated_at = $5
+		WHERE repository_id = $1 AND name = $2
+		RETURNING `+distributionColumns,
+		patch.RepositoryID, patch.Name, patch.MaxVersions, patch.UpdatedBy, patch.UpdatedAt,
+	)
+	// Not through translateError, which would report a missing repository record.
+	if errors.Is(err, sql.ErrNoRows) {
+		return DistributionRecord{}, fmt.Errorf("patch distribution: %w", ErrDistributionNotFound)
+	}
+	if err != nil {
+		return DistributionRecord{}, fmt.Errorf("patch distribution: %w", err)
+	}
+
+	return stored, nil
 }
 
 // DeleteDistribution removes the distribution record with the name from the repository.

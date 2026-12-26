@@ -44,6 +44,20 @@ type Patch struct {
 type DistributionRecord struct {
 	RepositoryID uuid.UUID `db:"repository_id"`
 	Name         string    `db:"name"`
-	CreatedBy    uuid.UUID `db:"created_by"`
-	CreatedAt    time.Time `db:"created_at"`
+	// MaxVersions is how many versions of each package the distribution holds at most, 0 for unlimited.
+	MaxVersions int       `db:"max_versions"`
+	CreatedBy   uuid.UUID `db:"created_by"`
+	UpdatedBy   uuid.UUID `db:"updated_by"`
+	CreatedAt   time.Time `db:"created_at"`
+	UpdatedAt   time.Time `db:"updated_at"`
+}
+
+// DistributionPatch changes some fields of a distribution record: a nil field stays as it is. The name is fixed at
+// creation.
+type DistributionPatch struct {
+	RepositoryID uuid.UUID
+	Name         string
+	MaxVersions  *int
+	UpdatedBy    uuid.UUID
+	UpdatedAt    time.Time
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 	"uuid"
@@ -67,15 +68,23 @@ var (
 	storedDistribution = repository.DistributionRecord{
 		RepositoryID: stored.ID,
 		Name:         "bookworm",
+		MaxVersions:  5,
 		CreatedBy:    uuid.MustParse("4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a"),
-		CreatedAt:    now.Add(-time.Second),
+		UpdatedBy:    uuid.MustParse("7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d"),
+		CreatedAt:    now.Add(-time.Minute),
+		UpdatedAt:    now.Add(-time.Second),
 	}
 	// distribution is storedDistribution, translated to the domain model.
 	distribution = Distribution{
-		Name:      "bookworm",
-		CreatedBy: storedDistribution.CreatedBy,
-		CreatedAt: storedDistribution.CreatedAt,
+		Name:        "bookworm",
+		MaxVersions: 5,
+		CreatedBy:   storedDistribution.CreatedBy,
+		UpdatedBy:   storedDistribution.UpdatedBy,
+		CreatedAt:   storedDistribution.CreatedAt,
+		UpdatedAt:   storedDistribution.UpdatedAt,
 	}
+	distributionInput = DistributionInput{Name: "bookworm", MaxVersions: 3}
+	distributionPatch = DistributionPatch{MaxVersions: new(3)}
 
 	createName         = authz.NewAction("repository:create:name", "repository:create")
 	createFormat       = authz.NewAction("repository:create:format", "repository:create")
@@ -1163,13 +1172,15 @@ func TestRepositoryService_Get_DistributionActions(t *testing.T) {
 	expectReadable(repo, decider)
 	servicetest.ExpectReadableFields(decider, actions.ReadFields(), storedResource)
 	servicetest.ExpectAllowedActions(decider, actions, storedResource,
-		"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution")
+		"repository:readDistributions", "repository:createDistribution", "repository:updateDistribution",
+		"repository:deleteDistribution")
 
 	got, err := svc.Get(t.Context(), actor, stored.ID)
 	require.NoError(t, err)
 
 	assert.Equal(t, authz.AllowedActions{
-		"repository:readDistributions", "repository:createDistribution", "repository:deleteDistribution",
+		"repository:readDistributions", "repository:createDistribution", "repository:updateDistribution",
+		"repository:deleteDistribution",
 	}, got.AllowedActions)
 }
 
@@ -1353,12 +1364,15 @@ func TestRepositoryService_CreateDistribution(t *testing.T) {
 	repo.EXPECT().InsertDistribution(inTx, repository.DistributionRecord{
 		RepositoryID: stored.ID,
 		Name:         "bookworm",
+		MaxVersions:  3,
 		CreatedBy:    actor,
+		UpdatedBy:    actor,
 		CreatedAt:    now,
+		UpdatedAt:    now,
 	}).Return(storedDistribution, nil)
 	m.indexer.EXPECT().Rebuild(inTx, stored.ID, []string{"bookworm"}).Return(nil)
 
-	got, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
+	got, err := svc.CreateDistribution(t.Context(), actor, stored.ID, distributionInput)
 	require.NoError(t, err)
 
 	// The distribution as stored is returned, not the one sent to the repository.
@@ -1432,7 +1446,7 @@ func TestRepositoryService_CreateDistribution_RebuildFails(t *testing.T) {
 	m.indexer.EXPECT().Rebuild(inTx, stored.ID, []string{"bookworm"}).
 		Return(&SigningKeyExpiredError{SigningKeyID: *stored.SigningKeyID})
 
-	_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
+	_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, distributionInput)
 
 	expired, ok := errors.AsType[*SigningKeyExpiredError](err)
 	require.True(t, ok, "got %v", err)
@@ -1489,6 +1503,47 @@ func TestRepositoryService_ChangesSigningKey(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestRepositoryService_PatchDistribution checks that a patch needs only its own action, not reading the
+// distributions, and touches no index: the mocks fail the test on any other call.
+func TestRepositoryService_PatchDistribution(t *testing.T) {
+	t.Parallel()
+	for _, maxVersions := range []int{3, 0} {
+		t.Run(strconv.Itoa(maxVersions), func(t *testing.T) {
+			t.Parallel()
+			authorizer, decider := newDeciding(t)
+			svc, repo := newTestServiceWith(t, authorizer)
+			expectAllowed(repo, decider, actionUpdateDistribution)
+			repo.EXPECT().PatchDistribution(mock.Anything, repository.DistributionPatch{
+				RepositoryID: stored.ID, Name: "bookworm", MaxVersions: &maxVersions, UpdatedBy: actor, UpdatedAt: now,
+			}).Return(storedDistribution, nil)
+
+			got, err := svc.PatchDistribution(
+				t.Context(), actor, stored.ID, "bookworm", DistributionPatch{MaxVersions: &maxVersions})
+			require.NoError(t, err)
+
+			assert.Equal(t, distribution, got)
+		})
+	}
+}
+
+// TestRepositoryService_PatchDistribution_Empty checks that a patch that sets nothing returns the distribution
+// without writing or logging anything.
+func TestRepositoryService_PatchDistribution_Empty(t *testing.T) {
+	t.Parallel()
+	authorizer, decider := newDeciding(t)
+	svc, repo := newTestServiceWith(t, authorizer)
+	logger, logs := loggertest.NewJSON()
+	svc.logger = logger
+	expectAllowed(repo, decider, actionUpdateDistribution)
+	repo.EXPECT().GetDistribution(mock.Anything, stored.ID, "bookworm").Return(storedDistribution, nil)
+
+	got, err := svc.PatchDistribution(t.Context(), actor, stored.ID, "bookworm", DistributionPatch{})
+	require.NoError(t, err)
+
+	assert.Equal(t, distribution, got)
+	assert.Empty(t, logs.String())
 }
 
 // TestRepositoryService_DeleteDistribution checks that the index is readied for the deletion, which locks it,
@@ -1589,7 +1644,7 @@ func calls(t *testing.T) map[string]func(*repositoryService) error {
 			return svc.Delete(t.Context(), actor, stored.ID)
 		},
 		"create distribution": func(svc *repositoryService) error {
-			_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, "bookworm")
+			_, err := svc.CreateDistribution(t.Context(), actor, stored.ID, distributionInput)
 			return err
 		},
 		"list distributions": func(svc *repositoryService) error {
@@ -1598,6 +1653,14 @@ func calls(t *testing.T) map[string]func(*repositoryService) error {
 		},
 		"get distribution": func(svc *repositoryService) error {
 			_, err := svc.GetDistribution(t.Context(), actor, stored.ID, "bookworm")
+			return err
+		},
+		"patch distribution": func(svc *repositoryService) error {
+			_, err := svc.PatchDistribution(t.Context(), actor, stored.ID, "bookworm", distributionPatch)
+			return err
+		},
+		"empty patch distribution": func(svc *repositoryService) error {
+			_, err := svc.PatchDistribution(t.Context(), actor, stored.ID, "bookworm", DistributionPatch{})
 			return err
 		},
 		"delete distribution": func(svc *repositoryService) error {
@@ -1637,11 +1700,13 @@ func TestRepositoryService_Hidden(t *testing.T) {
 func TestRepositoryService_ActionDenied(t *testing.T) {
 	t.Parallel()
 	actions := map[string]authz.Action{
-		"delete":              actions.Delete(),
-		"create distribution": actionCreateDistribution,
-		"list distributions":  actionReadDistributions,
-		"get distribution":    actionReadDistributions,
-		"delete distribution": actionDeleteDistribution,
+		"delete":                   actions.Delete(),
+		"create distribution":      actionCreateDistribution,
+		"list distributions":       actionReadDistributions,
+		"get distribution":         actionReadDistributions,
+		"patch distribution":       actionUpdateDistribution,
+		"empty patch distribution": actionUpdateDistribution,
+		"delete distribution":      actionDeleteDistribution,
 	}
 	for name, call := range calls(t) {
 		action, ok := actions[name]
@@ -1744,7 +1809,7 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
 	) error {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
-		_, err := svc.CreateDistribution(ctx, actor, stored.ID, "bookworm")
+		_, err := svc.CreateDistribution(ctx, actor, stored.ID, distributionInput)
 		return err
 	}
 	createDistribution := func(
@@ -1753,7 +1818,7 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
 		repo.EXPECT().InsertDistribution(mock.Anything, mock.Anything).
 			Return(repository.DistributionRecord{}, repoErr)
-		_, err := svc.CreateDistribution(ctx, actor, stored.ID, "bookworm")
+		_, err := svc.CreateDistribution(ctx, actor, stored.ID, distributionInput)
 		return err
 	}
 	listDistributionsGet := func(
@@ -1785,6 +1850,31 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 		repo.EXPECT().GetDistribution(mock.Anything, stored.ID, "bookworm").
 			Return(repository.DistributionRecord{}, repoErr)
 		_, err := svc.GetDistribution(ctx, actor, stored.ID, "bookworm")
+		return err
+	}
+	patchDistributionGet := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(repository.Record{}, repoErr)
+		_, err := svc.PatchDistribution(ctx, actor, stored.ID, "bookworm", distributionPatch)
+		return err
+	}
+	patchDistribution := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().PatchDistribution(mock.Anything, mock.Anything).
+			Return(repository.DistributionRecord{}, repoErr)
+		_, err := svc.PatchDistribution(ctx, actor, stored.ID, "bookworm", distributionPatch)
+		return err
+	}
+	emptyPatchDistribution := func(
+		ctx context.Context, svc *repositoryService, repo *mocks.MockRepository, repoErr error,
+	) error {
+		repo.EXPECT().Get(mock.Anything, stored.ID).Return(stored, nil)
+		repo.EXPECT().GetDistribution(mock.Anything, stored.ID, "bookworm").
+			Return(repository.DistributionRecord{}, repoErr)
+		_, err := svc.PatchDistribution(ctx, actor, stored.ID, "bookworm", DistributionPatch{})
 		return err
 	}
 	deleteDistributionGet := func(
@@ -1874,6 +1964,21 @@ func TestRepositoryService_TranslatesRepositoryErrors(t *testing.T) {
 			repoErr: repository.ErrDistributionNotFound, wantErr: ErrDistributionNotFound,
 		},
 		{name: "get distribution unexpected", call: getDistribution, repoErr: errDB, wantErr: errDB},
+		{
+			name: "patch distribution get not found", call: patchDistributionGet,
+			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,
+		},
+		{name: "patch distribution get unexpected", call: patchDistributionGet, repoErr: errDB, wantErr: errDB},
+		{
+			name: "patch distribution not found", call: patchDistribution,
+			repoErr: repository.ErrDistributionNotFound, wantErr: ErrDistributionNotFound,
+		},
+		{name: "patch distribution unexpected", call: patchDistribution, repoErr: errDB, wantErr: errDB},
+		{
+			name: "empty patch distribution not found", call: emptyPatchDistribution,
+			repoErr: repository.ErrDistributionNotFound, wantErr: ErrDistributionNotFound,
+		},
+		{name: "empty patch distribution unexpected", call: emptyPatchDistribution, repoErr: errDB, wantErr: errDB},
 		{
 			name: "delete distribution get not found", call: deleteDistributionGet,
 			repoErr: repository.ErrNotFound, wantErr: ErrRepositoryNotFound,

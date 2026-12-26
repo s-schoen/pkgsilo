@@ -132,28 +132,59 @@ func toRepositoryResponse(r service.Repository) RepositoryResponse {
 // CreateDistributionRequest is the body of a request that creates a distribution of a repository.
 type CreateDistributionRequest struct {
 	Name string `json:"name" jsonschema:"The name of the distribution, unique within its repository and fixed at creation, such as bookworm or stable: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."`
+	// MaxVersions is absent for a distribution without a limit. It's an Optional so that null is rejected.
+	MaxVersions request.Optional[int] `json:"maxVersions,omitzero" jsonschema:"How many versions of each package the distribution holds at most, counted per name and architecture: 0 to 2147483647. 0, the default when absent, means unlimited."`
 }
 
 // Validate reports the invalid members of r as validation.Errors.
 func (r CreateDistributionRequest) Validate() error {
 	return validation.ValidateStruct(&r,
 		validation.Field(&r.Name, service.DistributionNameRules...),
+		validation.Field(&r.MaxVersions, request.IfSet(service.MaxVersionsRules...)),
 	)
 }
 
-// DistributionResponse is the representation of a distribution of a repository in responses: its name and who
-// created it when. Reading the distributions of a repository is one action for the whole list, so no member of
-// it is hidden; they are envelope.Fields only because every member of a representation is.
+func (r CreateDistributionRequest) toInput() service.DistributionInput {
+	return service.DistributionInput{Name: r.Name, MaxVersions: r.MaxVersions.Value}
+}
+
+// PatchDistributionRequest is the body of a request that changes some settable fields of a distribution, a JSON
+// Merge Patch: a member that it leaves out stays unchanged. The name is fixed at creation.
+type PatchDistributionRequest struct {
+	MaxVersions request.Optional[int] `json:"maxVersions,omitzero" jsonschema:"The new limit of versions, with the rules of the maxVersions of a new distribution; 0 turns the limit off."`
+}
+
+// Validate reports the invalid members of r as validation.Errors.
+func (r PatchDistributionRequest) Validate() error {
+	return validation.ValidateStruct(&r,
+		validation.Field(&r.MaxVersions, request.IfSet(service.MaxVersionsRules...)),
+	)
+}
+
+func (r PatchDistributionRequest) toPatch() service.DistributionPatch {
+	return service.DistributionPatch{MaxVersions: r.MaxVersions.Pointer()}
+}
+
+// DistributionResponse is the representation of a distribution of a repository in responses: its name, its limit
+// of versions, and who created and last changed it when. Reading the distributions of a repository is one action for
+// the whole list, so no member of it is hidden; they are envelope.Fields only because every member of a
+// representation is.
 type DistributionResponse struct {
-	Name      envelope.Field[string]    `json:"name,omitzero" jsonschema:"The name, unique within the repository."`
-	CreatedBy envelope.Field[uuid.UUID] `json:"createdBy,omitzero"`
-	CreatedAt envelope.Field[time.Time] `json:"createdAt,omitzero"`
+	Name        envelope.Field[string]    `json:"name,omitzero" jsonschema:"The name, unique within the repository."`
+	MaxVersions envelope.Field[int]       `json:"maxVersions,omitzero" jsonschema:"How many versions of each package the distribution holds at most, counted per name and architecture; 0 means unlimited."`
+	CreatedBy   envelope.Field[uuid.UUID] `json:"createdBy,omitzero"`
+	UpdatedBy   envelope.Field[uuid.UUID] `json:"updatedBy,omitzero"`
+	CreatedAt   envelope.Field[time.Time] `json:"createdAt,omitzero"`
+	UpdatedAt   envelope.Field[time.Time] `json:"updatedAt,omitzero"`
 }
 
 func toDistributionResponse(d service.Distribution) DistributionResponse {
 	return DistributionResponse{
-		Name:      envelope.Visible(d.Name),
-		CreatedBy: envelope.Visible(d.CreatedBy),
-		CreatedAt: envelope.Visible(d.CreatedAt),
+		Name:        envelope.Visible(d.Name),
+		MaxVersions: envelope.Visible(d.MaxVersions),
+		CreatedBy:   envelope.Visible(d.CreatedBy),
+		UpdatedBy:   envelope.Visible(d.UpdatedBy),
+		CreatedAt:   envelope.Visible(d.CreatedAt),
+		UpdatedAt:   envelope.Visible(d.UpdatedAt),
 	}
 }

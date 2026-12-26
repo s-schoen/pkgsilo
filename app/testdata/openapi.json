@@ -8009,6 +8009,261 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "Repositories"
+        ],
+        "summary": "Change a repository distribution",
+        "description": "Changes the fields of a distribution that the JSON Merge Patch sets, and keeps the others. It needs repository:updateDistribution on the repository. A change of maxVersions removes no packages by itself.",
+        "operationId": "patchRepositoryDistribution",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ID of the repository.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The name of the distribution.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The fields to change.",
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchDistributionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed distribution.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DistributionResponse"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A problem of one of these types:\n\n- Bad Request: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 400
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A problem of one of these types:\n\n- Unauthorized: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 401
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A problem of one of these types:\n\n- Forbidden: `about:blank`\n- Cross-origin request: `https://pkgsilo/problems/cross-origin-request`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 403
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank",
+                        "https://pkgsilo/problems/cross-origin-request"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A problem of one of these types:\n\n- Distribution not found: `https://pkgsilo/problems/distribution-not-found`\n- Repository not found: `https://pkgsilo/problems/repository-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 404
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/distribution-not-found",
+                        "https://pkgsilo/problems/repository-not-found"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A problem of one of these types:\n\n- Request Entity Too Large: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 413
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A problem of one of these types:\n\n- Unsupported Media Type: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 415
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A problem of one of these types:\n\n- Invalid request body: `https://pkgsilo/problems/invalid-body`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 422
+                    },
+                    "type": {
+                      "enum": [
+                        "https://pkgsilo/problems/invalid-body"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A problem of one of these types:\n\n- Internal Server Error: `about:blank`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": 500
+                    },
+                    "type": {
+                      "enum": [
+                        "about:blank"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/repositories/{repositoryID}/distributions/{name}/index": {
@@ -11888,6 +12143,10 @@
           "name": {
             "type": "string",
             "description": "The name of the distribution, unique within its repository and fixed at creation, such as bookworm or stable: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."
+          },
+          "maxVersions": {
+            "type": "integer",
+            "description": "How many versions of each package the distribution holds at most, counted per name and architecture: 0 to 2147483647. 0, the default when absent, means unlimited."
           }
         },
         "required": [
@@ -12092,11 +12351,23 @@
             "type": "string",
             "description": "The name, unique within the repository."
           },
+          "maxVersions": {
+            "type": "integer",
+            "description": "How many versions of each package the distribution holds at most, counted per name and architecture; 0 means unlimited."
+          },
           "createdBy": {
             "type": "string",
             "format": "uuid"
           },
+          "updatedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
           "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
             "type": "string",
             "format": "date-time"
           }
@@ -12805,6 +13076,16 @@
         },
         "additionalProperties": false
       },
+      "PatchDistributionRequest": {
+        "type": "object",
+        "properties": {
+          "maxVersions": {
+            "type": "integer",
+            "description": "The new limit of versions, with the rules of the maxVersions of a new distribution; 0 turns the limit off."
+          }
+        },
+        "additionalProperties": false
+      },
       "PatchGroupRequest": {
         "type": "object",
         "properties": {
@@ -13143,6 +13424,7 @@
                 "repository:update:signingKeyId",
                 "repository:readDistributions",
                 "repository:createDistribution",
+                "repository:updateDistribution",
                 "repository:deleteDistribution",
                 "repository:pull"
               ]

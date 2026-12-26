@@ -18,6 +18,7 @@ import (
 var (
 	actionReadDistributions  = authz.NewAction("repository:readDistributions", authz.ActionGroupRead)
 	actionCreateDistribution = authz.NewAction("repository:createDistribution")
+	actionUpdateDistribution = authz.NewAction("repository:updateDistribution")
 	actionDeleteDistribution = authz.NewAction("repository:deleteDistribution")
 	actionPull               = authz.NewAction("repository:pull").WithContext(contextDistribution).WithAnonymous()
 
@@ -28,7 +29,8 @@ var (
 		Update: reflect.TypeFor[RepositoryReplacement](),
 		Patch:  reflect.TypeFor[RepositoryPatch](),
 		Actions: []authz.Action{
-			actionReadDistributions, actionCreateDistribution, actionDeleteDistribution, actionPull,
+			actionReadDistributions, actionCreateDistribution, actionUpdateDistribution, actionDeleteDistribution,
+			actionPull,
 		},
 	})
 )

@@ -122,8 +122,8 @@ func (_c *MockRepositoryService_Create_Call) RunAndReturn(run func(ctx context.C
 }
 
 // CreateDistribution provides a mock function for the type MockRepositoryService
-func (_mock *MockRepositoryService) CreateDistribution(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, name string) (service.Distribution, error) {
-	ret := _mock.Called(ctx, actor, repositoryID, name)
+func (_mock *MockRepositoryService) CreateDistribution(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, in service.DistributionInput) (service.Distribution, error) {
+	ret := _mock.Called(ctx, actor, repositoryID, in)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateDistribution")
@@ -131,16 +131,16 @@ func (_mock *MockRepositoryService) CreateDistribution(ctx context.Context, acto
 
 	var r0 service.Distribution
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string) (service.Distribution, error)); ok {
-		return returnFunc(ctx, actor, repositoryID, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, service.DistributionInput) (service.Distribution, error)); ok {
+		return returnFunc(ctx, actor, repositoryID, in)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string) service.Distribution); ok {
-		r0 = returnFunc(ctx, actor, repositoryID, name)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, service.DistributionInput) service.Distribution); ok {
+		r0 = returnFunc(ctx, actor, repositoryID, in)
 	} else {
 		r0 = ret.Get(0).(service.Distribution)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, string) error); ok {
-		r1 = returnFunc(ctx, actor, repositoryID, name)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, service.DistributionInput) error); ok {
+		r1 = returnFunc(ctx, actor, repositoryID, in)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -156,12 +156,12 @@ type MockRepositoryService_CreateDistribution_Call struct {
 //   - ctx context.Context
 //   - actor uuid.UUID
 //   - repositoryID uuid.UUID
-//   - name string
-func (_e *MockRepositoryService_Expecter) CreateDistribution(ctx any, actor any, repositoryID any, name any) *MockRepositoryService_CreateDistribution_Call {
-	return &MockRepositoryService_CreateDistribution_Call{Call: _e.mock.On("CreateDistribution", ctx, actor, repositoryID, name)}
+//   - in service.DistributionInput
+func (_e *MockRepositoryService_Expecter) CreateDistribution(ctx any, actor any, repositoryID any, in any) *MockRepositoryService_CreateDistribution_Call {
+	return &MockRepositoryService_CreateDistribution_Call{Call: _e.mock.On("CreateDistribution", ctx, actor, repositoryID, in)}
 }
 
-func (_c *MockRepositoryService_CreateDistribution_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, name string)) *MockRepositoryService_CreateDistribution_Call {
+func (_c *MockRepositoryService_CreateDistribution_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, in service.DistributionInput)) *MockRepositoryService_CreateDistribution_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -175,9 +175,9 @@ func (_c *MockRepositoryService_CreateDistribution_Call) Run(run func(ctx contex
 		if args[2] != nil {
 			arg2 = args[2].(uuid.UUID)
 		}
-		var arg3 string
+		var arg3 service.DistributionInput
 		if args[3] != nil {
-			arg3 = args[3].(string)
+			arg3 = args[3].(service.DistributionInput)
 		}
 		run(
 			arg0,
@@ -194,7 +194,7 @@ func (_c *MockRepositoryService_CreateDistribution_Call) Return(distribution ser
 	return _c
 }
 
-func (_c *MockRepositoryService_CreateDistribution_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, name string) (service.Distribution, error)) *MockRepositoryService_CreateDistribution_Call {
+func (_c *MockRepositoryService_CreateDistribution_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, in service.DistributionInput) (service.Distribution, error)) *MockRepositoryService_CreateDistribution_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -869,6 +869,90 @@ func (_c *MockRepositoryService_Patch_Call) Return(repository service.Repository
 }
 
 func (_c *MockRepositoryService_Patch_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, id uuid.UUID, patch service.RepositoryPatch) (service.Repository, error)) *MockRepositoryService_Patch_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PatchDistribution provides a mock function for the type MockRepositoryService
+func (_mock *MockRepositoryService) PatchDistribution(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, name string, patch service.DistributionPatch) (service.Distribution, error) {
+	ret := _mock.Called(ctx, actor, repositoryID, name, patch)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PatchDistribution")
+	}
+
+	var r0 service.Distribution
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string, service.DistributionPatch) (service.Distribution, error)); ok {
+		return returnFunc(ctx, actor, repositoryID, name, patch)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, string, service.DistributionPatch) service.Distribution); ok {
+		r0 = returnFunc(ctx, actor, repositoryID, name, patch)
+	} else {
+		r0 = ret.Get(0).(service.Distribution)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, string, service.DistributionPatch) error); ok {
+		r1 = returnFunc(ctx, actor, repositoryID, name, patch)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepositoryService_PatchDistribution_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PatchDistribution'
+type MockRepositoryService_PatchDistribution_Call struct {
+	*mock.Call
+}
+
+// PatchDistribution is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor uuid.UUID
+//   - repositoryID uuid.UUID
+//   - name string
+//   - patch service.DistributionPatch
+func (_e *MockRepositoryService_Expecter) PatchDistribution(ctx any, actor any, repositoryID any, name any, patch any) *MockRepositoryService_PatchDistribution_Call {
+	return &MockRepositoryService_PatchDistribution_Call{Call: _e.mock.On("PatchDistribution", ctx, actor, repositoryID, name, patch)}
+}
+
+func (_c *MockRepositoryService_PatchDistribution_Call) Run(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, name string, patch service.DistributionPatch)) *MockRepositoryService_PatchDistribution_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 service.DistributionPatch
+		if args[4] != nil {
+			arg4 = args[4].(service.DistributionPatch)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepositoryService_PatchDistribution_Call) Return(distribution service.Distribution, err error) *MockRepositoryService_PatchDistribution_Call {
+	_c.Call.Return(distribution, err)
+	return _c
+}
+
+func (_c *MockRepositoryService_PatchDistribution_Call) RunAndReturn(run func(ctx context.Context, actor uuid.UUID, repositoryID uuid.UUID, name string, patch service.DistributionPatch) (service.Distribution, error)) *MockRepositoryService_PatchDistribution_Call {
 	_c.Call.Return(run)
 	return _c
 }

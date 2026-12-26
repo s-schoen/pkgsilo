@@ -63,14 +63,20 @@ var (
 
 var (
 	bookworm = service.Distribution{
-		Name:      "bookworm",
-		CreatedBy: uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
-		CreatedAt: time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC),
+		Name:        "bookworm",
+		MaxVersions: 5,
+		CreatedBy:   uuid.MustParse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+		UpdatedBy:   uuid.MustParse("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"),
+		CreatedAt:   time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC),
+		UpdatedAt:   time.Date(2026, time.December, 4, 12, 0, 0, 0, time.UTC),
 	}
 	bookwormJSON = `{
 		"name": "bookworm",
+		"maxVersions": 5,
 		"createdBy": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
-		"createdAt": "2026-12-03T12:00:00Z"
+		"updatedBy": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+		"createdAt": "2026-12-03T12:00:00Z",
+		"updatedAt": "2026-12-04T12:00:00Z"
 	}`
 )
 
@@ -445,10 +451,78 @@ func TestHandler_ListDistributions_Empty(t *testing.T) {
 
 func TestHandler_CreateDistribution(t *testing.T) {
 	t.Parallel()
-	api, svc := newTestClient(t, loggertest.Discard())
-	svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm").Return(bookworm, nil)
+	tests := []struct {
+		body string
+		want service.DistributionInput
+	}{
+		{body: `{"name":"bookworm"}`, want: service.DistributionInput{Name: "bookworm"}},
+		{body: `{"name":"bookworm","maxVersions":0}`, want: service.DistributionInput{Name: "bookworm"}},
+		{
+			body: `{"name":"bookworm","maxVersions":2147483647}`,
+			want: service.DistributionInput{Name: "bookworm", MaxVersions: 2147483647},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.body, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, tt.want).Return(bookworm, nil)
 
-	api.Post(distributionsPath, `{"name":"bookworm"}`).AssertCreated(bookwormPath, bookwormJSON)
+			api.Post(distributionsPath, tt.body).AssertCreated(bookwormPath, bookwormJSON)
+		})
+	}
+}
+
+func TestHandler_PatchDistribution(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		body string
+		want service.DistributionPatch
+	}{
+		{body: `{}`, want: service.DistributionPatch{}},
+		{body: `{"maxVersions":0}`, want: service.DistributionPatch{MaxVersions: new(0)}},
+		{body: `{"maxVersions":5}`, want: service.DistributionPatch{MaxVersions: new(5)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.body, func(t *testing.T) {
+			t.Parallel()
+			api, svc := newTestClient(t, loggertest.Discard())
+			svc.EXPECT().PatchDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm", tt.want).
+				Return(bookworm, nil)
+
+			api.Patch(bookwormPath, tt.body).AssertResource(bookwormJSON)
+		})
+	}
+}
+
+// TestHandler_InvalidMaxVersions checks that a create and a patch reject the same limits.
+func TestHandler_InvalidMaxVersions(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ value, detail string }{
+		{value: "-1", detail: "must be no less than 0"},
+		{value: "null", detail: "cannot be null"},
+		{value: "2147483648", detail: "must be no greater than 2147483647"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			t.Parallel()
+			// The mock fails the test if the service is called.
+			api, _ := newTestClient(t, loggertest.Discard())
+			want := envelope.ValidationError{Pointer: "#/maxVersions", Detail: tt.detail}
+
+			api.Post(distributionsPath, `{"name":"bookworm","maxVersions":`+tt.value+`}`).AssertInvalidBody(want)
+			api.Patch(bookwormPath, `{"maxVersions":`+tt.value+`}`).AssertInvalidBody(want)
+		})
+	}
+}
+
+// TestHandler_PatchDistribution_FixedName checks that the name, which is fixed at creation, can't be patched.
+func TestHandler_PatchDistribution_FixedName(t *testing.T) {
+	t.Parallel()
+	// The mock fails the test if the service is called.
+	api, _ := newTestClient(t, loggertest.Discard())
+
+	api.Patch(bookwormPath, `{"name":"trixie"}`).AssertStatus(http.StatusBadRequest)
 }
 
 func TestHandler_CreateDistribution_InvalidBody(t *testing.T) {
@@ -569,6 +643,7 @@ func TestHandler_InvalidID(t *testing.T) {
 		{method: http.MethodGet, target: badRepository + "/distributions"},
 		{method: http.MethodPost, target: badRepository + "/distributions", body: `{"name":"bookworm"}`},
 		{method: http.MethodGet, target: badRepository + "/distributions/bookworm"},
+		{method: http.MethodPatch, target: badRepository + "/distributions/bookworm", body: `{}`},
 		{method: http.MethodDelete, target: badRepository + "/distributions/bookworm"},
 	}
 	for _, tt := range tests {
@@ -646,6 +721,14 @@ func TestHandler_ServiceErrors(t *testing.T) {
 			method: http.MethodGet, target: bookwormPath,
 			expect: func(svc *mocks.MockRepositoryService, err error) {
 				svc.EXPECT().GetDistribution(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(service.Distribution{}, err)
+			},
+		}
+		patchDistribution = endpoint{
+			method: http.MethodPatch, target: bookwormPath, body: `{"maxVersions":5}`,
+			expect: func(svc *mocks.MockRepositoryService, err error) {
+				svc.EXPECT().
+					PatchDistribution(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 					Return(service.Distribution{}, err)
 			},
 		}
@@ -750,6 +833,16 @@ func TestHandler_ServiceErrors(t *testing.T) {
 			err: distributionNotFoundErr, want: distributionNotFoundProblem,
 		},
 		{name: "get distribution unexpected", endpoint: getDistribution, err: unexpectedErr, want: internalError},
+		{
+			name: "patch distribution repository not found", endpoint: patchDistribution,
+			err: notFoundErr, want: repositoryNotFoundProblem,
+		},
+		{name: "patch distribution denied", endpoint: patchDistribution, err: deniedErr, want: forbiddenProblem},
+		{
+			name: "patch distribution not found", endpoint: patchDistribution,
+			err: distributionNotFoundErr, want: distributionNotFoundProblem,
+		},
+		{name: "patch distribution unexpected", endpoint: patchDistribution, err: unexpectedErr, want: internalError},
 		{
 			name: "delete distribution repository not found", endpoint: deleteDistribution,
 			err: notFoundErr, want: repositoryNotFoundProblem,

@@ -119,6 +119,19 @@ func Docs() openapi.Section {
 				},
 			},
 			{
+				Method: http.MethodPatch, Pattern: "/{id}/distributions/{name}", ID: "patchRepositoryDistribution",
+				Summary: "Change a repository distribution",
+				Description: "Changes the fields of a distribution that the JSON Merge Patch sets, and keeps the " +
+					"others. It needs repository:updateDistribution on the repository. A change of maxVersions " +
+					"removes no packages by itself.",
+				Parameters: []openapi.Parameter{id, name},
+				Body:       openapi.MergePatchBody[PatchDistributionRequest]("The fields to change."),
+				Responses:  []openapi.Response{openapi.Resource[DistributionResponse]("The changed distribution.")},
+				Problems: []envelope.ProblemType{
+					envelope.ForbiddenProblem, repositoryNotFoundType, distributionNotFoundType,
+				},
+			},
+			{
 				Method: http.MethodDelete, Pattern: "/{id}/distributions/{name}", ID: "deleteRepositoryDistribution",
 				Summary:     "Delete a repository distribution",
 				Description: "Deletes a distribution of a repository, with its index. This can't be undone.",

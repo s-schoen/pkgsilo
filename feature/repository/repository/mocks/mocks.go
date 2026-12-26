@@ -911,6 +911,72 @@ func (_c *MockRepository_Patch_Call) RunAndReturn(run func(ctx context.Context, 
 	return _c
 }
 
+// PatchDistribution provides a mock function for the type MockRepository
+func (_mock *MockRepository) PatchDistribution(ctx context.Context, patch repository.DistributionPatch) (repository.DistributionRecord, error) {
+	ret := _mock.Called(ctx, patch)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PatchDistribution")
+	}
+
+	var r0 repository.DistributionRecord
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.DistributionPatch) (repository.DistributionRecord, error)); ok {
+		return returnFunc(ctx, patch)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, repository.DistributionPatch) repository.DistributionRecord); ok {
+		r0 = returnFunc(ctx, patch)
+	} else {
+		r0 = ret.Get(0).(repository.DistributionRecord)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, repository.DistributionPatch) error); ok {
+		r1 = returnFunc(ctx, patch)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepository_PatchDistribution_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PatchDistribution'
+type MockRepository_PatchDistribution_Call struct {
+	*mock.Call
+}
+
+// PatchDistribution is a helper method to define mock.On call
+//   - ctx context.Context
+//   - patch repository.DistributionPatch
+func (_e *MockRepository_Expecter) PatchDistribution(ctx any, patch any) *MockRepository_PatchDistribution_Call {
+	return &MockRepository_PatchDistribution_Call{Call: _e.mock.On("PatchDistribution", ctx, patch)}
+}
+
+func (_c *MockRepository_PatchDistribution_Call) Run(run func(ctx context.Context, patch repository.DistributionPatch)) *MockRepository_PatchDistribution_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 repository.DistributionPatch
+		if args[1] != nil {
+			arg1 = args[1].(repository.DistributionPatch)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepository_PatchDistribution_Call) Return(distributionRecord repository.DistributionRecord, err error) *MockRepository_PatchDistribution_Call {
+	_c.Call.Return(distributionRecord, err)
+	return _c
+}
+
+func (_c *MockRepository_PatchDistribution_Call) RunAndReturn(run func(ctx context.Context, patch repository.DistributionPatch) (repository.DistributionRecord, error)) *MockRepository_PatchDistribution_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Update provides a mock function for the type MockRepository
 func (_mock *MockRepository) Update(ctx context.Context, update repository.Update) (repository.Record, bool, error) {
 	ret := _mock.Called(ctx, update)

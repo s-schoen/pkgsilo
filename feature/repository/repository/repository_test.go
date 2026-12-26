@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 	"uuid"
@@ -478,7 +479,12 @@ func TestPostgresRepository_Delete_NotFound(t *testing.T) {
 // newDistribution returns a distribution record of the repository with the given name, created at the given
 // time.
 func newDistribution(repositoryID uuid.UUID, name string, createdAt time.Time) DistributionRecord {
-	return DistributionRecord{RepositoryID: repositoryID, Name: name, CreatedBy: uuid.NewV4(), CreatedAt: createdAt}
+	actor := uuid.NewV4()
+
+	return DistributionRecord{
+		RepositoryID: repositoryID, Name: name, MaxVersions: 3,
+		CreatedBy: actor, UpdatedBy: actor, CreatedAt: createdAt, UpdatedAt: createdAt,
+	}
 }
 
 // insertDistribution stores a new distribution record and fails the test if it can't.
@@ -645,6 +651,61 @@ func TestPostgresRepository_GetDistribution_NotFound(t *testing.T) {
 	repository := insertRepository(t, repo, "internal")
 
 	_, err := repo.GetDistribution(t.Context(), repository.ID, "stable")
+
+	assert.ErrorIs(t, err, ErrDistributionNotFound)
+}
+
+func TestPostgresRepository_PatchDistribution(t *testing.T) {
+	t.Parallel()
+	updatedBy := uuid.NewV4()
+	updatedAt := baseTime.Add(time.Hour)
+	tests := []struct {
+		name        string
+		maxVersions *int
+		want        int
+	}{
+		{name: "limit", maxVersions: new(math.MaxInt32), want: math.MaxInt32},
+		{name: "no limit", maxVersions: new(0), want: 0},
+		{name: "unset", maxVersions: nil, want: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newTestRepo(t)
+			repository := insertRepository(t, repo, "internal")
+			want := newDistribution(repository.ID, "stable", baseTime)
+			insertDistribution(t, repo, want)
+			// Another name, and the same name in another repository, which must be kept.
+			kept := newDistribution(repository.ID, "testing", baseTime)
+			insertDistribution(t, repo, kept)
+			otherKept := newDistribution(insertRepository(t, repo, "public").ID, "stable", baseTime)
+			insertDistribution(t, repo, otherKept)
+
+			got, err := repo.PatchDistribution(t.Context(), DistributionPatch{
+				RepositoryID: repository.ID, Name: "stable", MaxVersions: tt.maxVersions,
+				UpdatedBy: updatedBy, UpdatedAt: updatedAt,
+			})
+			require.NoError(t, err)
+
+			want.MaxVersions, want.UpdatedBy, want.UpdatedAt = tt.want, updatedBy, updatedAt
+			assert.Equal(t, want, got)
+			for _, want := range []DistributionRecord{want, kept, otherKept} {
+				got, err := repo.GetDistribution(t.Context(), want.RepositoryID, want.Name)
+				require.NoError(t, err)
+				assert.Equal(t, want, got)
+			}
+		})
+	}
+}
+
+func TestPostgresRepository_PatchDistribution_NotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	repository := insertRepository(t, repo, "internal")
+
+	_, err := repo.PatchDistribution(t.Context(), DistributionPatch{
+		RepositoryID: repository.ID, Name: "stable", MaxVersions: new(1), UpdatedBy: uuid.NewV4(), UpdatedAt: baseTime,
+	})
 
 	assert.ErrorIs(t, err, ErrDistributionNotFound)
 }
