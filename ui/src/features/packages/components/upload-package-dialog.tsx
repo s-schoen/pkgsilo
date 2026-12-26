@@ -42,8 +42,9 @@ type UploadPackageDialogProps = {
 // the dialog has gone. An upload that the API takes closes the dialog, and a toast says whether the
 // package is new or was there already. A failure keeps the input: an existing package with other
 // bytes, a file too large or one that isn't a package show on the file, a distribution that's gone
-// on the distributions, or above the fields once none is left to check, and a denied upload or any
-// other failure above the fields. The distributions load again without the one that's gone, and an
+// or wouldn't keep the version on the distributions, or above the fields once none is left to
+// check, and a denied upload or any other failure above the fields. Another file clears the error
+// on the distributions, so that a higher version can be uploaded into the same ones. The distributions load again without the one that's gone, and an
 // upload sends only the checked ones that are still listed, since a box that went can't be
 // unchecked. Each time the dialog opens, it starts with an empty form.
 export function UploadPackageDialog({
@@ -163,7 +164,22 @@ function UploadPackageForm({
         <ModalBody>
           <div className={styles.fields}>
             {alert !== undefined && <Alert>{alert}</Alert>}
-            <form.AppField name="file">
+            <form.AppField
+              name="file"
+              listeners={{
+                // Another file may be a version that the distributions keep, and their error would
+                // keep the form from submitting it. Without any to check, the field has no meta.
+                onChange: () => {
+                  if (form.getFieldMeta("distributions") === undefined) {
+                    return;
+                  }
+                  form.setFieldMeta("distributions", (meta) => ({
+                    ...meta,
+                    errorMap: { ...meta.errorMap, onSubmit: undefined },
+                  }));
+                },
+              }}
+            >
               {(field) => (
                 <field.FileField
                   label={m.packageUploadFile()}

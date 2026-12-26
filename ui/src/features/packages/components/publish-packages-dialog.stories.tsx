@@ -39,14 +39,15 @@ function publishBody(distribution: string): UpdatePublicationsRequest {
   return { distribution, publish: [hello.id, tool.id] };
 }
 
-// Answers the changes with 204, or with a problem of this status and type, and records them.
-function updatePublications(status = 204, type = "about:blank") {
+// Answers the changes with 204, or with a problem of this status and type and with these members of
+// its own, and records them.
+function updatePublications(status = 204, type = "about:blank", members: object = {}) {
   return http.post("/api/v1/repositories/:id/packages/publications", async ({ request }) => {
     received.push(await request.json());
     return status === 204
       ? new HttpResponse(null, { status })
       : HttpResponse.json(
-          { type, title: "Problem", status },
+          { type, title: "Problem", status, ...members },
           { status, headers: { "Content-Type": "application/problem+json" } },
         );
   });
@@ -303,6 +304,30 @@ export const SigningKeyExpired = meta.story({
     await expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       m.packagesPublishKeyExpired(),
     );
+  },
+});
+
+// A version that the distribution wouldn't keep shows above the field, with the package and the
+// limit; the dialog stays, with the distribution.
+export const VersionTooOld = meta.story({
+  beforeEach: ({ msw }) => {
+    msw.use(
+      updatePublications(409, "https://pkgsilo/problems/version-too-old", {
+        name: tool.name,
+        version: tool.version,
+        distribution: "stable",
+        maxVersions: 1,
+      }),
+    );
+  },
+  play: async ({ userEvent }) => {
+    await publishInto(userEvent, "stable");
+
+    const dialog = await shownDialog();
+    await expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      m.packagePublishTooOld({ name: "tool 1.4.0-1", distribution: "stable", count: 1 }),
+    );
+    await expect(distributionSelect()).toHaveTextContent("stable");
   },
 });
 

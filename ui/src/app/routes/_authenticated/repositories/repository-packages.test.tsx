@@ -323,6 +323,30 @@ describe("/repositories/$id's packages", () => {
     });
   });
 
+  it("no longer lists a version that the publish removed", async () => {
+    distributionNames = ["trixie"];
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      http.post("/api/v1/repositories/:id/packages/publications", () => {
+        stored = stored.filter(({ id }) => id !== helloOld.id);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    const dialog = await choosePublish(user, helloNew, "trixie");
+    await user.click(within(dialog).getByRole("button", { name: m.packagePublish() }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryAllByRole("row", { hidden: true }).map((row) => row.dataset.rowId),
+      ).not.toContain(helloOld.id);
+    });
+    expect(rowOf(helloNew)).toBeInTheDocument();
+  });
+
   it("no longer offers a distribution to publish into that's gone", async () => {
     distributionNames = ["bookworm", "trixie"];
     server.use(

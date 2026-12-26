@@ -11,6 +11,7 @@ import {
   invalidPackageReason,
   isPackageExists,
   isPackageTooLarge,
+  versionTooOldMessage,
 } from "@/features/packages/utils/package-problem.ts";
 import { isDistributionNotFound } from "@/features/repositories/utils/api-problem.ts";
 import { m } from "@/paraglide/messages.js";
@@ -47,6 +48,10 @@ function rejection(error: unknown): UploadPackageResult {
       field: "distributions",
       message: m.packageUploadDistributionMissing(),
     };
+  }
+  const tooOld = versionTooOldMessage(error);
+  if (tooOld !== undefined) {
+    return { status: "rejected", field: "distributions", message: tooOld };
   }
   const { status } = apiProblem(error);
   if (status === 401) {
