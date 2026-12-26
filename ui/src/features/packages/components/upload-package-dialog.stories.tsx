@@ -73,6 +73,21 @@ function distributionNotFound() {
   return problem(404, "https://pkgsilo/problems/distribution-not-found");
 }
 
+function versionTooOld() {
+  return HttpResponse.json(
+    {
+      type: "https://pkgsilo/problems/version-too-old",
+      title: "Version too old",
+      status: 409,
+      name: hello.name,
+      version: hello.version,
+      distribution: "testing",
+      maxVersions: 3,
+    },
+    { status: 409, headers: { "Content-Type": "application/problem+json" } },
+  );
+}
+
 // The dialog, open at first, and a button that opens it again, as the packages tab's does.
 function OpenDialog(props: Omit<ComponentProps<typeof UploadPackageDialog>, "isOpen">) {
   const [isOpen, setOpen] = useState(true);
@@ -398,6 +413,39 @@ export const AllDistributionsMissing = meta.story({
       await expect(screen.queryByRole("dialog")).toBeNull();
     });
     await expect(received.map((upload) => upload.distributions)).toEqual([["testing"], []]);
+  },
+});
+
+// A version that a distribution wouldn't keep shows on the distributions, with its limit; the dialog
+// stays, and uploads a higher version once the user has chosen its file.
+export const VersionTooOld = meta.story({
+  beforeEach: ({ msw }) => {
+    msw.use(uploadPackage({ problem: versionTooOld() }, { status: 201 }));
+  },
+  play: async ({ userEvent }) => {
+    await uploadWith(userEvent, ["stable", "testing"]);
+
+    await waitFor(async () => {
+      await expect(
+        screen.getByRole("group", { name: m.packageUploadDistributions() }),
+      ).toHaveAccessibleDescription(
+        expect.stringContaining(
+          m.packagePublishTooOld({ name: "hello 2.10-3", distribution: "testing", count: 3 }),
+        ),
+      );
+    });
+    await expect(screen.getByRole("dialog", { name: m.packageUpload() })).toBeVisible();
+
+    await userEvent.upload(fileInput(), new File(["newer"], "hello_2.12-1_amd64.deb"));
+    await userEvent.click(submitButton());
+
+    await waitFor(async () => {
+      await expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await expect(received.map((upload) => upload.distributions)).toEqual([
+      ["stable", "testing"],
+      ["stable", "testing"],
+    ]);
   },
 });
 

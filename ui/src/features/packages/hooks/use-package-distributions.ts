@@ -7,7 +7,10 @@ import { showToast } from "@/components/ui/toast";
 import { apiProblem } from "@/features/identities/utils/api-problem.ts";
 import { invalidatePackageLists } from "@/features/packages/api/repository-packages-collection.ts";
 import { packageLabel } from "@/features/packages/utils/package-label.ts";
-import { isPackageNotPublished } from "@/features/packages/utils/package-problem.ts";
+import {
+  isPackageNotPublished,
+  versionTooOldMessage,
+} from "@/features/packages/utils/package-problem.ts";
 import { isDistributionNotFound } from "@/features/repositories/utils/api-problem.ts";
 import { m } from "@/paraglide/messages.js";
 
@@ -17,8 +20,8 @@ import type { PackageResponse } from "@/api/gen/client/model/packageResponse.ts"
 // /repositories/{id}/packages/{packageId}/distributions/{name}), for the package's page, and
 // resolves once the API has answered. A toast reports the outcome: published, denied for that
 // distribution (403, which also refreshes the permissions and the package's allowedActions through
-// invalidateOnForbidden), a distribution that's gone, whose list then loads again, or another
-// failure. Whatever the API answered, the repository's package lists load again, which show the
+// invalidateOnForbidden), a distribution that's gone, whose list then loads again, a version
+// that the distribution wouldn't keep (version-too-old), or another failure. Whatever the API answered, the repository's package lists load again, which show the
 // package's distributions.
 export function usePublishPackage(repositoryId: string, pkg: PackageResponse) {
   const queryClient = useQueryClient();
@@ -46,7 +49,7 @@ export function usePublishPackage(repositoryId: string, pkg: PackageResponse) {
               ? m.packagePublishForbidden({ name, distribution })
               : isDistributionNotFound(error)
                 ? m.packagePublishDistributionMissing({ distribution })
-                : m.packagePublishFailed({ name, distribution }),
+                : (versionTooOldMessage(error) ?? m.packagePublishFailed({ name, distribution })),
           variant: "danger",
         });
       }

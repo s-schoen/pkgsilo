@@ -1,9 +1,11 @@
 import { apiProblem } from "@/features/identities/utils/api-problem.ts";
+import { m } from "@/paraglide/messages.js";
 
 // The problem types of the API's packages that the UI tells apart (feature/package/api).
 export const packageProblemTypes = {
   packageNotFound: "https://pkgsilo/problems/package-not-found",
   packageExists: "https://pkgsilo/problems/package-exists",
+  versionTooOld: "https://pkgsilo/problems/version-too-old",
   packageTooLarge: "https://pkgsilo/problems/package-too-large",
   invalidPackage: "https://pkgsilo/problems/invalid-package",
   packageNotPublished: "https://pkgsilo/problems/package-not-published",
@@ -27,6 +29,45 @@ export function isPackageNotPublished(error: unknown): boolean {
 export function isPackageExists(error: unknown): boolean {
   const { status, info } = apiProblem(error);
   return status === 409 && info?.type === packageProblemTypes.packageExists;
+}
+
+// What the API's 409 says about a version that a distribution wouldn't keep: the package, and the
+// distribution with how many versions of each package it keeps.
+type VersionTooOld = {
+  name: string;
+  version: string;
+  distribution: string;
+  maxVersions: number;
+};
+
+// The API's 409 for a publish or an upload into a distribution whose limit of versions wouldn't
+// keep the package, since it holds enough higher ones; undefined for any other failure.
+function versionTooOld(error: unknown): VersionTooOld | undefined {
+  const { status, info } = apiProblem(error);
+  if (status !== 409 || info?.type !== packageProblemTypes.versionTooOld) {
+    return undefined;
+  }
+  const { name, version, distribution, maxVersions } = info as Partial<VersionTooOld>;
+  return name === undefined ||
+    version === undefined ||
+    distribution === undefined ||
+    maxVersions === undefined
+    ? undefined
+    : { name, version, distribution, maxVersions };
+}
+
+// What the UI says about versionTooOld(error), wherever a package is published; undefined for any
+// other failure.
+export function versionTooOldMessage(error: unknown): string | undefined {
+  const tooOld = versionTooOld(error);
+  return (
+    tooOld &&
+    m.packagePublishTooOld({
+      name: `${tooOld.name} ${tooOld.version}`,
+      distribution: tooOld.distribution,
+      count: tooOld.maxVersions,
+    })
+  );
 }
 
 // The API's 413 for an upload larger than MAX_PACKAGE_SIZE.

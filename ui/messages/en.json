@@ -885,6 +885,21 @@
   "packagePublished": "Published {name} in {distribution}.",
   "packagePublishForbidden": "You may not publish {name} in {distribution}.",
   "packagePublishDistributionMissing": "The distribution {distribution} no longer exists.",
+  "packagePublishTooOld": [
+    {
+      "declarations": [
+        "input count",
+        "input distribution",
+        "input name",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{distribution} keeps only the highest version of each package, which {name} wouldn't be, so nothing was changed. Publish a higher version, or raise the limit of {distribution}.",
+        "countPlural=other": "{distribution} keeps only the {count} highest versions of each package, and {name} wouldn't be among them, so nothing was changed. Publish a higher version, or raise the limit of {distribution}."
+      }
+    }
+  ],
   "packagePublishFailed": "Publishing {name} in {distribution} failed. Try again in a moment.",
   "packageUnpublish": "Unpublish",
   "packageUnpublishTitle": [

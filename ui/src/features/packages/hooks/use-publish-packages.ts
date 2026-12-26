@@ -7,7 +7,10 @@ import { showToast } from "@/components/ui/toast";
 import { apiProblem } from "@/features/identities/utils/api-problem.ts";
 import { invalidatePackageLists } from "@/features/packages/api/repository-packages-collection.ts";
 import { packageLabel } from "@/features/packages/utils/package-label.ts";
-import { isPackageNotFound } from "@/features/packages/utils/package-problem.ts";
+import {
+  isPackageNotFound,
+  versionTooOldMessage,
+} from "@/features/packages/utils/package-problem.ts";
 import { isDistributionNotFound } from "@/features/repositories/utils/api-problem.ts";
 import { isSigningKeyExpired } from "@/features/signing-keys/utils/signing-key-problem.ts";
 import { m } from "@/paraglide/messages.js";
@@ -31,9 +34,10 @@ function rejectionMessage(error: unknown, count: number, distribution: string): 
   if (isSigningKeyExpired(error)) {
     return m.packagesPublishKeyExpired();
   }
-  return apiProblem(error).status === 403
-    ? m.packagesPublishForbidden({ count, distribution })
-    : m.packagesPublishFailed({ distribution });
+  if (apiProblem(error).status === 403) {
+    return m.packagesPublishForbidden({ count, distribution });
+  }
+  return versionTooOldMessage(error) ?? m.packagesPublishFailed({ distribution });
 }
 
 // Publishes packages of the repository repositoryId into one of its distributions in one step (POST
