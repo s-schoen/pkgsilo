@@ -55,7 +55,7 @@ var (
 		"The repository already has a distribution with this name. Nothing was created. Choose another name, or "+
 			"use the existing distribution, which repository_list_distributions lists.")
 	errDistributionNotFound = mcpserver.DefineError("distribution_not_found",
-		"The repository has no distribution with this name. Nothing was deleted. List its distributions with "+
+		"The repository has no distribution with this name. Nothing was changed. List its distributions with "+
 			"repository_list_distributions.")
 	errSigningKeyExpired = mcpserver.DefineError("signing_key_expired",
 		"The signing key that signingKeyId names has expired, so it can't sign the repository. Nothing was "+
@@ -529,12 +529,15 @@ type distributionPage struct {
 //  4. Change the description of public with repository_update, over several lines: public with the
 //     description exactly as sent, as the API returns it.
 //  5. Get public with repository_get: the updated repository.
-//  6. Create bookworm in public with repository_create_distribution: bookworm, as the API lists it. Create it
+//  6. Create bookworm in public with repository_create_distribution and a limit of 3 versions: bookworm with the
+//     limit, as the API lists it. Create it
 //     again: distribution_name_taken.
 //  7. List the distributions of public with repository_list_distributions and a limit of 1: bookworm, without
 //     a nextOffset.
-//  8. Delete bookworm with repository_delete_distribution: an empty output, and public has no distributions.
-//     Delete it again: distribution_not_found.
+//  8. Change the limit of bookworm with repository_update_distribution: bookworm with the new limit, as the API
+//     returns it. Turn the limit off with 0: bookworm without a limit.
+//  9. Delete bookworm with repository_delete_distribution: an empty output, and public has no distributions.
+//     Delete it again, and change its limit: distribution_not_found for both.
 func TestRepositories_MCP(t *testing.T) {
 	t.Parallel()
 	api := apptest.New(t)
@@ -573,8 +576,12 @@ func TestRepositories_MCP(t *testing.T) {
 
 	// 6. Create a distribution.
 	distributionArgs := `{"repositoryId":"` + public.ID.String() + `","name":"bookworm"}`
-	bookworm := mcp.Call("repository_create_distribution", distributionArgs).Decode[distribution]()
+	limitArgs := func(limit string) string {
+		return `{"repositoryId":"` + public.ID.String() + `","name":"bookworm","maxVersions":` + limit + `}`
+	}
+	bookworm := mcp.Call("repository_create_distribution", limitArgs("3")).Decode[distribution]()
 	assert.Equal(t, envelope.Visible("bookworm"), bookworm.Name)
+	assert.Equal(t, envelope.Visible(3), bookworm.MaxVersions)
 	assert.Equal(t, []distribution{bookworm},
 		api.Get(publicPath + "/distributions").DecodeCollection[distribution](http.StatusOK).Data)
 	mcp.Call("repository_create_distribution", distributionArgs).AssertToolError(errDistributionNameTaken)
@@ -585,10 +592,19 @@ func TestRepositories_MCP(t *testing.T) {
 	assert.Equal(t, []distribution{bookworm}, listed.Items)
 	assert.Nil(t, listed.NextOffset)
 
-	// 8. Delete the distribution.
+	// 8. Change the limit.
+	limited := mcp.Call("repository_update_distribution", limitArgs("5")).Decode[distribution]()
+	assert.Equal(t, envelope.Visible(5), limited.MaxVersions)
+	assert.Equal(t, bookworm.CreatedAt, limited.CreatedAt)
+	assert.Equal(t, limited, api.Get(publicPath + "/distributions/bookworm").DecodeResource[distribution](http.StatusOK))
+	assert.Equal(t, envelope.Visible(0),
+		mcp.Call("repository_update_distribution", limitArgs("0")).Decode[distribution]().MaxVersions)
+
+	// 9. Delete the distribution.
 	mcp.Call("repository_delete_distribution", distributionArgs).AssertOutput(`{}`)
 	assert.Empty(t, distributionNames(api, publicPath))
 	mcp.Call("repository_delete_distribution", distributionArgs).AssertToolError(errDistributionNotFound)
+	mcp.Call("repository_update_distribution", limitArgs("5")).AssertToolError(errDistributionNotFound)
 }
 
 const signingKeysPath = "/api/v1/signing-keys"

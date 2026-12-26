@@ -31,6 +31,12 @@ const (
 		"suite such as bookworm or stable under dists/<name>/, or an RPM directory with its own repodata/. A " +
 		"client configures a repository together with one of its distributions. Its name is unique within its " +
 		"repository and fixed at creation. "
+	// limitTerm says what the limit of versions of a distribution leads to.
+	limitTerm = "maxVersions limits how many versions of each package the distribution holds, counted per name " +
+		"and architecture; 0 means unlimited. Whenever a package is newly published into the distribution, only " +
+		"the highest versions of that package stay: the older ones past the limit are unpublished, and deleted " +
+		"for good, with their files, if no other distribution holds them. Setting or changing the limit removes " +
+		"nothing by itself. "
 	// masking says what the output holds.
 	masking = "Fields that the policies do not allow you to read are absent from the output. allowedActions " +
 		"lists what the policies allow you to do to the repository, such as repository:update:description or " +
@@ -94,13 +100,24 @@ func (t *Tools) registerDistributions(reg *mcpserver.Registry) {
 		Name: "repository_create_distribution",
 		Description: "Creates an empty distribution in a repository, with an index that lists no packages, signed " +
 			"with the repository's signing key, so that clients can read it right away, and returns it. " +
-			distributionTerm + notFound + "Fails with distribution_name_taken if the repository already has a " +
+			distributionTerm + limitTerm + notFound + "Fails with distribution_name_taken if the repository already has a " +
 			"distribution with the name, with forbidden if the policies allow you to read the repository, but not " +
 			"to create distributions in it, and with signing_key_expired, naming the key, if the repository's " +
 			"signing key has expired; nothing is created then.",
 		Kind:     mcpserver.Write,
 		Additive: true,
 	}, t.createDistribution)
+	reg.Add(mcpserver.Tool{
+		Name: "repository_update_distribution",
+		Description: "Changes the limit of versions of a distribution of a repository, and returns the " +
+			"distribution. " + distributionTerm + limitTerm + "So lowering the limit gets older versions deleted " +
+			"later, when their package is next published, which can't be undone. Leave a member out to keep it. " +
+			notFound + "Fails with distribution_not_found if the repository has no distribution with the name, and " +
+			"with forbidden if the policies allow you to read the repository, but not to update its distributions " +
+			"(repository:updateDistribution); nothing is changed then.",
+		Kind:       mcpserver.Write,
+		Idempotent: true,
+	}, t.updateDistribution)
 	reg.Add(mcpserver.Tool{
 		Name: "repository_delete_distribution",
 		Description: "Deletes a distribution of a repository, so that clients configured with it no longer find " +
@@ -166,8 +183,18 @@ func (t *Tools) listDistributions(
 func (t *Tools) createDistribution(
 	ctx context.Context, actor uuid.UUID, in DistributionInput,
 ) (DistributionOutput, error) {
-	distribution, err := t.service.CreateDistribution(
-		ctx, actor, in.RepositoryID, service.DistributionInput{Name: in.Name})
+	distribution, err := t.service.CreateDistribution(ctx, actor, in.RepositoryID, in.toInput())
+	if err != nil {
+		return DistributionOutput{}, translateError(err)
+	}
+
+	return toDistributionOutput(distribution), nil
+}
+
+func (t *Tools) updateDistribution(
+	ctx context.Context, actor uuid.UUID, in UpdateDistributionInput,
+) (DistributionOutput, error) {
+	distribution, err := t.service.PatchDistribution(ctx, actor, in.RepositoryID, in.Name, in.toPatch())
 	if err != nil {
 		return DistributionOutput{}, translateError(err)
 	}

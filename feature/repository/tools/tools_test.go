@@ -94,6 +94,8 @@ var (
 
 	repositoryIDArgs = `"repositoryId":"` + internal.ID.String() + `"`
 	distributionArgs = `{` + repositoryIDArgs + `,"name":"bookworm"}`
+	// limitArgs sets the limit of versions of bookworm.
+	limitArgs = `{` + repositoryIDArgs + `,"name":"bookworm","maxVersions":5}`
 )
 
 // newTestClient returns a client for the repository tools, backed by a mock service.
@@ -341,6 +343,43 @@ func TestTools_CreateDistribution(t *testing.T) {
 	mcp.Call("repository_create_distribution", distributionArgs).AssertOutput(bookwormJSON)
 }
 
+func TestTools_CreateDistribution_MaxVersions(t *testing.T) {
+	t.Parallel()
+	mcp, svc := newTestClient(t)
+	svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID,
+		service.DistributionInput{Name: "bookworm", MaxVersions: 5}).Return(bookworm, nil)
+
+	mcp.Call("repository_create_distribution", limitArgs).AssertOutput(bookwormJSON)
+}
+
+// TestTools_UpdateDistribution checks that repository_update_distribution changes only the members that it sets,
+// so that 0, which turns the limit off, differs from a limit left out.
+func TestTools_UpdateDistribution(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		args  string
+		patch service.DistributionPatch
+	}{
+		{name: "limit", args: limitArgs, patch: service.DistributionPatch{MaxVersions: new(5)}},
+		{
+			name: "no limit", args: `{` + repositoryIDArgs + `,"name":"bookworm","maxVersions":0}`,
+			patch: service.DistributionPatch{MaxVersions: new(0)},
+		},
+		{name: "nothing", args: distributionArgs},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mcp, svc := newTestClient(t)
+			svc.EXPECT().PatchDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm", tt.patch).
+				Return(bookworm, nil)
+
+			mcp.Call("repository_update_distribution", tt.args).AssertOutput(bookwormJSON)
+		})
+	}
+}
+
 func TestTools_DeleteDistribution(t *testing.T) {
 	t.Parallel()
 	mcp, svc := newTestClient(t)
@@ -361,9 +400,8 @@ func TestTools_DeleteDistribution_AnyName(t *testing.T) {
 		AssertToolError(errDistributionNotFound)
 }
 
-// TestTools_InvalidArguments checks that the tools validate their arguments: repository_create and
-// repository_update with the rules of the service, repository_update only those that it sets, and the list
-// tool its page.
+// TestTools_InvalidArguments checks that the tools validate their arguments: those that create and update with
+// the rules of the service, the update tools only the members that they set, and the list tools their page.
 func TestTools_InvalidArguments(t *testing.T) {
 	t.Parallel()
 	controlCharacters := errors.New("must not contain control characters other than tabs and line breaks")
@@ -429,6 +467,30 @@ func TestTools_InvalidArguments(t *testing.T) {
 			args: `{` + repositoryIDArgs + `,"name":""}`,
 			want: validation.Errors{"name": errors.New("cannot be blank")},
 		},
+		{
+			name: "create distribution negative limit",
+			tool: "repository_create_distribution",
+			args: `{` + repositoryIDArgs + `,"name":"bookworm","maxVersions":-1}`,
+			want: validation.Errors{"maxVersions": errors.New("must be no less than 0")},
+		},
+		{
+			name: "create distribution limit too high",
+			tool: "repository_create_distribution",
+			args: `{` + repositoryIDArgs + `,"name":"bookworm","maxVersions":2147483648}`,
+			want: validation.Errors{"maxVersions": errors.New("must be no greater than 2147483647")},
+		},
+		{
+			name: "update distribution negative limit",
+			tool: "repository_update_distribution",
+			args: `{` + repositoryIDArgs + `,"name":"bookworm","maxVersions":-1}`,
+			want: validation.Errors{"maxVersions": errors.New("must be no less than 0")},
+		},
+		{
+			name: "update distribution limit too high",
+			tool: "repository_update_distribution",
+			args: `{` + repositoryIDArgs + `,"name":"bookworm","maxVersions":2147483648}`,
+			want: validation.Errors{"maxVersions": errors.New("must be no greater than 2147483647")},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -469,6 +531,18 @@ func TestTools_ArgumentsNotMatchingTheSchema(t *testing.T) {
 			args: `{"id":"` + internal.ID.String() + `","description":null}`,
 			want: validation.Errors{"description": errors.New("cannot be null")},
 		},
+		{
+			name: "create distribution null limit",
+			tool: "repository_create_distribution",
+			args: `{` + repositoryIDArgs + `,"name":"bookworm","maxVersions":null}`,
+			want: validation.Errors{"maxVersions": errors.New("cannot be null")},
+		},
+		{
+			name: "update distribution null limit",
+			tool: "repository_update_distribution",
+			args: `{` + repositoryIDArgs + `,"name":"bookworm","maxVersions":null}`,
+			want: validation.Errors{"maxVersions": errors.New("cannot be null")},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -489,11 +563,16 @@ func TestTools_DescribedLimits(t *testing.T) {
 		fmt.Sprintf("1 to %d lowercase letters", service.MaxNameLength))
 	mcptest.AssertDescriptionContains(t, reflect.TypeFor[DistributionInput](), "name",
 		fmt.Sprintf("1 to %d lowercase letters", service.MaxNameLength))
+	for _, input := range []reflect.Type{
+		reflect.TypeFor[DistributionInput](), reflect.TypeFor[UpdateDistributionInput](),
+	} {
+		mcptest.AssertDescriptionContains(t, input, "maxVersions", fmt.Sprintf("0 to %d", service.MaxMaxVersions))
+	}
 }
 
 // TestTools_Hints checks what the annotations of the tools tell clients: repository_create and
-// repository_create_distribution only add, repository_update overwrites a description, and
-// repository_delete_distribution takes a distribution away.
+// repository_create_distribution only add, repository_update and repository_update_distribution
+// overwrite what was set, and repository_delete_distribution takes a distribution away.
 func TestTools_Hints(t *testing.T) {
 	t.Parallel()
 	mcp, _ := newTestClient(t)
@@ -506,6 +585,7 @@ func TestTools_Hints(t *testing.T) {
 
 		"repository_list_distributions":  "read-only",
 		"repository_create_distribution": "additive",
+		"repository_update_distribution": "destructive, idempotent",
 		"repository_delete_distribution": "destructive, idempotent",
 	}, mcp.Hints())
 }
@@ -554,6 +634,11 @@ func TestTools_ServiceErrors(t *testing.T) {
 		}
 		expectCreateDistribution = func(svc *mocks.MockRepositoryService, err error) {
 			svc.EXPECT().CreateDistribution(mock.Anything, apitest.Actor, internal.ID, bookwormInput).
+				Return(service.Distribution{}, err)
+		}
+		expectPatchDistribution = func(svc *mocks.MockRepositoryService, err error) {
+			svc.EXPECT().PatchDistribution(mock.Anything, apitest.Actor, internal.ID, "bookworm",
+				service.DistributionPatch{MaxVersions: new(5)}).
 				Return(service.Distribution{}, err)
 		}
 		expectDeleteDistribution = func(svc *mocks.MockRepositoryService, err error) {
@@ -664,6 +749,24 @@ func TestTools_ServiceErrors(t *testing.T) {
 			err: fmt.Errorf("patch repository: rebuild indexes: %w",
 				&service.SigningKeyExpiredError{SigningKeyID: indexKeyID}),
 			assert: func(r *mcptest.Result) { r.AssertToolError(indexKeyExpiredError(indexKeyID)) },
+		},
+		{
+			name: "update distribution repository not found", tool: "repository_update_distribution",
+			args: limitArgs, expect: expectPatchDistribution, err: notFound, assert: wantNotFound,
+		},
+		{
+			name: "update distribution forbidden", tool: "repository_update_distribution", args: limitArgs,
+			expect: expectPatchDistribution, err: denied, assert: wantForbidden,
+		},
+		{
+			name: "update distribution not found", tool: "repository_update_distribution", args: limitArgs,
+			expect: expectPatchDistribution,
+			err:    fmt.Errorf("patch distribution: %w", service.ErrDistributionNotFound),
+			assert: func(r *mcptest.Result) { r.AssertToolError(errDistributionNotFound) },
+		},
+		{
+			name: "update distribution unexpected", tool: "repository_update_distribution", args: limitArgs,
+			expect: expectPatchDistribution, err: unexpected, assert: wantInternal,
 		},
 		{
 			name: "delete distribution repository not found", tool: "repository_delete_distribution",
