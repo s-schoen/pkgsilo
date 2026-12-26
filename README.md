@@ -337,10 +337,14 @@ The [operator guide](docs/operators.md) covers first start, TLS, storage and bac
 Read [`docs/agents/`](docs/agents/) before changing layer code, authorization, MCP tools or the OpenAPI document.
 [`ui/AGENTS.md`](ui/AGENTS.md) covers the web UI.
 
+Report a bug or ask a question in a [GitHub issue](https://github.com/s-schoen/pkgsilo/issues), and a vulnerability as the [security policy](SECURITY.md) says.
+[`CONTRIBUTING.md`](CONTRIBUTING.md) says what a bug report should hold and what a pull request needs to be accepted.
+
 ## Documentation
 
 - [Client guide](docs/clients.md) - apt, dnf, yum and zypper, authentication, public and unsigned repositories.
 - [Operator guide](docs/operators.md) - the Debian package, first start, lost passwords, TLS, storage and backups, passwords and sessions, serving repositories behind a proxy.
+- [Contributing](CONTRIBUTING.md) - how to report a bug, propose a change, and what a change needs to be accepted.
 - [Security policy](SECURITY.md) - supported versions and how to report a vulnerability.
 - `GET /api/v1/openapi.json` - every endpoint of the API.
 
