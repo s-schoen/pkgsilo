@@ -32,7 +32,7 @@ A third one cancels the waiting one, which can then be rerun.
 
   The new run replaces the draft and the images.
 - **A published release is broken:** release a new patch version from master.
-  Only the latest release gets fixes; there are no maintenance branches.
+  Only the latest release gets fixes, as `SECURITY.md` promises; there are no maintenance branches.
 
 ## Delete a candidate
 

@@ -26,8 +26,22 @@ Run `git fetch origin master --tags`, then check each of these:
   ```
 
 - Released migrations are untouched, since databases have already applied them: every line of `git diff --name-status <last> HEAD -- 'migrations/*.sql'` is an added file, with a newer timestamp than all of `<last>`'s.
+- No open alert reaches the thresholds of `SECURITY.md`: both commands succeed and print nothing.
 
-Done when all four hold.
+  ```sh
+  gh api --paginate 'repos/{owner}/{repo}/code-scanning/alerts?state=open' --jq '.[]
+    | select(.tool.name != "CodeQL" or (.rule.security_severity_level | IN("high", "critical")))
+    | select(.tool.name != "govulncheck" or .rule.severity == "error")
+    | [.tool.name, .rule.id, .html_url] | @tsv'
+  gh api --paginate 'repos/{owner}/{repo}/dependabot/alerts?state=open' --jq '.[]
+    | select(.security_advisory.severity != "low")
+    | [.security_advisory.severity, .dependency.package.name, .html_url] | @tsv'
+  ```
+
+  govulncheck reports no severity, but `error` means that pkgsilo calls the vulnerable code, so each of those counts.
+  An alert that doesn't affect pkgsilo is dismissed on GitHub with its reason, which is the user's decision: propose it, but never dismiss one yourself.
+
+Done when all five hold.
 Otherwise, stop and tell the user which one doesn't and what would fix it.
 
 ## 2. Find what changed for users
