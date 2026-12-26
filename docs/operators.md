@@ -437,8 +437,8 @@ Keep the logs for as long as you need that history: pkgsilo stores only the curr
 | `created distribution`, `changed distribution` | `repository_id`, `name` (the repository's), `distribution`, `max_versions` (`0` for unlimited) |
 | `deleted distribution` | `repository_id`, `name` (the repository's), `distribution` |
 | `uploaded package` | `repository_id`, `package_id`, `name`, `version`, `architecture` |
-| `published package`, `unpublished package` | those, and `distribution` |
-| `deleted package` | those of `uploaded package`, and `distributions`, which it was published in |
+| `published package`, `unpublished package` | those, and `distribution`; an unpublished one also `reason` if a [limit of versions](#limiting-versions) removed it |
+| `deleted package` | those of `uploaded package`, `distributions`, which it was published in, and `reason` like `unpublished package` |
 | `generated signing key`, `imported signing key`, `deleted signing key` | `signing_key_id`, `fingerprint` |
 | `changed signing key` | those, and `name` |
 | `changed signing key expiry` | those of `generated signing key`, and `expires_at` (`never` without one) |
@@ -447,6 +447,9 @@ Keep the logs for as long as you need that history: pkgsilo stores only the curr
   The nil UUID, `00000000-0000-0000-0000-000000000000`, is pkgsilo itself, as for the `pkgsilo identity` commands, which log to stderr.
 - A request's lines share its `request_id` with the `request` line, which has the client's address.
 - Publishing several packages at once logs one line per package.
+- `reason` is `max_versions` on the packages that a distribution's limit of versions removed.
+  Their `identity_id` is who published the newer version, and `distributions` are those that the limit took the package out of.
+  Packages that someone removed by hand have no `reason`.
 - Policy lines hold the whole source of the policy, so whoever reads the logs can read the policies.
   Passwords, API keys and private keys are never logged.
 - Who published a package into a distribution, and when, is also stored, and shown on the package's page and in `publications` of the API.
@@ -547,6 +550,29 @@ The private signing keys are stored encrypted, under a key derived from `SIGNING
   A session or an API key of a disabled identity is rejected too: `authentication rejected`, with the reason `disabled`.
   Logins are counted in `pkgsilo.authn.attempts` with the method `password`, and rejected ones with the same reasons.
   There is no brute-force limit yet beyond the cost of the password hash.
+
+## Limiting versions
+
+Every version of a package stays until someone deletes it, so storage and indexes grow with every build that CI publishes.
+A distribution's `maxVersions`, set when it's created or later with `PATCH /api/v1/repositories/{id}/distributions/{name}`, limits how many versions of each package it holds; `0`, the default, keeps all of them.
+
+- The limit counts per name and architecture, and keeps the highest versions, as dpkg or rpm compares them, not the latest published ones.
+- It applies whenever a package is newly published into the distribution, in the same transaction, and only to the versions of that package.
+  Setting or lowering the limit removes nothing by itself, and a package that nobody publishes anymore keeps its versions.
+- A version past the limit is taken out of the distribution.
+  If no other distribution of the repository holds it, it's **deleted for good**, with its file.
+  Packages that are in no distribution are never touched.
+- A publish or upload of a version that the distribution wouldn't keep answers `409 version-too-old`, and changes nothing.
+  Running an old pipeline again can answer this, once its version was removed.
+- Whoever may publish a package triggers the cleanup, without the right to unpublish or delete: whoever set the limit, which needs `repository:updateDistribution` or `repository:createDistribution`, allowed it.
+- The [change log](#change-log) names every version removed, with the `reason` `max_versions`.
+
+Before you set one, know that:
+
+- A client whose index is from before a cleanup gets a `404` for a version deleted by it, until it refreshes the index.
+  A limit of 2 or more avoids that for clients that install the newest version.
+- With a limit on `testing`, a version can be deleted before anyone promotes it to `stable`.
+- Going back to an older version means uploading it again, if it was deleted, and raising the limit if the distribution wouldn't keep it.
 
 ## Serving repositories
 

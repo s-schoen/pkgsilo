@@ -152,4 +152,6 @@ Linking, changing or unlinking a repository's signing key re-signs every distrib
 - pkgsilo keeps the current index and the two before it, so a client in the middle of an update still finds the files it started with.
   Three changes to one distribution within the seconds of one `apt update` can make apt fail with a hash mismatch; the next update succeeds.
 - dnf caches the index for 48 hours by default (`metadata_expire`), so a deleted package can answer `404` until `dnf --refresh` or the cache expires.
+- A distribution can be limited to the highest versions of each package.
+  A publish then deletes older versions that no other distribution holds, so a client whose index is from before it gets a `404` for them: run `apt update` or `dnf --refresh`, and install again.
 - Policies on single packages, such as `package:download` or a `forbid` on a package's name, don't govern client reads: a distribution's index is built once for every client, and whoever may pull a distribution may download everything it lists.
