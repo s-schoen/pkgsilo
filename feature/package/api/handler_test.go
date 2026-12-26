@@ -226,6 +226,7 @@ func TestVersionTooOldProblem(t *testing.T) {
 		Detail: "The distribution stable keeps only the highest versions of each package, at most 3, and hello 1.9 " +
 			"would not be among them, so nothing was changed. Publish a higher version, or raise the distribution's " +
 			"maxVersions.",
+		Extensions: map[string]any{"name": "hello", "version": "1.9", "distribution": "stable", "maxVersions": 3},
 	}), versionTooOldProblem(errVersionTooOld))
 }
 

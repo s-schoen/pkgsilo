@@ -30,7 +30,8 @@ func Docs() openapi.Section {
 			"package is newly published into it, the older versions past the limit are taken out of it, and deleted " +
 			"for good, with their files, if no other distribution holds them. The caller needs no permission for " +
 			"that, and the response doesn't mention it. A package that the distribution wouldn't keep answers 409 " +
-			"version-too-old, naming the distribution and its limit, and nothing changes.",
+			"version-too-old, whose members name, version, distribution and maxVersions name the package, the " +
+			"distribution and its limit, and nothing changes.",
 		Operations: []openapi.Operation{
 			{
 				Method: http.MethodGet, Pattern: "/", ID: "listPackages", Summary: "List packages",
