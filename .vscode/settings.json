@@ -4,6 +4,10 @@
     // ui/project.inlang/settings.json and ui/messages/*.json.
     "https://inlang.com/schema/": true
   },
+  // VS Code doesn't know .json5. As jsonc, the file keeps its highlighting and its schema.
+  "files.associations": {
+    "**/.github/renovate.json5": "jsonc"
+  },
   // The Oxc extension looks for oxlint and oxfmt only in the root's node_modules; they're installed in
   // ui/. Relative paths resolve against the workspace folder. Each tool finds the config in ui/.
   "oxc.path.oxlint": "ui/node_modules/.bin/oxlint",
