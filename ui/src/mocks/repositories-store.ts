@@ -24,6 +24,10 @@ type RepositoryBody = Record<string, unknown>;
 // only those it holds.
 export type RepositoryWrite = "create" | "replace" | "patch";
 
+// The kind of a write's body of a distribution: a create sets its name and may set its limit of
+// versions, a merge patch only the limit.
+export type DistributionWrite = "create" | "patch";
+
 // The repositories and their distributions, as the API stores them, in the order of creation. Who
 // may do what, the handlers check (repositories-handlers.ts).
 export type RepositoriesStore = {
@@ -47,13 +51,19 @@ export type RepositoriesStore = {
   linksSigningKey: (signingKeyId: string) => boolean;
   // A page of the repository's distributions, in the order they were created.
   listDistributions: (repositoryId: string, page: PageRequest) => StoreResult<DistributionPage>;
-  // The problem of an invalid body of a distribution's create, which it would answer, if any.
-  checkDistribution: (body: RepositoryBody) => Problem | undefined;
+  // The problem of an invalid body of a distribution's write, which it would answer, if any.
+  checkDistribution: (body: RepositoryBody, write: DistributionWrite) => Problem | undefined;
   createDistribution: (
     repositoryId: string,
     body: RepositoryBody,
   ) => StoreResult<DistributionResponse>;
   getDistribution: (repositoryId: string, name: string) => StoreResult<DistributionResponse>;
+  // Changes the distribution's limit of versions, which removes no packages.
+  patchDistribution: (
+    repositoryId: string,
+    name: string,
+    body: RepositoryBody,
+  ) => StoreResult<DistributionResponse>;
   // The names of the repository's distributions, in the order they were created; none for a
   // missing repository.
   distributionNames: (repositoryId: string) => Array<string>;
@@ -107,6 +117,7 @@ export const distributionNotFound: Problem = {
 // The rules of the service (feature/repository/service), with the messages of its validation.
 const namePattern = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
 const maxNameLength = 64;
+const maxMaxVersions = 2147483647;
 const formats: ReadonlyArray<string> = ["deb", "rpm"];
 // A UUID, as the API decodes a signing key's id.
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -185,19 +196,53 @@ function validate(body: RepositoryBody, write: RepositoryWrite): Problem | undef
   return errors.length === 0 ? undefined : invalidBody(errors);
 }
 
-// The problem of a distribution's create body, if any: only a name, with a repository name's rules.
-function validateDistribution(body: RepositoryBody): Problem | undefined {
-  if (Object.keys(body).some((member) => member !== "name")) {
+// What's wrong with a distribution's limit of versions, if anything.
+function maxVersionsDetail(value: number | null): string | undefined {
+  if (value === null) return "cannot be null";
+  if (value < 0) return "must be no less than 0";
+  return value > maxMaxVersions ? `must be no greater than ${maxMaxVersions}` : undefined;
+}
+
+// The problem of a distribution's body, if any: a create takes a name, with a repository name's
+// rules, and both writes an optional limit of versions. A limit that isn't an integer is a body
+// that the API can't decode.
+function validateDistribution(body: RepositoryBody, write: DistributionWrite): Problem | undefined {
+  const members = write === "create" ? ["name", "maxVersions"] : ["maxVersions"];
+  if (Object.keys(body).some((member) => !members.includes(member))) {
     return badRequest;
   }
-  const { name } = body;
-  if (name !== undefined && name !== null && typeof name !== "string") {
-    return badRequest;
+  const errors: Array<ValidationError> = [];
+  const { name, maxVersions } = body;
+  if (write === "create") {
+    if (name !== undefined && name !== null && typeof name !== "string") {
+      return badRequest;
+    }
+    const detail = typeof name === "string" ? fieldRules.name(name) : "cannot be blank";
+    if (detail !== undefined) {
+      errors.push({ pointer: memberPointer("name"), detail });
+    }
   }
-  const detail = typeof name === "string" ? fieldRules.name(name) : "cannot be blank";
-  return detail === undefined
-    ? undefined
-    : invalidBody([{ pointer: memberPointer("name"), detail }]);
+  if (maxVersions !== undefined) {
+    if (
+      maxVersions !== null &&
+      (typeof maxVersions !== "number" || !Number.isInteger(maxVersions))
+    ) {
+      return badRequest;
+    }
+    const detail = maxVersionsDetail(maxVersions);
+    if (detail !== undefined) {
+      errors.push({ pointer: memberPointer("maxVersions"), detail });
+    }
+  }
+  // The API sorts the errors by their pointers.
+  errors.sort((a, b) => (a.pointer ?? "").localeCompare(b.pointer ?? ""));
+  return errors.length === 0 ? undefined : invalidBody(errors);
+}
+
+// The distribution of a record, as the API answers it: without its repository.
+function distributionOf(record: DistributionRecord): DistributionResponse {
+  const { name, maxVersions, createdBy, updatedBy, createdAt, updatedAt } = record;
+  return { name, maxVersions, createdBy, updatedBy, createdAt, updatedAt };
 }
 
 // The signing key that body links, null for none.
@@ -219,10 +264,12 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
     options.distributions ?? (options.repositories === undefined ? fixedDistributions : [])
   ).map((distribution) => ({ ...distribution }));
 
-  const hasDistribution = (repositoryId: string, name: string) =>
-    distributions.some(
+  const findDistribution = (repositoryId: string, name: string) =>
+    distributions.find(
       (distribution) => distribution.repositoryId === repositoryId && distribution.name === name,
     );
+  const hasDistribution = (repositoryId: string, name: string) =>
+    findDistribution(repositoryId, name) !== undefined;
 
   // Names are unique across both formats.
   const isTaken = (name: string) =>
@@ -332,14 +379,14 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
       }
       const listed = distributions
         .filter((distribution) => distribution.repositoryId === repositoryId)
-        .map(({ name, createdBy, createdAt }) => ({ name, createdBy, createdAt }));
+        .map(distributionOf);
       return { ok: true, value: pageOf(listed, page) };
     },
 
     checkDistribution: validateDistribution,
 
     createDistribution: (repositoryId, body) => {
-      const invalid = validateDistribution(body);
+      const invalid = validateDistribution(body, "create");
       if (invalid !== undefined) {
         return { ok: false, problem: invalid };
       }
@@ -350,23 +397,49 @@ export function createRepositoriesStore(options: RepositoriesStoreOptions): Repo
       if (hasDistribution(repositoryId, name)) {
         return { ok: false, problem: distributionNameTaken };
       }
-      const distribution = { name, createdBy: actorId(), createdAt: now().toISOString() };
-      distributions.push({ repositoryId, ...distribution });
-      return { ok: true, value: { ...distribution } };
+      const at = now().toISOString();
+      const distribution: DistributionRecord = {
+        repositoryId,
+        name,
+        maxVersions: typeof body.maxVersions === "number" ? body.maxVersions : 0,
+        createdBy: actorId(),
+        updatedBy: actorId(),
+        createdAt: at,
+        updatedAt: at,
+      };
+      distributions.push(distribution);
+      return { ok: true, value: distributionOf(distribution) };
     },
 
     getDistribution: (repositoryId, name) => {
       if (!repositories.has(repositoryId)) {
         return { ok: false, problem: repositoryNotFound };
       }
-      const distribution = distributions.find(
-        (candidate) => candidate.repositoryId === repositoryId && candidate.name === name,
-      );
+      const distribution = findDistribution(repositoryId, name);
+      return distribution === undefined
+        ? { ok: false, problem: distributionNotFound }
+        : { ok: true, value: distributionOf(distribution) };
+    },
+
+    patchDistribution: (repositoryId, name, body) => {
+      const invalid = validateDistribution(body, "patch");
+      if (invalid !== undefined) {
+        return { ok: false, problem: invalid };
+      }
+      if (!repositories.has(repositoryId)) {
+        return { ok: false, problem: repositoryNotFound };
+      }
+      const distribution = findDistribution(repositoryId, name);
       if (distribution === undefined) {
         return { ok: false, problem: distributionNotFound };
       }
-      const { createdBy, createdAt } = distribution;
-      return { ok: true, value: { name, createdBy, createdAt } };
+      // A patch that sets nothing changes nothing, as the API's doesn't.
+      if (typeof body.maxVersions === "number") {
+        distribution.maxVersions = body.maxVersions;
+        distribution.updatedBy = actorId();
+        distribution.updatedAt = now().toISOString();
+      }
+      return { ok: true, value: distributionOf(distribution) };
     },
 
     distributionNames: (repositoryId) =>

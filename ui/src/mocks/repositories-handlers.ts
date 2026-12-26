@@ -59,7 +59,7 @@ const updateFields = ["description", "signingKeyId"] as const;
 // ?name= keeps only the repository with that name, as the API's filter does for an actor that may
 // read the names, as every persona may. The distributions' endpoints check the repository first,
 // then their action on it (repository:readDistributions, repository:createDistribution,
-// repository:deleteDistribution); the index of a distribution needs repository:readDistributions,
+// repository:updateDistribution, repository:deleteDistribution); the index of a distribution needs repository:readDistributions,
 // and its denial answers like a missing distribution, as the API does. onDelete hears of each deleted repository and distribution, so
 // that the packages go with them.
 //
@@ -241,7 +241,7 @@ export function createRepositoriesHandlers(
         return problemResponse(body.problem);
       }
       const problem =
-        repositories.checkDistribution(body.value) ??
+        repositories.checkDistribution(body.value, "create") ??
         checkRepository(params.id, "repository:createDistribution");
       if (problem !== undefined) {
         return problemResponse(problem);
@@ -263,6 +263,23 @@ export function createRepositoriesHandlers(
         return problemResponse(problem);
       }
       const result = repositories.getDistribution(params.id, params.name);
+      return result.ok
+        ? HttpResponse.json({ data: result.value })
+        : problemResponse(result.problem);
+    }),
+
+    http.patch<{ id: string; name: string }>(distributionPath, async ({ params, request }) => {
+      const body = await readBody(request);
+      if (!body.ok) {
+        return problemResponse(body.problem);
+      }
+      const problem =
+        repositories.checkDistribution(body.value, "patch") ??
+        checkRepository(params.id, "repository:updateDistribution");
+      if (problem !== undefined) {
+        return problemResponse(problem);
+      }
+      const result = repositories.patchDistribution(params.id, params.name, body.value);
       return result.ok
         ? HttpResponse.json({ data: result.value })
         : problemResponse(result.problem);

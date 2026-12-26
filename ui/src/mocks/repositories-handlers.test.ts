@@ -11,6 +11,7 @@ import {
   listRepositories,
   listRepositoryDistributions,
   patchRepository,
+  patchRepositoryDistribution,
   replaceRepository,
 } from "@/api/gen/client/repositories/repositories.ts";
 import { adminId, readerId, selfId } from "@/mocks/identities-data.ts";
@@ -61,6 +62,7 @@ const everyRepositoryAction = [
   "repository:update:signingKeyId",
   "repository:readDistributions",
   "repository:createDistribution",
+  "repository:updateDistribution",
   "repository:deleteDistribution",
   "repository:pull",
 ];
@@ -228,6 +230,18 @@ describe("createRepositoriesHandlers", () => {
     ).toEqual(["bookworm", "trixie"]);
   });
 
+  it("changes a distribution's limit of versions", async () => {
+    const patched = await patchRepositoryDistribution(internal.id, "bookworm", { maxVersions: 5 });
+
+    expect(patched.data.data).toMatchObject({ name: "bookworm", maxVersions: 5 });
+    expect((await getRepositoryDistribution(internal.id, "bookworm")).data.data).toEqual(
+      patched.data.data,
+    );
+    expect(
+      await errorOf(patchRepositoryDistribution(internal.id, "bookworm", { maxVersions: -1 })),
+    ).toMatchObject({ status: 422, info: { errors: [{ pointer: "#/maxVersions" }] } });
+  });
+
   it("answers the distributions' problems", async () => {
     expect(
       await errorOf(createRepositoryDistribution(internal.id, { name: "bookworm" })),
@@ -240,6 +254,7 @@ describe("createRepositoriesHandlers", () => {
     );
     for (const request of [
       getRepositoryDistribution(internal.id, "sid"),
+      patchRepositoryDistribution(internal.id, "sid", { maxVersions: 5 }),
       deleteRepositoryDistribution(internal.id, "sid"),
     ]) {
       expect(await errorOf(request)).toMatchObject({
@@ -251,6 +266,7 @@ describe("createRepositoriesHandlers", () => {
       listRepositoryDistributions(unknownId),
       createRepositoryDistribution(unknownId, { name: "sid" }),
       getRepositoryDistribution(unknownId, "sid"),
+      patchRepositoryDistribution(unknownId, "sid", { maxVersions: 5 }),
       deleteRepositoryDistribution(unknownId, "sid"),
     ]) {
       expect(await errorOf(request)).toMatchObject({
@@ -376,6 +392,7 @@ describe("createRepositoriesHandlers for the reader and self", () => {
     });
     for (const request of [
       createRepositoryDistribution(internal.id, { name: "sid" }),
+      patchRepositoryDistribution(internal.id, "bookworm", { maxVersions: 5 }),
       deleteRepositoryDistribution(internal.id, "bookworm"),
     ]) {
       expect(await errorOf(request)).toMatchObject({ status: 403, info: { type: "about:blank" } });

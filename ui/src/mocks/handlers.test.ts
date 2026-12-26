@@ -226,6 +226,7 @@ describe("createHandlers", () => {
       "repository:update:signingKeyId",
       "repository:readDistributions",
       "repository:createDistribution",
+      "repository:updateDistribution",
       "repository:deleteDistribution",
       "repository:pull",
     ]);

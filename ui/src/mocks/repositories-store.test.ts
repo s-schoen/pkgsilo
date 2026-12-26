@@ -38,18 +38,23 @@ const el9: RepositoryResponse = {
 const bookworm: DistributionRecord = {
   repositoryId: internal.id,
   name: "bookworm",
+  maxVersions: 0,
   createdBy: adminId,
+  updatedBy: adminId,
   createdAt: "2026-01-02T00:00:00Z",
+  updatedAt: "2026-01-02T00:00:00Z",
 };
 const trixie: DistributionRecord = {
   ...bookworm,
   name: "trixie",
   createdAt: "2026-01-03T00:00:00Z",
+  updatedAt: "2026-01-03T00:00:00Z",
 };
 
 // The distribution of a record, as the API answers it.
-function responseOf({ name, createdBy, createdAt }: DistributionRecord) {
-  return { name, createdBy, createdAt };
+function responseOf(record: DistributionRecord) {
+  const { name, maxVersions, createdBy, updatedBy, createdAt, updatedAt } = record;
+  return { name, maxVersions, createdBy, updatedBy, createdAt, updatedAt };
 }
 
 function storeOf(
@@ -282,8 +287,71 @@ describe("createRepositoriesStore", () => {
 
     const created = valueOf(store.createDistribution(el9.id, { name: "el9.4" }));
 
-    expect(created).toEqual({ name: "el9.4", createdBy: actorId, createdAt: at.toISOString() });
+    expect(created).toEqual({
+      name: "el9.4",
+      maxVersions: 0,
+      createdBy: actorId,
+      updatedBy: actorId,
+      createdAt: at.toISOString(),
+      updatedAt: at.toISOString(),
+    });
     expect(valueOf(store.listDistributions(el9.id, page)).data).toEqual([created]);
+  });
+
+  it("creates a distribution with a limit, and changes it as the actor, at now", () => {
+    const store = storeOf();
+
+    expect(
+      valueOf(store.createDistribution(internal.id, { name: "sid", maxVersions: 3 })).maxVersions,
+    ).toBe(3);
+    const patched = valueOf(store.patchDistribution(internal.id, "bookworm", { maxVersions: 5 }));
+
+    expect(patched).toEqual({
+      ...responseOf(bookworm),
+      maxVersions: 5,
+      updatedBy: actorId,
+      updatedAt: at.toISOString(),
+    });
+    expect(valueOf(store.getDistribution(internal.id, "bookworm"))).toEqual(patched);
+    expect(valueOf(store.getDistribution(internal.id, "trixie"))).toEqual(responseOf(trixie));
+  });
+
+  it("changes nothing with an empty patch of a distribution", () => {
+    expect(valueOf(storeOf().patchDistribution(internal.id, "bookworm", {}))).toEqual(
+      responseOf(bookworm),
+    );
+  });
+
+  it.each([
+    { maxVersions: -1, detail: "must be no less than 0" },
+    { maxVersions: null, detail: "cannot be null" },
+    { maxVersions: 2147483648, detail: "must be no greater than 2147483647" },
+  ])("rejects the limit $maxVersions in both writes", ({ maxVersions, detail }) => {
+    const store = storeOf();
+    const problem = { type: invalidBody, errors: [{ pointer: "#/maxVersions", detail }] };
+
+    expect(
+      problemOf(store.createDistribution(internal.id, { name: "sid", maxVersions })),
+    ).toMatchObject(problem);
+    expect(
+      problemOf(store.patchDistribution(internal.id, "bookworm", { maxVersions })),
+    ).toMatchObject(problem);
+  });
+
+  it("answers a patch that it can't decode with 400, and a missing distribution with its 404", () => {
+    const store = storeOf();
+
+    for (const body of [{ maxVersions: 1.5 }, { maxVersions: "3" }, { name: "sid" }]) {
+      expect(problemOf(store.patchDistribution(internal.id, "bookworm", body))).toMatchObject({
+        status: 400,
+      });
+    }
+    expect(problemOf(store.patchDistribution(el9.id, "bookworm", {}))).toMatchObject({
+      type: "https://pkgsilo/problems/distribution-not-found",
+    });
+    expect(problemOf(store.patchDistribution(unknownId, "bookworm", {}))).toMatchObject({
+      type: "https://pkgsilo/problems/repository-not-found",
+    });
   });
 
   it("checks a distribution's body, and its repository", () => {
@@ -306,7 +374,9 @@ describe("createRepositoriesStore", () => {
     expect(problemOf(store.createDistribution(internal.id, { name: 1 }))).toMatchObject({
       status: 400,
     });
-    expect(store.checkDistribution({ name: "sid", other: true })).toMatchObject({ status: 400 });
+    expect(store.checkDistribution({ name: "sid", other: true }, "create")).toMatchObject({
+      status: 400,
+    });
     expect(problemOf(store.createDistribution(unknownId, { name: "sid" }))).toMatchObject({
       status: 404,
       type: "https://pkgsilo/problems/repository-not-found",
