@@ -345,7 +345,7 @@ Report a bug or ask a question in a [GitHub issue](https://github.com/s-schoen/p
 - [Client guide](docs/clients.md) - apt, dnf, yum and zypper, authentication, public and unsigned repositories.
 - [Operator guide](docs/operators.md) - the Debian package, first start, lost passwords, TLS, storage and backups, passwords and sessions, serving repositories behind a proxy.
 - [Contributing](CONTRIBUTING.md) - how to report a bug, propose a change, and what a change needs to be accepted.
-- [Security policy](SECURITY.md) - supported versions and how to report a vulnerability.
+- [Security policy](SECURITY.md) - supported versions, how to report a vulnerability, and when it gets fixed.
 - `GET /api/v1/openapi.json` - every endpoint of the API.
 
 ## License
