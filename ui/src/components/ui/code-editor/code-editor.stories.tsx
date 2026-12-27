@@ -1,5 +1,7 @@
+import { __iconNode as keyIcon } from "@tabler/icons-react/icons/IconKey";
+import { EditorState } from "@uiw/react-codemirror";
 import { useEffect, useRef, useState } from "react";
-import { expect, fn, waitFor } from "storybook/test";
+import { expect, fn, screen, waitFor } from "storybook/test";
 
 import preview from "#.storybook/preview";
 import { Button } from "@/components/ui/button";
@@ -7,7 +9,7 @@ import { CodeEditor } from "@/components/ui/code-editor";
 import { m } from "@/paraglide/messages.js";
 import { codeEditorText } from "@/test/code-editor.ts";
 
-import type { CodeEditorHandle } from "@/components/ui/code-editor";
+import type { CodeEditorCompletion, CodeEditorHandle } from "@/components/ui/code-editor";
 import type { ComponentProps } from "react";
 
 const policy = 'permit (\n  principal in Group::"admins",\n  action,\n  resource\n);';
@@ -44,6 +46,22 @@ function scroller(canvasElement: HTMLElement) {
     throw new Error("The editor has no scroller.");
   }
   return element;
+}
+
+// The words that a sample language suggests. Two have an icon and an info.
+const suggestions: Array<CodeEditorCompletion> = [
+  { label: "alpha", detail: "first", icon: keyIcon, info: "The first letter." },
+  { label: "alphabet", detail: "all", icon: keyIcon, info: "All letters." },
+  { label: "beta" },
+];
+const languageData = [{ autocomplete: suggestions, commentTokens: { line: "//" } }];
+const words = [EditorState.languageData.of(() => languageData)];
+
+// Waits until the list takes keys, which CodeMirror allows only a moment after it opened.
+async function openList() {
+  const list = await screen.findByRole("listbox", { name: m.codeEditorCompletions() });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  return list;
 }
 
 const meta = preview.meta({
@@ -101,16 +119,31 @@ export const UndoAndRedo = meta.story({
   },
 });
 
-// The bracket at the caret and its partner stand out. The editor closes no bracket by itself.
+// Brackets and quotes close by themselves, and typing the closing one goes past it.
+export const ClosingBrackets = meta.story({
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+
+    await userEvent.type(editor, "(");
+    await expect(args.onChange).toHaveBeenLastCalledWith("()");
+    await userEvent.keyboard('"a"');
+    await expect(args.onChange).toHaveBeenLastCalledWith('("a")');
+    await userEvent.keyboard(");");
+    await expect(args.onChange).toHaveBeenLastCalledWith('("a");');
+  },
+});
+
+// The bracket at the caret and its partner stand out.
 export const BracketMatching = meta.story({
   play: async ({ args, canvas, canvasElement, userEvent }) => {
     const editor = await canvas.findByRole("textbox", { name: args.label });
 
-    await userEvent.type(editor, "permit (");
-    await expect(args.onChange).toHaveBeenLastCalledWith("permit (");
+    await userEvent.type(editor, "permit (principal){Backspace}");
+    await expect(args.onChange).toHaveBeenLastCalledWith("permit (principal");
+    await userEvent.keyboard("{Home}{Control>}{ArrowRight}{/Control}{ArrowRight}");
     await expect(canvasElement.querySelector(".cm-nonmatchingBracket")).toHaveTextContent("(");
 
-    await userEvent.keyboard("principal)");
+    await userEvent.keyboard("{End})");
     await waitFor(() =>
       expect(canvasElement.querySelectorAll(".cm-matchingBracket")).toHaveLength(2),
     );
@@ -142,6 +175,141 @@ export const KeyboardFocus = meta.story({
     await userEvent.tab({ shift: true });
     await expect(before).toHaveFocus();
     await expect(args.onChange).not.toHaveBeenCalled();
+  },
+});
+
+// The language's suggestions open while typing, with their icons and the info of the selected one, and
+// reach past the editor. The arrow keys select one, and Enter picks it.
+export const Suggestions = meta.story({
+  args: { extensions: words },
+  play: async ({ args, canvas, canvasElement, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await userEvent.type(editor, "al");
+    const list = await openList();
+
+    await expect(screen.getAllByRole("option")).toHaveLength(2);
+    await expect(list.querySelectorAll("svg")).toHaveLength(2);
+    await expect(screen.getByText("The first letter.")).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(screen.getByRole("option", { selected: true })).toHaveTextContent("alphabet");
+    await expect(screen.getByRole("option", { selected: true })).toHaveAccessibleDescription(
+      "All letters.",
+    );
+    await waitFor(() => {
+      const row = screen.getByRole("option", { selected: true }).getBoundingClientRect();
+      const hit = document.elementFromPoint(row.left + row.width / 2, row.top + row.height / 2);
+      return expect(list.contains(hit)).toBe(true);
+    });
+
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onChange).toHaveBeenLastCalledWith("alphabet");
+    await expect(canvasElement.querySelector(".cm-tooltip")).not.toBeInTheDocument();
+  },
+});
+
+// The list stays open for the look and the accessibility check. Ctrl+Space opens it anywhere, and an
+// entry without an icon keeps the indent.
+export const OpenSuggestions = meta.story({
+  args: { extensions: words, minLines: 14 },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard("{Control>} {/Control}");
+    await openList();
+
+    const [first, , last] = screen.getAllByRole("option");
+    const start = (option?: HTMLElement) =>
+      option?.querySelector(".cm-completionLabel")?.getBoundingClientRect().left;
+    await expect(last).toHaveTextContent("beta");
+    await expect(start(last)).toBe(start(first));
+  },
+});
+
+// A click picks a suggestion too, and the editor keeps the focus.
+export const PickWithPointer = meta.story({
+  args: { extensions: words },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await userEvent.type(editor, "al");
+    await openList();
+    await userEvent.click(screen.getByRole("option", { name: /alphabet/ }));
+
+    await expect(args.onChange).toHaveBeenLastCalledWith("alphabet");
+    await expect(editor).toHaveFocus();
+  },
+});
+
+// Tab picks a suggestion only while the list is open: after Escape, it leaves the editor. The page
+// doesn't hear of the keys that the list takes.
+export const SuggestionKeys = meta.story({
+  args: { extensions: words },
+  render: function Render(args) {
+    const [keys, setKeys] = useState<Array<string>>([]);
+    return (
+      // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- It stands for the page.
+      <div onKeyDown={({ key }) => setKeys((all) => [...all, key])}>
+        <StatefulCodeEditor {...args} />
+        <output>{keys.filter((key) => key.length > 1).join(" ")}</output>
+      </div>
+    );
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await userEvent.type(editor, "al");
+    await openList();
+    await userEvent.tab();
+    await expect(args.onChange).toHaveBeenLastCalledWith("alpha");
+    await expect(editor).toHaveFocus();
+
+    await userEvent.keyboard("{Enter}be");
+    await openList();
+    await userEvent.keyboard("{Escape}");
+    await expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await expect(editor).toHaveFocus();
+    await expect(canvas.getByRole("status")).toBeEmptyDOMElement();
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.getByRole("status")).toHaveTextContent(/^Escape$/);
+
+    await userEvent.tab();
+    await expect(editor).not.toHaveFocus();
+    await expect(args.onChange).toHaveBeenLastCalledWith("alpha\nbe");
+  },
+});
+
+// CodeMirror takes no key for the list in the first moment after it opened: Tab must not leave the editor
+// then. The clock stands still, so that the moment lasts.
+export const TabRightAfterOpening = meta.story({
+  args: { extensions: words },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    const { now } = Date;
+    const opened = now();
+    // No spy: Storybook's reads the clock itself.
+    Date.now = () => opened;
+    try {
+      await userEvent.type(editor, "al");
+      await openList();
+      await userEvent.tab();
+    } finally {
+      Date.now = now;
+    }
+    await expect(editor).toHaveFocus();
+    await expect(args.onChange).toHaveBeenLastCalledWith("al");
+
+    await userEvent.tab();
+    await expect(editor).toHaveFocus();
+    await expect(args.onChange).toHaveBeenLastCalledWith("alpha");
+  },
+});
+
+// Ctrl+/ comments the line of the caret out, and in again.
+export const ToggleComment = meta.story({
+  args: { extensions: words, value: "alpha" },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard("{Control>}/{/Control}");
+    await expect(args.onChange).toHaveBeenLastCalledWith("// alpha");
+    await userEvent.keyboard("{Control>}/{/Control}");
+    await expect(args.onChange).toHaveBeenLastCalledWith("alpha");
   },
 });
 
@@ -363,14 +531,16 @@ export const Invalid = meta.story({
 
 // The keyboard reaches a read-only text, but changes nothing.
 export const ReadOnly = meta.story({
-  args: { value: policy, isReadOnly: true },
+  args: { value: policy, isReadOnly: true, extensions: words },
   play: async ({ args, canvas, userEvent }) => {
     const editor = await canvas.findByRole("textbox", { name: args.label });
 
     await userEvent.tab();
     await expect(editor).toHaveFocus();
     await expect(editor).toHaveAttribute("aria-readonly", "true");
-    await userEvent.keyboard("x{Enter}{Backspace}");
+    await userEvent.keyboard("x{Enter}{Backspace}{Control>} {/Control}");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
 
     await expect(args.onChange).not.toHaveBeenCalled();
     await expect(editor.querySelectorAll(".cm-line")).toHaveLength(5);
