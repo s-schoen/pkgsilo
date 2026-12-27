@@ -2,17 +2,15 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
+import { CodeEditor } from "@/components/form/code-editor.tsx";
 import { useAppForm } from "@/components/form/use-app-form.ts";
-// The form loads the editor's code lazily: imported here, it loads before the test starts, outside
-// its timeout.
-import "@/components/ui/code-editor";
 
 function SourceForm() {
   const form = useAppForm({ defaultValues: { source: "" } });
 
   return (
     <>
-      <form.AppField name="source">{(field) => <field.CodeEditor label="Source" />}</form.AppField>
+      <form.AppField name="source">{() => <CodeEditor label="Source" />}</form.AppField>
       <form.Subscribe selector={(state) => state.values.source}>
         {(source) => <output>{source}</output>}
       </form.Subscribe>
