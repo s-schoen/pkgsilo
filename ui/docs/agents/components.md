@@ -98,6 +98,9 @@ Cedar, the language of policies, is in `src/features/policies/`, and `CedarEdito
   Import it only from code that loads with the editor, so that the other pages don't load the schema.
 - `utils/cedar-action-description.ts` describes each action and action group in a sentence, in parts, since the name of a field shows as code.
   Its messages mark it with Paraglide's markup, `{#code}…{/code}`.
+- `utils/cedar-statement.ts` works out what a statement can still mean, as the requests that its scope doesn't rule out, and `utils/cedar-expectation.ts` what's expected at a position, both from the syntax tree, which `utils/cedar-tree.ts` reads.
+  They know nothing of CodeMirror's view, so unit tests cover them.
+  An unfinished or unknown part of a statement rules out nothing.
 - `utils/cedar-syntax.cedar` has every construct of the syntax, for the tests and the stories: add a new one there.
 
 A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.

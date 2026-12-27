@@ -1,0 +1,318 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  cedarStatements,
+  distinct,
+  mayBeNarrowed,
+  namedRepositories,
+  possibleRequests,
+  sharedAttributes,
+  sharedContext,
+} from "@/features/policies/utils/cedar-statement.ts";
+import everyConstruct from "@/features/policies/utils/cedar-syntax.cedar?raw";
+import { descendants } from "@/features/policies/utils/cedar-tree.ts";
+import { parser } from "@/features/policies/utils/cedar.grammar";
+
+// The positions after each word, space and other character of a source with every construct.
+const tokenEnds = Array.from(
+  everyConstruct.matchAll(/\w+|\s+|[^\w\s]/g),
+  (match) => match.index + match[0].length,
+);
+
+const allTypes = [
+  "APIKey",
+  "Group",
+  "Identity",
+  "Package",
+  "Password",
+  "Policy",
+  "Repository",
+  "Session",
+  "SigningKey",
+];
+
+function onlyStatement(source: string) {
+  const statement = cedarStatements(parser.parse(source)).at(0);
+  if (statement === undefined) {
+    throw new Error(`no statement in ${source}`);
+  }
+  return statement;
+}
+
+function requestsOf(source: string) {
+  return possibleRequests(onlyStatement(source), source);
+}
+
+// The scope with some of its parts written out.
+function scope({ principal = "principal", action = "action", resource = "resource" }) {
+  return `permit (${principal}, ${action}, ${resource});`;
+}
+
+function principalTypes(principal: string) {
+  return distinct(requestsOf(scope({ principal })), "principalType").toSorted();
+}
+
+function resourceTypes(resource: string) {
+  return distinct(requestsOf(scope({ resource })), "resourceType").toSorted();
+}
+
+function actions(action: string) {
+  return distinct(requestsOf(scope({ action })), "action").toSorted();
+}
+
+const allActions = actions("action");
+
+describe("possibleRequests", () => {
+  it("combines the types and actions that the schema allows together", () => {
+    expect(requestsOf(scope({ action: 'action == Action::"repository:pull"' }))).toEqual([
+      { principalType: "Identity", action: "repository:pull", resourceType: "Repository" },
+      { principalType: "Anonymous", action: "repository:pull", resourceType: "Repository" },
+    ]);
+  });
+
+  it("narrows the actions by the types", () => {
+    const source = scope({ principal: "principal is Anonymous" });
+
+    expect(distinct(requestsOf(source), "action")).toEqual(["repository:pull"]);
+  });
+
+  it.each([
+    ["principal", ["Anonymous", "Identity"]],
+    ['principal == Identity::"a"', ["Identity"]],
+    ['principal in Group::"a"', ["Identity"]],
+    ["principal is Anonymous", ["Anonymous"]],
+    ['principal is Identity in Group::"a"', ["Identity"]],
+    // No request has a principal of these.
+    ['principal is Anonymous in Group::"a"', []],
+    ['principal == Repository::"a"', []],
+    ['principal == Action::"read"', []],
+  ])("allows the types of %s", (principal, expected) => {
+    expect(principalTypes(principal)).toEqual(expected);
+  });
+
+  it.each([
+    ["resource", allTypes],
+    ['resource == Repository::"a"', ["Repository"]],
+    ['resource in Repository::"a"', ["Package", "Repository"]],
+    ['resource in Group::"a"', ["Group", "Identity"]],
+    ["resource is Package", ["Package"]],
+    ['resource is Package in Repository::"a"', ["Package"]],
+    ['resource is Policy in Repository::"a"', []],
+  ])("allows the types of %s", (resource, expected) => {
+    expect(resourceTypes(resource)).toEqual(expected);
+  });
+
+  it.each([
+    ['action == Action::"package:read"', ["package:read"]],
+    ['action in Action::"package:read"', ["package:read"]],
+    ['action in Action::"group:create"', ["group:create:name"]],
+    [
+      'action in [Action::"group:create", Action::"group:update", Action::"package:read",]',
+      ["group:create:name", "group:update:name", "package:read"],
+    ],
+    // The server finds no action for these.
+    ['action == Action::"read"', []],
+    ['action == Group::"a"', []],
+  ])("allows the actions of %s", (action, expected) => {
+    expect(actions(action)).toEqual(expected);
+  });
+
+  it("allows the actions of all types in a group", () => {
+    expect(actions('action in Action::"read"')).toEqual(
+      expect.arrayContaining(["group:read:name", "package:download", "repository:read"]),
+    );
+  });
+
+  it.each([
+    "principal =",
+    "principal ==",
+    "principal i",
+    "principal == Group",
+    "principal == Group::",
+    'principal == Nope::"a"',
+    'principal == App::Group::"a"',
+    "principal is",
+    "principal is Ident",
+  ])("rules out no principal with %s", (principal) => {
+    expect(principalTypes(principal)).toEqual(["Anonymous", "Identity"]);
+  });
+
+  it("keeps the finished part of an unfinished test", () => {
+    expect(principalTypes("principal is Identity in Group::")).toEqual(["Identity"]);
+    expect(resourceTypes('resource is Nope in Repository::"a"')).toEqual(["Package", "Repository"]);
+  });
+
+  it.each([
+    "action ==",
+    "action == re",
+    'action == Action::"nope"',
+    'action == Action::"\\u{72}ead"',
+    'action == Nope::"read"',
+    "action in []",
+    "action in [",
+    'action in [Action::"read", Act]',
+    'action in [Action::"read", Action::"nope"]',
+    'action in [Action::"read"',
+  ])("rules out no action with %s", (action) => {
+    expect(actions(action)).toEqual(allActions);
+  });
+
+  it("rules out nothing by a condition", () => {
+    const source = `permit (principal, action, resource)
+      when { action == Action::"repository:pull" && resource is Repository };`;
+
+    expect(distinct(requestsOf(source), "action").toSorted()).toEqual(allActions);
+  });
+
+  it("leaves out a part of the scope", () => {
+    const source = 'permit (principal, action == Action::"repository:pull", resource is Policy);';
+
+    expect(possibleRequests(onlyStatement(source), source)).toEqual([]);
+    expect(
+      distinct(possibleRequests(onlyStatement(source), source, "resource"), "resourceType"),
+    ).toEqual(["Repository"]);
+  });
+
+  it("takes each statement by itself", () => {
+    const source = `permit (principal, action, resource == ) when { resource.
+      forbid (principal, action, resource is Package);
+      permit (principal, action, resource is Policy);`;
+
+    expect(
+      cedarStatements(parser.parse(source)).map(
+        (statement) => distinct(possibleRequests(statement, source), "resourceType").length,
+      ),
+    ).toEqual([allTypes.length, 1, 1]);
+  });
+});
+
+describe("sharedAttributes", () => {
+  it.each([
+    ["resource is Package", ["architecture", "name", "version"]],
+    // The repository itself is possible too.
+    ['resource in Repository::"a"', []],
+    ["resource is Session", ["owner"]],
+    ["resource", []],
+    ["resource is Anonymous", []],
+  ])("has what every possible type of %s has", (resource, expected) => {
+    const members = sharedAttributes(requestsOf(scope({ resource })), "resource");
+
+    expect([...members.keys()].toSorted()).toEqual(expected);
+  });
+
+  it("has an attribute that several types have", () => {
+    const source = scope({
+      action: 'action in [Action::"session:delete", Action::"apikey:delete"]',
+    });
+
+    expect(sharedAttributes(requestsOf(source), "resource")).toEqual(
+      new Map([["owner", "Identity"]]),
+    );
+    expect(sharedAttributes(requestsOf(source), "principal")).toEqual(new Map());
+  });
+});
+
+describe("sharedContext", () => {
+  it.each([
+    ['action == Action::"repository:pull"', ["distribution"]],
+    ['action in [Action::"repository:pull", Action::"package:publish"]', ["distribution"]],
+    ['action in [Action::"repository:pull", Action::"package:read"]', []],
+    ["action", []],
+  ])("has what every possible action of %s has", (action, expected) => {
+    expect([...sharedContext(requestsOf(scope({ action }))).keys()]).toEqual(expected);
+  });
+});
+
+describe("namedRepositories", () => {
+  it.each([
+    [scope({ resource: 'resource == Repository::"a"' }), ["a"]],
+    [scope({ resource: 'resource is Package in Repository::"a"' }), ["a"]],
+    [scope({ resource: 'resource in Group::"a"' }), []],
+    [scope({ resource: 'resource in Repository::"a' }), []],
+  ])("finds those of the scope: %s", (source, expected) => {
+    expect(namedRepositories(onlyStatement(source), source)).toEqual(expected);
+  });
+
+  it.each([
+    ['resource == Repository::"a" || Repository::"b" == resource', ["a", "b"]],
+    ['resource in [Repository::"a", Repository::"b", Repository::"a"]', ["a", "b"]],
+    ['resource is Package in Repository::"a"', ["a"]],
+    ['[Repository::"a"].contains(resource)', ["a"]],
+    ['!((resource) == (Repository::"a"))', ["a"]],
+    ['resource != Repository::"a"', []],
+    ['principal == Repository::"a"', []],
+    ['resource in Repository::"a" && context.distribution == "', ["a"]],
+  ])("finds those of a condition: %s", (condition, expected) => {
+    const source = `permit (principal, action, resource) when { ${condition} };`;
+
+    expect(namedRepositories(onlyStatement(source), source)).toEqual(expected);
+  });
+
+  it("finds none of another statement", () => {
+    const source = `permit (principal, action, resource);
+      ${scope({ resource: 'resource == Repository::"a"' })}`;
+
+    expect(namedRepositories(onlyStatement(source), source)).toEqual([]);
+  });
+});
+
+// It's true where cedar-go's validator can accept a member that no possible type has.
+describe("mayBeNarrowed", () => {
+  function isNarrowed(condition: string) {
+    const source = `permit (principal, action == Action::"repository:pull", resource)
+      ${condition};`;
+    const statement = onlyStatement(source);
+    const member = descendants(statement, "MemberExpression").at(-1);
+    return (
+      member !== undefined && mayBeNarrowed(member, source, possibleRequests(statement, source))
+    );
+  }
+
+  it.each([
+    "when { resource is Package && resource.name == context.x }",
+    "when { !(resource has name) || resource.name }",
+    "when { false && resource.name }",
+    'when { resource == Group::"a" && resource.name }',
+    'when { resource in Group::"a" && resource.name }',
+    'when { "a" == "b" && resource.name }',
+    'when { resource == Nope::"a" && resource.name }',
+  ])("is true for %s", (condition) => {
+    expect(isNarrowed(condition)).toBe(true);
+  });
+
+  it.each([
+    "when { resource.name }",
+    'when { resource == Repository::"a" && resource.name }',
+    'when { resource in [Repository::"a"] && resource.name }',
+    'when { principal in Group::"a" && resource.name }',
+    'when { action == Action::"group:read" && resource.name }',
+    'when { context.distribution == "a" && resource.name }',
+    "when { resource is Package } when { resource.name }",
+  ])("is false for %s", (condition) => {
+    expect(isNarrowed(condition)).toBe(false);
+  });
+
+  it("is false in the scope", () => {
+    const source = scope({ principal: 'principal == Identity::"a"' });
+    const statement = onlyStatement(source);
+
+    expect(mayBeNarrowed(statement, source, possibleRequests(statement, source))).toBe(false);
+  });
+});
+
+describe("a source cut off after any token", () => {
+  it("is analyzed without an exception", () => {
+    for (const end of tokenEnds) {
+      const source = everyConstruct.slice(0, end);
+      for (const statement of cedarStatements(parser.parse(source))) {
+        const requests = possibleRequests(statement, source);
+        const members = descendants(statement, "MemberExpression");
+
+        expect(sharedAttributes(requests, "resource").has("nope")).toBe(false);
+        expect(sharedContext(requests).has("nope")).toBe(false);
+        expect(["", "// no comment"]).toContain(namedRepositories(statement, source).join());
+        expect(members.map((node) => mayBeNarrowed(node, source, requests))).not.toContain(null);
+      }
+    }
+  });
+});

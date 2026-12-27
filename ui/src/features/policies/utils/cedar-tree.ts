@@ -1,0 +1,120 @@
+import { cedarEntityTypes } from "@/features/policies/utils/cedar-schema.ts";
+
+import type { LRParser } from "@lezer/lr";
+
+// Reading the syntax tree of cedar.grammar. The parser recovers from mistakes, so any child of a node
+// may be missing, or an error node.
+
+// The types of @lezer/common, which is only a dependency of the parser.
+export type CedarTree = ReturnType<LRParser["parse"]>;
+export type CedarNode = CedarTree["topNode"];
+
+export type CedarVariable = "principal" | "action" | "resource";
+
+export function nodeText(node: CedarNode, source: string): string {
+  // The parser may count the space before a mistake to a name.
+  return source.slice(node.from, node.to).trim();
+}
+
+export function childNodes(node: CedarNode): Array<CedarNode> {
+  const children: Array<CedarNode> = [];
+  for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+    children.push(child);
+  }
+  return children;
+}
+
+// The nodes of a kind in a node, at any depth, itself included.
+export function descendants(node: CedarNode, ...names: Array<string>): Array<CedarNode> {
+  const found: Array<CedarNode> = [];
+  node.cursor().iterate((current) => {
+    if (names.includes(current.name)) {
+      found.push(current.node);
+    }
+  });
+  return found;
+}
+
+// Whether a string has its closing quote.
+export function isClosedString(node: CedarNode, source: string): boolean {
+  return /^"(?:[^\\"]|\\.)*"$/.test(source.slice(node.from, node.to));
+}
+
+// The value of a string. It's undefined for one that isn't closed, and for one with an escape, which
+// nothing in the schema needs.
+export function stringValue(node: CedarNode, source: string): string | undefined {
+  const text = source.slice(node.from, node.to);
+  return isClosedString(node, source) && !text.includes("\\") ? text.slice(1, -1) : undefined;
+}
+
+// The entity type that a node names directly, with its namespace: that of an entity, or the one after is.
+export function typeName(node: CedarNode, source: string): string | undefined {
+  const names = node.getChildren("TypeName").map((name) => nodeText(name, source));
+  return names.length === 0 ? undefined : names.join("::");
+}
+
+export type CedarEntity = { type: string; id: string };
+
+// The entity that an Entity node writes, or undefined while it's unfinished.
+export function finishedEntity(node: CedarNode | null, source: string): CedarEntity | undefined {
+  if (node?.name !== "Entity") {
+    return undefined;
+  }
+  const type = typeName(node, source);
+  const string = node.getChild("String");
+  const id = string === null ? undefined : stringValue(string, source);
+  return type === undefined || id === undefined ? undefined : { type, id };
+}
+
+// Takes the parentheses off an expression.
+export function unwrapped(node: CedarNode | null): CedarNode | null {
+  let inner = node;
+  while (inner?.name === "Parenthesized") {
+    inner = inner.getChild("Expression");
+  }
+  return inner;
+}
+
+export type CedarComparison = {
+  operator: string;
+  operatorNode: CedarNode;
+  left: CedarNode | null;
+  right: CedarNode | null;
+};
+
+// The operands of a comparison or an in, those of `is … in` included.
+export function comparisonOf(node: CedarNode, source: string): CedarComparison | undefined {
+  if (node.name !== "BinaryExpression" && node.name !== "IsExpression") {
+    return undefined;
+  }
+  const operatorNode = node.getChild("CompareOp") ?? node.getChild("in");
+  if (operatorNode === null) {
+    return undefined;
+  }
+  return {
+    operator: nodeText(operatorNode, source),
+    operatorNode,
+    left: node.firstChild,
+    right: operatorNode.nextSibling,
+  };
+}
+
+// The set and the argument of `[…].contains(…)`.
+export function containsCall(
+  node: CedarNode | null,
+  source: string,
+): { set: CedarNode; argument: CedarNode | null } | undefined {
+  const name = node?.name === "MethodCall" ? node.getChild("MethodName") : null;
+  const set = unwrapped(node?.firstChild ?? null);
+  if (name === null || nodeText(name, source) !== "contains" || set?.name !== "Set") {
+    return undefined;
+  }
+  return { set, argument: node?.getChild("Arguments")?.getChild("Expression") ?? null };
+}
+
+// The types that an entity of a type can be in: the type itself and its parents, at any depth.
+export function typeWithParents(type: string): Array<string> {
+  const parents = cedarEntityTypes.get(type)?.parents ?? [];
+  // No type of the schema is its own parent.
+  return [type, ...parents.filter((parent) => parent !== type).flatMap(typeWithParents)];
+}
