@@ -1,17 +1,17 @@
 name: CI
 
-# Every pushed commit gets the prek hooks, the short tests, the build of the release's files and the web
-# UI's tests and stories. Pull requests and master add the tests that need a PostgreSQL container. The test
-# jobs upload their coverage and results to Codecov (.github/codecov.yml). Go comes from the toolchain
-# line in go.mod, every other tool from mise.toml.
+# Every pull request and every commit to master gets the prek hooks, the short tests, the tests that need a
+# PostgreSQL container, the build of the release's files and the web UI's tests and stories. A branch without
+# a pull request gets nothing. The test jobs upload their coverage and results to Codecov
+# (.github/codecov.yml), which compares a pull request with master. Go comes from the toolchain line in
+# go.mod, every other tool from mise.toml.
 #
 # release.yml calls it for a pushed version tag, and then every job runs. Such a run uploads nothing, since
 # master's run of the same commit did. Only there the ref is a tag: in a called run, the github context is
 # the caller's, and a pushed tag doesn't start this workflow by itself.
 on:
   push:
-    # Every branch, but no tags.
-    branches: ["**"]
+    branches: [master]
   pull_request:
   workflow_call:
 
@@ -25,8 +25,6 @@ concurrency:
 
 jobs:
   lint:
-    # A branch of this repository already gets a push run; a pull request from a fork gets none.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -60,7 +58,6 @@ jobs:
           category: golangci-lint
 
   test-short:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -76,7 +73,6 @@ jobs:
   # Builds the files of a release for both architectures, with the web UI embedded, which the other jobs
   # leave out, and publishes nothing. Then it installs the Debian package and runs its service.
   build:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -96,11 +92,9 @@ jobs:
           sudo DATABASE_URL='postgres://postgres:pkgsilo@localhost:5432/postgres?sslmode=disable' \
             packaging/deb/test.sh build/release/pkgsilo_*_linux_amd64.deb
 
-  # Uploads on every push, so that Codecov has the web UI's coverage of each branch commit and of master.
-  # The tests and the stories run in jobs of their own: beside the stories' two Chromium instances, the
+  # The web UI's tests and its stories run in jobs of their own: beside the stories' two Chromium instances, the
   # tests' workers got too little of the runner's CPU and timed out. Codecov merges the two jobs' uploads.
   ui-test:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -130,7 +124,6 @@ jobs:
           disable_search: true
 
   ui-stories:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -171,8 +164,6 @@ jobs:
 
   test:
     name: test (PostgreSQL)
-    # Codecov compares a pull request with the coverage of its base commit, so master uploads as well.
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -212,3 +203,19 @@ jobs:
           use_oidc: true
           files: build/junit.xml
           disable_search: true
+
+  # The one check that stands for all jobs above, so a new job belongs into its needs. It runs whatever their
+  # results are, since GitHub counts a skipped check as passed, and accepts nothing but success: a skipped or
+  # cancelled job fails it as well.
+  ci-passed:
+    if: ${{ always() }}
+    needs: [lint, test-short, build, ui-test, ui-stories, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq --exit-status 'all(.[]; .result == "success")' <<<"$NEEDS"
