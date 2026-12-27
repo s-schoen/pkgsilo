@@ -18,6 +18,8 @@ They run apart because the stories' Chromium would take the CPU that the tests' 
   A test of the locale passes it (`{ locale: "en" }`): without it, the message follows the same locale as the component and can't tell a wrong one.
   No lint rule checks this.
 - `signedIn()` from `@/test/session` signs in as `testIdentity`, who may do everything; a test of what a page hides replaces the permissions after it, in a later `server.use(permissions(["identity:read"]))`: MSW takes the handler registered last first.
+- `policy-templates.test.ts` pins the Cedar of the policy templates in `feature/policy/testdata/templates/`, which the Go test `feature/policy/templates_test.go` uses as policies.
+  After a deliberate change, rewrite the files with `task ui:test:unit -- policy-templates -u`, then run the Go test: the UI's tests can't tell whether a policy still works.
 - MSW mocks the API: register the handlers a test needs with `server.use(…)`, `server` from `@/test/server`.
   They're removed after each test.
   Take a handler from the generated `src/api/gen/client/<tag>/<tag>.msw.ts`, such as `getGetGroupMockHandler({ data: { id: "…" } })`, which answers with faker data for the members that the argument leaves out, or pass a function to build the response from the request.
