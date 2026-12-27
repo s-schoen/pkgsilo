@@ -2,8 +2,14 @@ import { indentService, syntaxHighlighting, syntaxTree } from "@codemirror/langu
 import { tagHighlighter, tags } from "@lezer/highlight";
 
 import { codeEditorHints } from "@/components/ui/code-editor";
-import { cedarCompletions } from "@/features/policies/components/cedar-completions.ts";
-import { cedarObjectsData } from "@/features/policies/components/cedar-objects-data.ts";
+import {
+  cedarCompletions,
+  cedarLateCompletions,
+} from "@/features/policies/components/cedar-completions.ts";
+import {
+  cedarDistributionsData,
+  cedarObjectsData,
+} from "@/features/policies/components/cedar-objects-data.ts";
 import { cedarLanguage } from "@/features/policies/utils/cedar-language.ts";
 import { cedarNameHints } from "@/features/policies/utils/cedar-objects.ts";
 
@@ -24,6 +30,8 @@ export const cedarExtensions = [
     ]),
   ),
   cedarObjectsData.extension,
+  cedarDistributionsData.extension,
+  cedarLateCompletions,
   codeEditorHints((state) =>
     cedarNameHints(syntaxTree(state), state.doc.toString(), cedarObjectsData.read(state)),
   ),

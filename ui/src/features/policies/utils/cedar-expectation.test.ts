@@ -69,6 +69,10 @@ describe("expectationAt", () => {
     ["permit (principal == |, action, resource);", ["Identity", "Anonymous"], ""],
     ["permit (principal == Gro|, action, resource);", ["Identity", "Anonymous"], "Gro"],
     ["permit (principal in |", ["Identity", "Group", "Anonymous"], ""],
+    // The name or the id of an object is more than a word.
+    ["permit (principal == web-0|1, action, resource);", ["Identity", "Anonymous"], "web-01"],
+    ["permit (principal == jane.d|, action, resource);", ["Identity", "Anonymous"], "jane.d"],
+    ["permit (principal == 3f2a-|, action, resource);", ["Identity", "Anonymous"], "3f2a-"],
     ['permit (principal, action == Action::"package:read", resource == |);', ["Package"], ""],
     [
       'permit (principal, action == Action::"package:read", resource in R|);',

@@ -19,7 +19,11 @@ const buildBot = {
   displayName: "Build Bot",
 };
 const web = { id: "00000000-0000-4000-8000-000000000004", username: "web-01" };
-const internal = { id: "00000000-0000-4000-8000-000000000401", name: "internal" };
+const internal = {
+  id: "00000000-0000-4000-8000-000000000401",
+  name: "internal",
+  allowedActions: ["repository:readDistributions"],
+};
 const releases = { id: "00000000-0000-4000-8000-000000000601", name: "releases" };
 const auditing = { id: "00000000-0000-4000-8000-000000000301", name: "auditing" };
 // The identity may not read its name.
@@ -44,7 +48,7 @@ const namingObjects = `permit (
 const names = ["Builders", "internal", "Build Bot", "web-01", "auditing", "releases"];
 
 // Answers the list at the path with these objects.
-function list(path: string, data: Array<{ id: string }>) {
+function list(path: string, data: Array<object>) {
   return http.get(`/api/v1/${path}`, () =>
     HttpResponse.json({ data, pagination: { offset: 0, limit: 100, nextOffset: null } }),
   );
@@ -95,6 +99,14 @@ async function openList() {
   await screen.findByRole("listbox", { name: m.codeEditorCompletions() });
   await new Promise((resolve) => setTimeout(resolve, 100));
 }
+
+// The suggestions in the list, each with what's dimmed beside it.
+function optionTexts() {
+  return screen.queryAllByRole("option").map((option) => option.textContent);
+}
+
+// Whether SuggestingLateObjects lets the groups load.
+let areGroupsReleased = false;
 
 const meta = preview.meta({
   component: CedarEditor,
@@ -172,10 +184,11 @@ export const WritingStatement = meta.story({
     await openList();
     await userEvent.keyboard("{Enter} ");
     await openList();
-    // ==, and the types that a principal can have.
+    // ==, and the types that a principal can have. Picking one opens the list of its objects.
     await userEvent.keyboard("{Enter}");
     await openList();
     await userEvent.keyboard("{Enter}");
+    await screen.findByRole("option", { name: /Build Bot/ });
     await expect(args.onChange).toHaveBeenLastCalledWith(
       skeleton.replace("principal", 'principal == Identity::""'),
     );
@@ -226,6 +239,140 @@ export const SuggestingActionGroups = meta.story({
     await expect(screen.getByRole("option", { selected: true })).toHaveAccessibleDescription(
       new RegExp(m.cedarActionActions()),
     );
+  },
+});
+
+// Right after the operator, the types come first and the objects by name after them.
+export const SuggestingEntities = meta.story({
+  args: { value: "permit (principal", minLines: 16 },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard("{Control>}{End}{/Control} in ");
+    await screen.findByRole("option", { name: /Builders/ });
+    await openList();
+
+    await expect(optionTexts()).toEqual([
+      "Identity",
+      "Group",
+      "Anonymous",
+      "Build Botbuild-bot",
+      "web-01Identity",
+      "BuildersGroup",
+      "anonymousAnonymous",
+    ]);
+  },
+});
+
+// A part of the username finds an identity. Its ID is only in the info beside the list.
+export const FindingObjectByUsername = meta.story({
+  args: { value: "permit (principal", minLines: 16 },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard("{Control>}{End}{/Control} == build-b");
+    await screen.findByRole("option", { name: /Build Bot/ });
+    await openList();
+
+    const option = screen.getByRole("option", { selected: true });
+    await expect(option).toHaveTextContent("Build Botbuild-bot");
+    await expect(option).toHaveAccessibleDescription(new RegExp(buildBot.id));
+    await userEvent.keyboard("{Tab}");
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      `permit (principal == Identity::"${buildBot.id}"`,
+    );
+  },
+});
+
+// Between the quotes, only the objects of the type. One whose name is hidden shows its ID, and the start
+// of an ID finds its object.
+export const SuggestingObjects = meta.story({
+  args: { value: "permit (principal, action, resource == Repository::", minLines: 16 },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard('{Control>}{End}{/Control}"');
+    await screen.findByRole("option", { name: /internal/ });
+    await expect(optionTexts()).toEqual(["internalRepository", `${secret.id}Repository`]);
+
+    await userEvent.keyboard(internal.id.slice(0, -1));
+    await waitFor(() =>
+      expect(optionTexts()).toEqual(["internalRepository", `${secret.id}Repository`]),
+    );
+    await userEvent.keyboard("1");
+    await waitFor(() => expect(optionTexts()).toEqual(["internalRepository"]));
+    await openList();
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      `permit (principal, action, resource == Repository::"${internal.id}"`,
+    );
+  },
+});
+
+// Objects that load only after the list was asked for show once they're there.
+export const SuggestingLateObjects = meta.story({
+  args: { value: "permit (principal in Group::", minLines: 16 },
+  beforeEach: ({ msw }) => {
+    areGroupsReleased = false;
+    msw.use(
+      http.get("/api/v1/groups", async () => {
+        await waitFor(() => expect(areGroupsReleased).toBe(true), { timeout: 5000 });
+        return HttpResponse.json({
+          data: [builders],
+          pagination: { offset: 0, limit: 100, nextOffset: null },
+        });
+      }),
+    );
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard('{Control>}{End}{/Control}"');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    areGroupsReleased = true;
+    await expect(await screen.findByRole("option", { name: /Builders/ })).toBeVisible();
+  },
+});
+
+// An identity that may read only groups gets the types, but no other objects.
+export const SuggestingReadableObjects = meta.story({
+  args: { value: "permit (principal", minLines: 16 },
+  beforeEach: ({ msw }) => {
+    msw.use(permissions(["group:read"]));
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard("{Control>}{End}{/Control} in ");
+    await screen.findByRole("option", { name: /Builders/ });
+
+    await expect(optionTexts()).toEqual([
+      "Identity",
+      "Group",
+      "Anonymous",
+      "BuildersGroup",
+      "anonymousAnonymous",
+    ]);
+  },
+});
+
+// The distributions of the repository that the statement names.
+export const SuggestingDistributions = meta.story({
+  args: {
+    value: `permit (principal, action == Action::"repository:pull", resource == Repository::"${internal.id}") when { context.distribution == `,
+    minLines: 16,
+  },
+  beforeEach: ({ msw }) => {
+    msw.use(
+      list(`repositories/${internal.id}/distributions`, [{ name: "stable" }, { name: "testing" }]),
+    );
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard('{Control>}{End}{/Control}"');
+    await screen.findByRole("option", { name: /testing/ });
+    await expect(optionTexts()).toEqual(["stable", "testing"]);
+
+    await openList();
+    await userEvent.keyboard("te{Enter}");
+    await expect(args.onChange).toHaveBeenLastCalledWith(`${args.value}"testing"`);
   },
 });
 
