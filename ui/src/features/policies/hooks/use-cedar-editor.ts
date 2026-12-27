@@ -1,7 +1,11 @@
 import { useMemo } from "react";
 
 import { cedarExtensions } from "@/features/policies/components/cedar-extensions.ts";
-import { cedarObjectsData } from "@/features/policies/components/cedar-objects-data.ts";
+import {
+  cedarDistributionsData,
+  cedarObjectsData,
+} from "@/features/policies/components/cedar-objects-data.ts";
+import { useCedarDistributions } from "@/features/policies/hooks/use-cedar-distributions.ts";
 import { useCedarObjects } from "@/features/policies/hooks/use-cedar-objects.ts";
 import { namedEntityTypes } from "@/features/policies/utils/cedar-objects.ts";
 
@@ -14,7 +18,11 @@ export function useCedarEditor(readOnlySource?: string) {
     [readOnlySource],
   );
   const objects = useCedarObjects(types);
-  const data = useMemo(() => cedarObjectsData.of(objects), [objects]);
+  const loadDistributions = useCedarDistributions();
+  const data = useMemo(
+    () => [cedarObjectsData.of(objects), cedarDistributionsData.of(loadDistributions)],
+    [objects, loadDistributions],
+  );
 
   return { extensions: cedarExtensions, data };
 }

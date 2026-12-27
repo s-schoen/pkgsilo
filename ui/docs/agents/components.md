@@ -89,7 +89,7 @@ How to build a component of the UI library, style it with a CSS module and the t
   The function, or a fixed list of suggestions, has to be a constant: CodeMirror knows it by its identity.
   Everything else is generic, in `code-editor-completion.ts`: when the list opens, its keys (Enter and Tab pick, Escape closes, and Tab without a list moves the focus) and its icons; its look is in `code-editor-theme.ts`, as is that of every tooltip.
   A read-only editor suggests nothing.
-- What a language needs from outside the text, such as the names of objects, may change while the editor is open: `codeEditorData` keeps it in the editor's state, where the language's extensions read it, and the prop `data` of `CodeEditor` changes it.
+- What a language needs from outside the text, such as the names of objects, may change while the editor is open: `codeEditorData` keeps it in the editor's state, where the language's extensions read it, and the prop `data` of `CodeEditor` changes it, for one kind of data or an array of them.
 - `codeEditorHints` shows texts that are no part of the source, from a function of the editor's state.
   A screen reader reads them; the value, a copy and undo leave them out, and so does `codeEditorText` in the tests.
 - `closeBrackets` and `commentTokens` in the language's data say which brackets and quotes close by themselves, and what Ctrl+/ writes.
@@ -115,8 +115,11 @@ In a form, spread the props of `useCedarEditor` (`hooks/use-cedar-editor.ts`) in
 - `utils/cedar-suggestions.ts` turns what's expected at a position into suggestions, with what each writes and where the caret goes, and `components/cedar-completions.ts` turns these into CodeMirror's, with their icons.
   A new entity type needs an icon there.
 - `utils/cedar-action-details.ts` collects what the editor tells about an action or a group, and `components/cedar-action-info.ts` renders it as DOM nodes, for the info beside the list.
+  `components/cedar-object-info.ts` does the same for an object; both build on `components/cedar-info.ts`.
 - `hooks/use-cedar-objects.ts` loads the objects that a policy can name, in the background and only what the signed-in identity may list, and `components/cedar-objects-data.ts` holds them in the editor's state.
   `utils/cedar-objects.ts` looks an entity up in them and finds the names that show after the IDs.
+  A list may load after the suggestions were asked for: `cedarLateCompletions` (`components/cedar-completions.ts`) then opens them again, since a source that waits for it would block the list's keys meanwhile.
+- `hooks/use-cedar-distributions.ts` gives the function that loads a repository's distributions, once a statement names the repository and a suggestion needs them; the editor's state holds it too.
 - `utils/cedar-syntax.cedar` has every construct of the syntax, for the tests and the stories: add a new one there.
 
 A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.

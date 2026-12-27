@@ -78,10 +78,25 @@ export function expectationAt(
     return { ...expectedInString(around, source), from, to };
   }
 
-  const { from, to } = writtenAt(source, position);
-  const before = leafBefore(tree, from, true);
-  const expected = expectedAfter(before, source, from);
+  const word = expectedFor(tree, source, writtenAt(source, position));
+  if (word !== undefined && !isWholeEntity(word)) {
+    return word;
+  }
+  const name = expectedFor(tree, source, nameAt(source, position));
+  return isWholeEntity(name) ? name : word;
+}
+
+function expectedFor(
+  tree: CedarTree,
+  source: string,
+  { from, to }: { from: number; to: number },
+): CedarExpectation | undefined {
+  const expected = expectedAfter(leafBefore(tree, from, true), source, from);
   return expected && { ...expected, from, to };
+}
+
+function isWholeEntity(expectation: CedarExpectation | undefined): boolean {
+  return expectation?.kind === "entity" && expectation.part === "entity";
 }
 
 function isInComment(leaf: CedarNode, source: string, position: number): boolean {
@@ -138,6 +153,14 @@ function writtenAt(source: string, position: number): { from: number; to: number
   return { from: position - before.length, to: position + (before === "" ? 0 : after.length) };
 }
 
+// The name or the id of an object around a position, which goes where an entity does. Unlike a word, it
+// may hold a hyphen or a dot, as `web-01` does, which the grammar takes for an expression.
+function nameAt(source: string, position: number): { from: number; to: number } {
+  const [before = ""] = /[\p{L}\p{N}_.-]*$/u.exec(source.slice(0, position)) ?? [];
+  const [after = ""] = /^[\p{L}\p{N}_-]*/u.exec(source.slice(position)) ?? [];
+  return { from: position - before.length, to: position + (before === "" ? 0 : after.length) };
+}
+
 // What's expected after a token.
 function expectedAfter(
   before: CedarNode | undefined,
@@ -149,12 +172,20 @@ function expectedAfter(
   }
   const token = nodeText(before, source);
   const { parent } = before;
-  // No name and no operator that's suggested starts with a digit.
-  if (parent === null || /\d/.test(source.charAt(position))) {
+  if (parent === null) {
     return undefined;
   }
   const requests = () => possibleRequests(statementOf(before), source);
 
+  // Of what's suggested, only the name or the id of an object starts with a digit.
+  if (startsWithDigit(source, position)) {
+    const expected =
+      expectedInScope(before, parent, source, position) ??
+      (isBeforeOperand(before, parent, token)
+        ? expectedOperand(parent, source, position)
+        : undefined);
+    return expected?.kind === "entity" ? expected : undefined;
+  }
   if (token === ";" || (parent.name === "Annotation" && token === ")")) {
     return { kind: "effect" };
   }
@@ -190,11 +221,21 @@ function expectedAfter(
     // The server rejects `context has …` for every name.
     return object?.name === "context" ? undefined : member(membersOf(object, source, requests()));
   }
-  const isOperand =
+  return isBeforeOperand(before, parent, token)
+    ? expectedOperand(parent, source, position)
+    : undefined;
+}
+
+function startsWithDigit(source: string, position: number): boolean {
+  return /\d/.test(source.charAt(position));
+}
+
+function isBeforeOperand(before: CedarNode, parent: CedarNode, token: string): boolean {
+  return (
     before.name === "CompareOp" ||
     before.name === "in" ||
-    (parent.name === "Set" && (token === "[" || token === ","));
-  return isOperand ? expectedOperand(parent, source, position) : undefined;
+    (parent.name === "Set" && (token === "[" || token === ","))
+  );
 }
 
 function expectedInScope(
@@ -320,7 +361,12 @@ function expectedOperand(
     return undefined;
   }
   const { operator, other, requests } = compared;
-  const types = expressionTypes(other, source, requests) ?? [...cedarEntityTypes.keys()];
+  const known = expressionTypes(other, source, requests);
+  if (known === undefined && startsWithDigit(source, position)) {
+    // It may as well be a number.
+    return undefined;
+  }
+  const types = known ?? [...cedarEntityTypes.keys()];
   if (types.includes("Action")) {
     return action("entity", operator, requests);
   }

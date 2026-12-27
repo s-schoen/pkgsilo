@@ -69,8 +69,8 @@ type CodeEditorProps = {
   // suggestions. Pass a constant: the editor configures itself again for another array.
   extensions?: ReadonlyArray<Extension>;
   // What the extensions know from outside the text, made with the `of` of codeEditorData. Another one
-  // changes the data without configuring the editor again.
-  data?: CodeEditorDataChange;
+  // changes the data without configuring the editor again. Keep an array for as long as its data.
+  data?: CodeEditorDataChange | ReadonlyArray<CodeEditorDataChange>;
   // The height grows with the text from the fewest to the most lines, then the text scrolls. Without
   // maxLines, it shows every line.
   minLines?: number;
