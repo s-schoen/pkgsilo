@@ -35,3 +35,4 @@ They run apart because the stories' Chromium would take the CPU that the tests' 
 - `setup.ts` replaces jsdom's `window.scrollTo`, which only logs that it isn't implemented, since the router restores the scroll position on navigation.
   It also gives `Range` a `getClientRects`, which jsdom lacks and CodeMirror calls: with it, `user.keyboard` and `user.paste` work in a `CodeEditor` after a click on it.
   A test of a form with a `CodeEditor` imports `@/components/ui/code-editor`, unless the code it tests does, since the form loads it lazily.
+  `codeEditorText` from `@/test/code-editor` reads the text that the editor shows, in a story too.

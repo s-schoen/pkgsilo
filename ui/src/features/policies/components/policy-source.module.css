@@ -18,21 +18,6 @@
   color: var(--color-text);
 }
 
-/* A layer in the page's surface, as the sidebar is, holding the source in the monospace font. */
-.source {
-  padding: var(--space-3);
-  margin: 0;
-  /* stylelint-disable-next-line property-layout-mappings -- Vite's target browsers lack overflow-inline */
-  overflow-x: auto;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  white-space: pre;
-  background: var(--color-layer-1);
-  border: var(--border-width) solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
-}
-
 /* Cancel and Save under the editor, at its end, side by side. */
 .actions {
   display: flex;

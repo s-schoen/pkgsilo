@@ -8,6 +8,7 @@ import { getListPoliciesMockHandler } from "@/api/gen/client/policies/policies.m
 import { toastQueue } from "@/components/ui/toast";
 import { policyNameSchema, policySourceSchema } from "@/features/policies/utils/policy-schema.ts";
 import { m } from "@/paraglide/messages.js";
+import { codeEditorText } from "@/test/code-editor.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
@@ -69,8 +70,9 @@ async function findName() {
   return screen.findByRole("textbox", { name: m.policyName() });
 }
 
-function getSource() {
-  return screen.getByRole("textbox", { name: m.policySource() });
+// The form loads the editor's code lazily, so the editor shows after the name.
+async function findSource() {
+  return screen.findByRole("textbox", { name: m.policySource() });
 }
 
 describe("/policies/new", () => {
@@ -85,7 +87,7 @@ describe("/policies/new", () => {
     const name = await findName();
     expect(name).toHaveAttribute("placeholder", m.policyName());
     expect(name).toHaveValue("");
-    expect(getSource()).toHaveValue("");
+    expect(codeEditorText(await findSource())).toBe("");
     expect(screen.getByRole("heading", { level: 1, name: m.policyNew() })).toBeInTheDocument();
     const breadcrumbs = screen.getByRole("navigation", { name: m.breadcrumbs() });
     expect(within(breadcrumbs).getByRole("link", { name: m.policies() })).toHaveAttribute(
@@ -120,7 +122,7 @@ describe("/policies/new", () => {
 
     await user.type(await findName(), "writers");
     // user.type reads braces and brackets as keys: paste the Cedar as it is.
-    await user.click(getSource());
+    await user.click(await findSource());
     await user.paste(source);
     const create = screen.getByRole("button", { name: m.policyCreate() });
     await user.click(create);
@@ -129,7 +131,9 @@ describe("/policies/new", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "writers" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/policies/${created}`);
     expect(screen.getByText(m.policyCreated({ name: "writers" }))).toBeInTheDocument();
-    expect(screen.getByText(source)).toBeInTheDocument();
+    const saved = await findSource();
+    expect(saved).toHaveAttribute("aria-readonly", "true");
+    expect(codeEditorText(saved)).toBe(source);
     expect(bodies).toEqual([{ name: "writers", source }]);
 
     // The create page is gone from the history: Back leads to the page before it.
@@ -146,7 +150,7 @@ describe("/policies/new", () => {
     const { router } = renderRoute("/policies/new");
 
     await user.type(await findName(), "writers");
-    await user.click(getSource());
+    await user.click(await findSource());
     await user.paste(source);
     await user.click(screen.getByRole("button", { name: m.policyCreate() }));
 
@@ -164,7 +168,7 @@ describe("/policies/new", () => {
     const name = await findName();
     await user.type(name, " ");
     // A field shows its error once the user has left it.
-    await user.click(getSource());
+    await user.click(await findSource());
     await user.click(screen.getByRole("button", { name: m.policyCreate() }));
 
     const alerts = screen.getAllByRole("alert");
@@ -173,7 +177,7 @@ describe("/policies/new", () => {
       policySourceSchema.safeParse("").error?.issues[0]?.message,
     ]);
     expect(name).toBeInvalid();
-    expect(getSource()).toBeInvalid();
+    expect(await findSource()).toBeInvalid();
     expect(screen.getByRole("button", { name: m.policyCreate() })).toBeDisabled();
     expect(bodies).toEqual([]);
   });
@@ -188,7 +192,7 @@ describe("/policies/new", () => {
     const { router } = renderRoute("/policies/new");
 
     const name = await findName();
-    await user.click(getSource());
+    await user.click(await findSource());
     await user.paste(source);
     await user.type(name, "readers{Enter}");
 
@@ -219,7 +223,7 @@ describe("/policies/new", () => {
     const { router } = renderRoute("/policies/new");
 
     await user.type(await findName(), "writers");
-    const sourceField = getSource();
+    const sourceField = await findSource();
     await user.click(sourceField);
     await user.paste(source);
     await user.click(screen.getByRole("button", { name: m.policyCreate() }));
@@ -228,10 +232,11 @@ describe("/policies/new", () => {
       m.policySourceInvalidReason({ reason }),
     );
     expect(sourceField).toBeInvalid();
-    expect(sourceField).toHaveValue(source);
+    expect(codeEditorText(sourceField)).toBe(source);
     expect(router.state.location.pathname).toBe("/policies/new");
 
-    await user.type(sourceField, " ");
+    await user.click(sourceField);
+    await user.keyboard(" ");
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -246,13 +251,13 @@ describe("/policies/new", () => {
     const { router } = renderRoute("/policies/new");
 
     await user.type(await findName(), "writers");
-    await user.click(getSource());
+    await user.click(await findSource());
     await user.paste(source);
     await user.click(screen.getByRole("button", { name: m.policyCreate() }));
 
     expect(await screen.findByText(m.policyCreateForbidden())).toBeInTheDocument();
     expect(await findName()).toHaveValue("writers");
-    expect(getSource()).toHaveValue(source);
+    expect(codeEditorText(await findSource())).toBe(source);
     expect(router.state.location.pathname).toBe("/policies/new");
   });
 
