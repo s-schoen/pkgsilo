@@ -19,7 +19,7 @@ function SourceForm(props: ComponentProps<typeof CodeEditor>) {
 
   return (
     <>
-      <form.AppField name="source">{(field) => <field.CodeEditor {...props} />}</form.AppField>
+      <form.AppField name="source">{() => <CodeEditor {...props} />}</form.AppField>
       <form.Subscribe selector={(state) => state.values.source}>
         {(source) => <output>{source}</output>}
       </form.Subscribe>

@@ -124,7 +124,6 @@ async function findName() {
   return screen.findByRole("textbox", { name: m.policyName() });
 }
 
-// The form loads the editor's code lazily, so the editor shows after the name.
 async function findSource() {
   return screen.findByRole("textbox", { name: m.policySource() });
 }

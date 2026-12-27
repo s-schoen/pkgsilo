@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { VisuallyHidden } from "react-aria-components/VisuallyHidden";
 
+import { CodeEditor } from "@/components/form/code-editor.tsx";
 import { useAppForm } from "@/components/form/use-app-form.ts";
 import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
@@ -73,13 +74,9 @@ export function NewPolicyPage() {
   const insert = (policy: PolicyTemplateResult) => {
     const source = form.getFieldValue("source");
     const added = textToAppend(source, policy.source);
-    // Through the editor, so that undo takes the insert back. Without one, its code hasn't loaded yet.
-    if (editor.current) {
-      editor.current.append(added);
-      editor.current.focus();
-    } else {
-      form.setFieldValue("source", source + added);
-    }
+    // Through the editor, so that undo takes the insert back.
+    editor.current?.append(added);
+    editor.current?.focus();
     if (form.getFieldValue("name") === "") {
       form.setFieldValue("name", policy.name);
     }
@@ -139,8 +136,8 @@ export function NewPolicyPage() {
               </Button>
             </div>
             <form.AppField name="source">
-              {(field) => (
-                <field.CodeEditor
+              {() => (
+                <CodeEditor
                   ref={editor}
                   label={m.policySource()}
                   isLabelHidden

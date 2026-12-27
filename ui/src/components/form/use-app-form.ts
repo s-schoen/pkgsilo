@@ -2,7 +2,6 @@ import { createFormHook } from "@tanstack/react-form";
 
 import { CheckboxGroup } from "@/components/form/checkbox-group.tsx";
 import { Checkbox } from "@/components/form/checkbox.tsx";
-import { CodeEditor } from "@/components/form/code-editor.tsx";
 import { ComboBox } from "@/components/form/combo-box.tsx";
 import { DatePicker } from "@/components/form/date-picker.tsx";
 import { FileField } from "@/components/form/file-field.tsx";
@@ -20,14 +19,14 @@ import { TextField } from "@/components/form/text-field.tsx";
 
 // The form hook of the UI: useAppForm takes the options of TanStack Form's useForm, and its form
 // renders the components below bound to a field (form.AppField) or to the form (form.AppForm).
-// withForm splits a form into components. Register a new field or form component here.
+// withForm splits a form into components. Register a new field or form component here,
+// except one with a large library that few forms need, as CodeEditor (code-editor.tsx).
 export const { useAppForm, withForm } = createFormHook({
   fieldContext,
   formContext,
   fieldComponents: {
     TextField,
     TextArea,
-    CodeEditor,
     PasswordField,
     NumberField,
     InlineTextField,
