@@ -3,10 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { getListGroupsMockHandler } from "@/api/gen/client/groups/groups.msw.ts";
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { getListPoliciesMockHandler } from "@/api/gen/client/policies/policies.msw.ts";
+import {
+  getListRepositoriesMockHandler,
+  getListRepositoryDistributionsMockHandler,
+} from "@/api/gen/client/repositories/repositories.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { policyNameSchema, policySourceSchema } from "@/features/policies/utils/policy-schema.ts";
+import { fillPolicyTemplate } from "@/features/policies/utils/policy-templates.ts";
 import { m } from "@/paraglide/messages.js";
 import { codeEditorText } from "@/test/code-editor.ts";
 import { renderRoute } from "@/test/render-route.tsx";
@@ -64,6 +70,54 @@ function createProblem(status: number, type: string, title: string, detail?: str
       { status, headers: { "Content-Type": "application/problem+json" } },
     ),
   );
+}
+
+const repository = { id: "00000000-0000-4000-8000-000000000401", name: "internal" };
+
+// The Cedar and the name of the template that insertTemplate picks.
+const template = fillPolicyTemplate({
+  template: "pull",
+  principal: { type: "Identity", id: testIdentity.id, name: testIdentity.username },
+  repository,
+  distributions: ["stable"],
+});
+
+// The lists that the template dialog offers, on top of lists().
+function templateLists() {
+  const pagination = { offset: 0, limit: 100, nextOffset: null };
+  return [
+    getListGroupsMockHandler({ data: [], pagination }),
+    getListRepositoriesMockHandler({
+      data: [{ ...repository, allowedActions: ["repository:readDistributions"] }],
+      pagination,
+    }),
+    getListRepositoryDistributionsMockHandler({ data: [{ name: "stable" }], pagination }),
+  ];
+}
+
+// Opens the template dialog, fills in the pull template and inserts it.
+async function insertTemplate(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: m.policyTemplateUse() }));
+  const dialog = await screen.findByRole("dialog", { name: m.policyTemplateUse() });
+  await user.click(
+    within(dialog).getByRole("button", { name: new RegExp(`${m.policyTemplate()}$`) }),
+  );
+  await user.click(await screen.findByRole("option", { name: m.policyTemplatePull() }));
+  await user.type(
+    await screen.findByRole("combobox", { name: m.policyTemplatePrincipal() }),
+    testIdentity.username,
+  );
+  await user.click(await screen.findByRole("option", { name: /Ada Lovelace/ }));
+  await user.type(
+    await screen.findByRole("combobox", { name: m.policyTemplateRepository() }),
+    repository.name,
+  );
+  await user.click(await screen.findByRole("option", { name: repository.name }));
+  await user.click(await screen.findByRole("checkbox", { name: "stable" }));
+  await user.click(screen.getByRole("button", { name: m.policyTemplateInsert() }));
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 }
 
 async function findName() {
@@ -141,6 +195,67 @@ describe("/policies/new", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).not.toBe("/policies/new");
     });
+  });
+
+  it("creates a policy from a template", async () => {
+    const bodies: Array<CreatePolicyRequest> = [];
+    server.use(...signedIn(), ...lists(), ...templateLists(), createPolicy(bodies));
+    const user = userEvent.setup();
+    renderRoute("/policies/new");
+    const sourceField = await findSource();
+
+    await insertTemplate(user);
+
+    await waitFor(() => {
+      expect(sourceField).toHaveFocus();
+    });
+    expect(codeEditorText(sourceField)).toBe(template.source);
+    expect(await findName()).toHaveValue(template.name);
+    await user.click(screen.getByRole("button", { name: m.policyCreate() }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: template.name }),
+    ).toBeInTheDocument();
+    expect(bodies).toEqual([template]);
+  });
+
+  it("adds a template below the source and keeps the name, and undo takes it back", async () => {
+    server.use(...signedIn(), ...lists(), ...templateLists());
+    const user = userEvent.setup();
+    renderRoute("/policies/new");
+    await user.type(await findName(), "mine");
+    const sourceField = await findSource();
+    await user.click(sourceField);
+    await user.paste(source);
+
+    await insertTemplate(user);
+
+    await waitFor(() => {
+      expect(sourceField).toHaveFocus();
+    });
+    expect(codeEditorText(sourceField)).toBe(`${source}\n\n${template.source}`);
+    expect(await findName()).toHaveValue("mine");
+
+    await user.keyboard("{Control>}z{/Control}");
+    expect(codeEditorText(sourceField)).toBe(source);
+  });
+
+  it("changes nothing on Cancel in the template dialog", async () => {
+    server.use(...signedIn(), ...lists(), ...templateLists());
+    const user = userEvent.setup();
+    renderRoute("/policies/new");
+    const sourceField = await findSource();
+
+    const open = screen.getByRole("button", { name: m.policyTemplateUse() });
+    await user.click(open);
+    const dialog = await screen.findByRole("dialog", { name: m.policyTemplateUse() });
+    await user.click(within(dialog).getByRole("button", { name: m.cancel() }));
+
+    await waitFor(() => {
+      expect(open).toHaveFocus();
+    });
+    expect(codeEditorText(sourceField)).toBe("");
+    expect(await findName()).toHaveValue("");
   });
 
   it("goes to the policy's page with only its id", async () => {
