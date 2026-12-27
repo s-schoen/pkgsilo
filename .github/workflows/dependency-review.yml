@@ -1,0 +1,32 @@
+name: dependency review
+
+# Fails a pull request that adds a dependency with a known vulnerability, or with a license that doesn't let
+# pkgsilo stay MIT: Go modules, npm packages and GitHub Actions, as GitHub's dependency graph knows them.
+# .github/dependency-review-config.yml says what counts. What was there before the pull request never fails
+# it; govulncheck.yml and Renovate watch that.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs for pull requests from forks too, since it only reads.
+  #
+  # Under act, the commits of the pull request may not be on GitHub, which compares them, so every step is
+  # skipped there.
+  dependency-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # For the configuration.
+      - if: ${{ !env.ACT }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ !env.ACT }}
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          config-file: ./.github/dependency-review-config.yml
