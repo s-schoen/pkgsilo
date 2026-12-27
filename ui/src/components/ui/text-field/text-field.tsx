@@ -74,8 +74,7 @@ export function TextField({
 type TextAreaProps = FieldProps & {
   // The height in lines of text, which the user can drag larger.
   rows?: number;
-  // The font: default for prose, code for a text in the monospace font, as a policy's Cedar
-  // source.
+  // The font: default for prose, code for a text in the monospace font, as a signing key to import.
   variant?: "default" | "code";
   // Names the text area without showing the label, where the page shows its name already, as a
   // section's heading.
@@ -84,12 +83,13 @@ type TextAreaProps = FieldProps & {
   ref?: Ref<HTMLTextAreaElement>;
 };
 
-// Cedar's keywords and ids aren't words: the browser's spellcheck flags them, and a phone's keyboard
-// capitalizes and corrects them, which changes their meaning, since Cedar tells cases apart.
+// A key isn't made of words: the browser's spellcheck flags it, and a phone's keyboard capitalizes
+// and corrects it, which breaks it.
 const codeTextAreaProps = { spellCheck: false, autoCapitalize: "off", autoCorrect: "off" } as const;
 
-// A text input of several lines, with its label, such as a policy's source: the same props as
-// TextField, and rows for its height.
+// A text input of several lines, with its label, such as a description: the same props as TextField,
+// and rows for its height. For code with a language, such as a policy's source, use CodeEditor
+// (@/components/ui/code-editor).
 export function TextArea({
   label,
   description,
