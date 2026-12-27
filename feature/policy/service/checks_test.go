@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -214,5 +215,38 @@ func TestChecker_Anonymous(t *testing.T) {
 				assert.NoError(t, err)
 			}
 		})
+	}
+}
+
+// TestChecker_EditorFiles checks the sources that keep the web UI's editor in step with the checker: the UI's
+// test (ui/src/features/policies/utils/cedar-checks.test.ts) runs the editor's own check on the same files, so
+// that whatever the editor calls an error is one here.
+func TestChecker_EditorFiles(t *testing.T) {
+	t.Parallel()
+	schema, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "testdata", "schema.cedarschema"))
+	require.NoError(t, err)
+	checker, err := newChecker(string(schema))
+	require.NoError(t, err)
+
+	for directory, wantErr := range map[string]bool{"rejected": true, "saved": false} {
+		files, err := filepath.Glob(filepath.Join("..", "testdata", "editor", directory, "*.cedar"))
+		require.NoError(t, err)
+		require.NotEmpty(t, files)
+
+		for _, file := range files {
+			t.Run(directory+"/"+filepath.Base(file), func(t *testing.T) {
+				t.Parallel()
+				source, err := os.ReadFile(file)
+				require.NoError(t, err)
+
+				_, err = checker.check(string(source))
+				if wantErr {
+					var invalid *InvalidPolicyError
+					require.ErrorAs(t, err, &invalid)
+				} else {
+					require.NoError(t, err)
+				}
+			})
+		}
 	}
 }
