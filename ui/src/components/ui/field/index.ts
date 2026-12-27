@@ -2,3 +2,4 @@
 // @/components/ui/field.
 export { Description, FieldError, Label } from "@/components/ui/field/field.tsx";
 export { fieldClassName } from "@/components/ui/field/field-class-name.ts";
+export { fieldValidation } from "@/components/ui/field/field-validation.ts";
