@@ -1,0 +1,205 @@
+// Before the first editor mounts: it lets CodeMirror's CSS past the Content-Security-Policy.
+import "@/components/ui/code-editor/adopt-style-modules.ts";
+import CodeMirror, { EditorState, EditorView } from "@uiw/react-codemirror";
+import { useCallback, useId, useImperativeHandle, useMemo, useRef } from "react";
+import { FieldErrorContext } from "react-aria-components/FieldError";
+import { Group } from "react-aria-components/Group";
+import { LabelContext } from "react-aria-components/Label";
+import { Provider } from "react-aria-components/slots";
+import { TextContext } from "react-aria-components/Text";
+
+import { codeEditorTheme } from "@/components/ui/code-editor/code-editor-theme.ts";
+import {
+  Description,
+  FieldError,
+  Label,
+  fieldClassName,
+  fieldValidation,
+} from "@/components/ui/field";
+import { m } from "@/paraglide/messages.js";
+
+import type { BasicSetupOptions, Extension } from "@uiw/react-codemirror";
+import type { CSSProperties, Ref } from "react";
+
+import styles from "@/components/ui/code-editor/code-editor.module.css";
+
+// What a parent can do with the editor through its ref.
+export type CodeEditorHandle = {
+  focus: () => void;
+};
+
+type CodeEditorProps = {
+  // The name of the field, above the editor: a message.
+  label: string;
+  // Names the editor without showing the label, where the page shows its name already, as a
+  // section's heading.
+  isLabelHidden?: boolean;
+  // A hint below the editor.
+  description?: string;
+  // The error below the editor, shown while isInvalid is set.
+  errorMessage?: string;
+  isInvalid?: boolean;
+  // The keyboard still reaches and scrolls the text, which can be selected but not changed.
+  isReadOnly?: boolean;
+  value: string;
+  onChange?: (value: string) => void;
+  // When the editor loses the focus.
+  onBlur?: () => void;
+  // The extensions of CodeMirror that make up the language, such as its highlighting. Pass a
+  // constant: the editor configures itself again for another array.
+  extensions?: ReadonlyArray<Extension>;
+  // The height grows with the text from the fewest to the most lines, then the text scrolls. Without
+  // maxLines, it shows every line.
+  minLines?: number;
+  maxLines?: number;
+  // For a parent that focuses the editor.
+  ref?: Ref<CodeEditorHandle>;
+};
+
+const noExtensions: ReadonlyArray<Extension> = [];
+
+// Line numbers, bracket matching, and undo and redo, with the keys of an editor. The wrapper turns
+// everything on that isn't named here.
+const basicSetup: BasicSetupOptions = {
+  lineNumbers: true,
+  bracketMatching: true,
+  history: true,
+  historyKeymap: true,
+  defaultKeymap: true,
+  allowMultipleSelections: false,
+  autocompletion: false,
+  closeBrackets: false,
+  closeBracketsKeymap: false,
+  completionKeymap: false,
+  crosshairCursor: false,
+  // The browser draws the selection and the caret.
+  drawSelection: false,
+  dropCursor: false,
+  foldGutter: false,
+  foldKeymap: false,
+  highlightActiveLine: false,
+  highlightActiveLineGutter: false,
+  highlightSelectionMatches: false,
+  highlightSpecialChars: false,
+  indentOnInput: false,
+  lintKeymap: false,
+  rectangularSelection: false,
+  searchKeymap: false,
+  // Its colors are fixed: a language brings its own, from the tokens.
+  syntaxHighlighting: false,
+};
+
+// An editor for code, such as a policy's source, with the label, the description and the error of a
+// field: CodeMirror, with line numbers and the language that its extensions bring:
+// <CodeEditor label={m.policySource()} extensions={cedar} value={…} onChange={…} />.
+// Tab moves the focus on, as in every field, and long lines scroll. The browser doesn't check the
+// spelling of the text, or correct it: CodeMirror turns that off by itself. In a form of useAppForm,
+// use the field's CodeEditor (@/components/form), which binds it.
+//
+// The editor is no input but an element with the role textbox, so React Aria's TextField can't wrap
+// it: it provides the label, the description and the error with the contexts that a TextField
+// provides, and links them to the element itself.
+export function CodeEditor({
+  label,
+  isLabelHidden = false,
+  description,
+  errorMessage,
+  isInvalid = false,
+  isReadOnly = false,
+  value,
+  onChange,
+  onBlur,
+  extensions = noExtensions,
+  minLines = 4,
+  maxLines,
+  ref,
+}: CodeEditorProps) {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const descriptionId = `${id}-description`;
+  const errorId = `${id}-error`;
+
+  const view = useRef<EditorView>(null);
+  // CodeMirror's view comes after the first render, so an effect of the parent may focus it too early.
+  const focusOnceCreated = useRef(false);
+  const focus = useCallback(() => {
+    if (view.current) {
+      view.current.focus();
+    } else {
+      focusOnceCreated.current = true;
+    }
+  }, []);
+  useImperativeHandle(ref, () => ({ focus }), [focus]);
+
+  const describedBy = [description && descriptionId, isInvalid && errorId]
+    .filter(Boolean)
+    .join(" ");
+  const selectionDeleted = m.codeEditorSelectionDeleted();
+  const allExtensions = useMemo(
+    () => [
+      codeEditorTheme,
+      EditorView.contentAttributes.of({
+        // The element takes the focus without it, but axe doesn't know that: it would report a text
+        // that scrolls as out of the keyboard's reach.
+        tabindex: "0",
+        ...(isLabelHidden ? { "aria-label": label } : { "aria-labelledby": labelId }),
+        ...(describedBy ? { "aria-describedby": describedBy } : {}),
+        ...(isInvalid ? { "aria-invalid": "true" } : {}),
+      }),
+      // What CodeMirror announces to a screen reader.
+      EditorState.phrases.of({ "Selection deleted": selectionDeleted }),
+      ...extensions,
+    ],
+    [isLabelHidden, label, labelId, describedBy, isInvalid, selectionDeleted, extensions],
+  );
+
+  return (
+    <Provider
+      values={[
+        // A <label> focuses only an input, so the label is a <span> that focuses the editor itself.
+        [LabelContext, { id: labelId, elementType: "span", onClick: focus }],
+        [
+          TextContext,
+          { slots: { description: { id: descriptionId }, errorMessage: { id: errorId } } },
+        ],
+        [FieldErrorContext, fieldValidation(isInvalid, errorMessage)],
+      ]}
+    >
+      <div className={fieldClassName}>
+        {!isLabelHidden && <Label>{label}</Label>}
+        <Group
+          role="presentation"
+          isInvalid={isInvalid}
+          className={styles.group}
+          style={
+            {
+              "--code-editor-min-lines": minLines,
+              "--code-editor-max-lines": maxLines,
+            } as CSSProperties
+          }
+        >
+          <CodeMirror
+            className={styles.editor}
+            theme="none"
+            basicSetup={basicSetup}
+            indentWithTab={false}
+            extensions={allExtensions}
+            value={value}
+            onChange={onChange}
+            readOnly={isReadOnly}
+            onBlur={onBlur}
+            onCreateEditor={(created) => {
+              view.current = created;
+              if (focusOnceCreated.current) {
+                focusOnceCreated.current = false;
+                created.focus();
+              }
+            }}
+          />
+        </Group>
+        {description && <Description>{description}</Description>}
+        <FieldError>{errorMessage}</FieldError>
+      </div>
+    </Provider>
+  );
+}

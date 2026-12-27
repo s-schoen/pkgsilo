@@ -23,6 +23,9 @@ window.matchMedia = (media) => ({
   dispatchEvent: () => false,
 });
 
+// jsdom has no layout, so a Range has no boxes, which CodeMirror measures: it has none.
+Range.prototype.getClientRects = () => document.createElement("div").getClientRects();
+
 // zod's messages in English, as main.tsx sets them for jsdom's en-US. A test of another locale sets
 // it back after itself, since the setting is global.
 configureZodLocale("en");

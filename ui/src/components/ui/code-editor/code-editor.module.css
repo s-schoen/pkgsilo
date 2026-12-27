@@ -1,0 +1,41 @@
+/* The editor's box is that of a field: its border turns strong when hovered, and the accent with a
+   soft ring while the editor is focused, the danger color while invalid. React Aria sets the states
+   on the group. What's inside it takes its look from code-editor-theme.ts. */
+.group {
+  inline-size: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  outline: var(--focus-ring-width) solid transparent;
+  outline-offset: 0;
+  background: var(--color-layer-2);
+  border: var(--border-width) solid var(--color-border-field);
+  border-radius: var(--radius-control);
+  transition-timing-function: var(--ease-out);
+  transition-duration: var(--duration-normal);
+  transition-property: background-color, border-color, outline-color;
+
+  &[data-hovered] {
+    background: var(--color-layer-2-hovered);
+    border-color: var(--color-border-strong);
+  }
+
+  &[data-focus-within] {
+    outline-color: var(--color-focus-ring-field);
+    background: var(--color-layer-2);
+    border-color: var(--color-border-accent);
+  }
+
+  &[data-invalid] {
+    border-color: var(--color-border-danger);
+  }
+
+  &[data-invalid][data-focus-within] {
+    outline-color: var(--color-focus-ring-danger);
+  }
+}
+
+/* The line numbers inherit the box's fill through it. */
+.editor {
+  background: inherit;
+}
