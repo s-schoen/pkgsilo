@@ -59,6 +59,7 @@ A branch without a pull request gets no CI.
 ### Dependencies
 
 Add a dependency only when it saves more than it costs: prefer the standard library and what the project already uses, then maintained projects whose license lets pkgsilo stay MIT.
+The check `dependency-review` fails a pull request that adds a dependency with another license, or with a known vulnerability of moderate severity or higher; `.github/dependency-review-config.yml` lists the licenses it accepts.
 
 They come from the public registries of their ecosystems, and their versions are tracked in the repository:
 
