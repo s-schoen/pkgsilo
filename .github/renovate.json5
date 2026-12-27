@@ -40,11 +40,10 @@
   "minimumReleaseAge": "3 days",
   // Proposes only versions past the age, never a newer pending one.
   "internalChecksFilter": "strict",
-  // master has no required checks, so GitHub's auto-merge wouldn't wait for CI: Renovate merges
-  // itself once every check is green.
+  // GitHub's auto-merge waits only for the checks that master requires: Renovate merges itself
+  // once every check is green.
   "platformAutomerge": false,
-  // Pull requests, not branches: of the branches, only master gets test (PostgreSQL), and code
-  // scanning checks only pull requests.
+  // Pull requests, not branches: a branch without a pull request gets no CI.
   "automergeType": "pr",
   // Refreshes the transitive dependencies in the lockfiles of npm and pnpm, so that they get their
   // fixes too. Weekly (lockFileMaintenance has its own schedule by default), and merged by hand.

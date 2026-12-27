@@ -54,7 +54,7 @@ New or changed behaviour comes with automated tests in the same pull request, an
 | `task ui:test`    | the web UI's tests and stories                             | Node and pnpm; it downloads Chromium when needed |
 
 CI runs all of them on every pull request and on every commit to `master`, and once more before a release is published.
-A branch that is pushed to this repository without a pull request gets all but the tests that need a database.
+A branch without a pull request gets no CI.
 
 ### Dependencies
 

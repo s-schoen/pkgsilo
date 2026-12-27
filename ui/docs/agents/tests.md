@@ -3,7 +3,7 @@
 How to write the `*.test.ts(x)` files: the tests of hooks, routes, the client store and plain logic.
 
 `task ui:test` runs the tests and the stories once, with coverage; `task ui:test:watch` reruns them on every change.
-On every push, the CI job `ui-test` runs the tests (`task ui:test:unit`) and the job `ui-stories` runs the stories (`task ui:test:stories`).
+On every pull request and on `master`, the CI job `ui-test` runs the tests (`task ui:test:unit`) and the job `ui-stories` runs the stories (`task ui:test:stories`).
 Each job uploads its coverage and JUnit report from `ui/build/` to Codecov, which merges them.
 They run apart because the stories' Chromium would take the CPU that the tests' workers need.
 

@@ -332,7 +332,7 @@ tasks:
       - govulncheck ./...
 
   "ci:push":
-    desc: Run the push workflows locally with act
+    desc: Run the workflows of a push to master locally with act
     cmds:
       - task: act
         vars:

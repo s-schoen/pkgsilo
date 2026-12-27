@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs, runs, reinstalls, removes and purges the Debian package on this machine, and fails on the first thing that's
-# wrong. CI runs it on every push.
+# wrong. CI runs it on every pull request and on master.
 #
 # Run it as root on a machine to throw away, with a running systemd, curl, jq and openssl, since it leaves the
 # user, the configuration and the stored files behind:
