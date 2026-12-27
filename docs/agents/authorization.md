@@ -22,7 +22,7 @@ The API answers an `*authz.FieldsDeniedError` with `request.FieldsDeniedProblem`
 
 **Tags are a public contract.**
 The field actions are named after the `authz` tags, so renaming a tag renames an action that stored policies may name.
-`app/testdata/schema.cedarschema` pins the schema; a deliberate change rewrites it with `go test ./app -run TestSchema -update`.
+`app/testdata/schema.cedarschema` pins the schema, and `app/testdata/schema.json` the same in Cedar's JSON format, which the web UI is built with; a deliberate change rewrites both with `go test ./app -run TestSchema -update`.
 
 ## One object
 
@@ -113,7 +113,7 @@ So whatever a type or action declares, every resource and decision must carry.
   Every decision on it passes the values with `action.With(authz.Context{"distribution": name})`; a decision without exactly the declared members fails with an error.
   Other actions keep the empty context.
 
-`app/testdata/schema.cedarschema` shows the parents, attributes and contexts, so that a change to them is deliberate.
+`app/testdata/schema.cedarschema` and `app/testdata/schema.json` show the parents, attributes and contexts, so that a change to them is deliberate.
 `Decider.CanSome` ignores attributes and context, so the permissions endpoint can decide such actions without an object.
 
 ## The anonymous principal

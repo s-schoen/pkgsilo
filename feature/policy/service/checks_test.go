@@ -16,9 +16,10 @@ import (
 	"pkgsilo/core/authz"
 )
 
-// TestExperimentalCedarOnlyInChecks checks that checks.go and the Engine's CanSome are the only users of
-// cedar-go's x/exp packages, which may break at any time: no decision that enforces may depend on them.
-// CanSome's decisions are hints only, and its engine tests pin the behavior that it relies on.
+// TestExperimentalCedarOnlyInChecks checks that checks.go, the Engine's CanSome and the test that pins the
+// schema are the only users of cedar-go's x/exp packages, which may break at any time: no decision that
+// enforces may depend on them. CanSome's decisions are hints only, and its engine tests pin the behavior that
+// it relies on.
 func TestExperimentalCedarOnlyInChecks(t *testing.T) {
 	t.Parallel()
 	root, err := filepath.Abs("../../..")
@@ -46,7 +47,7 @@ func TestExperimentalCedarOnlyInChecks(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"core/authz/engine.go", "feature/policy/service/checks.go"}, importers)
+	assert.Equal(t, []string{"app/schema_test.go", "core/authz/engine.go", "feature/policy/service/checks.go"}, importers)
 }
 
 // importsExperimentalCedar reports whether the Go file at path imports any of cedar-go's x/exp packages.
