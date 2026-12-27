@@ -15,13 +15,13 @@ const UiCodeEditor = lazy(async () => {
 
 type CodeEditorProps = Pick<
   ComponentProps<typeof UiCodeEditorType>,
-  "label" | "isLabelHidden" | "description" | "extensions" | "minLines" | "maxLines"
+  "label" | "isLabelHidden" | "description" | "extensions" | "minLines" | "maxLines" | "ref"
 >;
 
 // The CodeEditor of the UI library, bound to a string field of useAppForm: render it with
 // <form.AppField name="…">{(field) => <field.CodeEditor label={m.…()} />}</form.AppField>.
 // It shows the field's errors once the user has left the field, or the form has been submitted.
-// The field shows once the editor's code has loaded.
+// The field shows once the editor's code has loaded, and only then sets its ref.
 export function CodeEditor(props: CodeEditorProps) {
   const field = useFieldContext<string>();
   const errors = useFieldErrors();
