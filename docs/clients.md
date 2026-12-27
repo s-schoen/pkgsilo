@@ -21,6 +21,21 @@ apt reads the component `main` of a distribution, which holds every package publ
 
 Package clients authenticate with HTTP Basic authentication: an API key is the password, and the username can be anything; the snippets use `token`.
 The key's identity needs `repository:pull` on the repository, for the distribution; the `administrators` policy grants it.
+For any other identity or group, create a policy: "Use a template" on the page of a new policy in the web UI writes it, with the template "Pull a private distribution".
+Over the API, send this source to `POST /api/v1/policies`:
+
+```cedar
+permit (
+  principal == Identity::"<identity id>",
+  action == Action::"repository:pull",
+  resource == Repository::"<repository id>"
+) when { context.distribution == "stable" };
+```
+
+- For the members of a group, use `principal in Group::"<group id>"`.
+- Leave out the `when` clause to permit every distribution of the repository, including future ones.
+- The policy doesn't let the identity see the repository in the web UI or the API.
+
 curl and scripts can send the key in `X-API-Key` instead.
 
 - apt, dnf and dnf5 send the credentials with every request.
@@ -111,6 +126,7 @@ Then `sudo zypper refresh`, which asks to trust the key; `--gpg-auto-import-keys
 
 A distribution is public when a policy permits the anonymous principal `repository:pull` on it.
 Clients then read it without credentials: leave out the credentials file, the `username` and `password` lines, `?credentials=` and curl's `-u`.
+The template "Make a distribution public" on the page of a new policy in the web UI writes that policy; over the API, send its source to `POST /api/v1/policies`:
 
 ```cedar
 permit (
