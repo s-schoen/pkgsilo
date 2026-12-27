@@ -56,52 +56,28 @@ const seededPolicies = Object.values(migrations).flatMap((sql) =>
   Array.from(sql.matchAll(/(?<=')(?:permit|forbid) [^']*;(?=')/g), (match) => match[0]),
 );
 
-const templates = [
-  `// Anyone may pull internal: stable
-permit (
-  principal == Anonymous::"anonymous",
-  action == Action::"repository:pull",
-  resource == Repository::"0198c5a2-0000-7000-8000-000000000001"
-) when { context.distribution == "stable" };`,
-  `// build-bot may publish to internal: stable
-permit (
-  principal == Identity::"0198c5a2-0000-7000-8000-000000000002",
-  action in [
-    Action::"repository:read",
-    Action::"repository:read:name",
-    Action::"repository:readDistributions"
-  ],
-  resource == Repository::"0198c5a2-0000-7000-8000-000000000001"
+// The pinned policies of the templates (policy-templates.test.ts).
+const templates = import.meta.glob<string>(
+  "../../../../../feature/policy/testdata/templates/*.cedar",
+  { query: "?raw", import: "default", eager: true },
 );
-
-permit (
-  principal == Identity::"0198c5a2-0000-7000-8000-000000000002",
-  action == Action::"package:create",
-  resource in Repository::"0198c5a2-0000-7000-8000-000000000001"
-);
-
-permit (
-  principal == Identity::"0198c5a2-0000-7000-8000-000000000002",
-  action == Action::"package:publish",
-  resource in Repository::"0198c5a2-0000-7000-8000-000000000001"
-) when { ["stable", "testing"].contains(context.distribution) };`,
-  `// members of servers may pull internal: all distributions
-permit (
-  principal in Group::"0198c5a2-0000-7000-8000-000000000003",
-  action == Action::"repository:pull",
-  resource == Repository::"0198c5a2-0000-7000-8000-000000000001"
-);`,
-];
 
 describe("cedarLanguage", () => {
   it("finds the seeded policies in the migrations", () => {
     expect(seededPolicies).toHaveLength(4);
   });
 
+  it("finds the pinned policies of the templates", () => {
+    expect(Object.keys(templates)).toHaveLength(15);
+  });
+
   it.each([
     ...fixedPolicies.map(({ name, source }) => [`the policy ${name}`, source]),
     ...seededPolicies.map((source, index) => [`the seeded policy ${index + 1}`, source]),
-    ...templates.map((source, index) => [`the template ${index + 1}`, source]),
+    ...Object.entries(templates).map(([path, source]) => [
+      `the template ${path.slice(path.lastIndexOf("/") + 1)}`,
+      source,
+    ]),
     ["every construct", everyConstruct],
     ["an empty source", ""],
   ])("parses %s", (_name, source = "") => {
