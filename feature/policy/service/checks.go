@@ -41,6 +41,9 @@ var referencedTypes = map[types.EntityType]string{groupType: "group", identityTy
 //
 // It uses cedar-go's x/exp packages, which may break at any time: they're used when a policy is saved, and
 // never to decide. TestExperimentalCedarOnlyInChecks lists their other users.
+//
+// The editor of the web UI has a check of its own (ui/src/features/policies/utils/cedar-checks.ts), whose
+// errors must all be errors here: a change of the rules may need a file in ../testdata/editor.
 type checker struct {
 	validator *validate.Validator
 	// attributes holds the names of the attributes that any entity type declares.
