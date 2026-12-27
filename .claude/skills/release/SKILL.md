@@ -162,6 +162,6 @@ gh run watch <run-id> --exit-status --compact
 If it fails, read its log with `gh run view <run-id> --log-failed` and follow "When it fails" in [workflow.md](workflow.md).
 Ask before you delete or push a tag again: the approval of step 5 was for this one.
 
-Done when `gh release view <tag>` shows two binaries, two debs and `checksums.txt`, no draft, and a pre-release only for a candidate.
+Done when `gh release view <tag>` shows two binaries, two debs, four SBOMs (`_linux_amd64.spdx.json`, `_linux_arm64.spdx.json`, `_ui.spdx.json` and `_all.spdx.json`) and `checksums.txt`, no draft, and a pre-release only for a candidate.
 Give the user the link.
 After a candidate, say what to try on it; after a stable version, offer to delete its candidates ("Delete a candidate" in [workflow.md](workflow.md)).

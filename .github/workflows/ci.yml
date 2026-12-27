@@ -82,7 +82,7 @@ jobs:
           go-version-file: go.mod
       - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
         with:
-          install_args: goreleaser node pnpm task
+          install_args: goreleaser node pnpm syft task
       - run: task release:snapshot
       # Installs the package on the runner, which has a running systemd, and act's container hasn't. The service
       # keeps retrying until the database is up, so nothing waits for it here.
