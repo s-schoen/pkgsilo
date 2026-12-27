@@ -26,10 +26,11 @@ const form = useAppForm({
 - `form.Form` renders React Aria's `<Form>`, which submits through `form.handleSubmit()` (Enter in a field too) and stacks the fields; its `validationBehavior` is `"aria"`, so the browser's own validation never blocks a submission.
 - The field components bind the fields of the UI library (`ui/docs/agents/components.md`): `TextField`, `TextArea`, `CodeEditor`, `PasswordField` (strings), `Checkbox`, `Switch` (booleans), `Select` and `ComboBox`, whose field holds the id of the picked option, or `null` while there's none.
   `NumberField`'s field holds the number, or `null` while it's empty; its `minValue`, `step` and `formatOptions` keep the user from entering another one, and its schema checks it all the same.
-  `CheckboxGroup`'s field holds the ids of the checked options, of the `items` it takes (`{ id, label }`); `FileField`'s holds the chosen `File`, or `null`, which its schema checks with `z.instanceof(File)`.
+  `CheckboxGroup`'s field holds the ids of the checked options, of the `items` it takes (`{ id, label }`), and its `onChange` replaces setting the field, for options that exclude each other; `FileField`'s holds the chosen `File`, or `null`, which its schema checks with `z.instanceof(File)`.
   React Aria has no file field: `FileField` wraps `FileTrigger`, and a test or story chooses the file with `userEvent.upload` on its hidden input, found by the label (`getByLabelText(label, { selector: "input" })`).
   `DatePicker`'s field holds the picked day, a `CalendarDate` of `@internationalized/date`, or `null`; its schema checks it with `z.instanceof(CalendarDate)`.
   `CodeEditor` loads its code once a form shows it, so that the other forms don't load CodeMirror: a test or story finds it with `findByRole("textbox", { name })`.
+  A parent adds text to it or focuses it through its `ref` (`CodeEditorHandle`), as the template dialog of a new policy does: setting the field's value replaces the whole text for the editor.
   It's no input, so check its text through the form's value or its content: `toHaveValue` doesn't work on it.
   `Select` and `ComboBox` take `items` and render each as a `ListBoxItem` (`@/components/ui/list-box`), as the UI library's do.
 - `InlineTextField` edits a string in place, as a details page's title or a sidebar's value: the form holds the value while the user edits it, and is never submitted, since the field saves itself through its `onSave`.
