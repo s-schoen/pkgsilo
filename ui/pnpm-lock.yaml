@@ -11,12 +11,21 @@ importers:
 
   .:
     dependencies:
+      '@codemirror/language':
+        specifier: 6.13.1
+        version: 6.13.1
       '@fontsource-variable/inter':
         specifier: 5.3.2
         version: 5.3.2
       '@internationalized/date':
         specifier: 3.12.4
         version: 3.12.4
+      '@lezer/highlight':
+        specifier: 1.2.5
+        version: 1.2.5
+      '@lezer/lr':
+        specifier: 1.4.14
+        version: 1.4.14
       '@tabler/icons-react':
         specifier: 3.59.0
         version: 3.59.0(react@19.3.1)
@@ -69,6 +78,9 @@ importers:
       '@inlang/plugin-message-format':
         specifier: 4.6.4
         version: 4.6.4
+      '@lezer/generator':
+        specifier: 1.8.1
+        version: 1.8.1
       '@react-aria/optimize-locales-plugin':
         specifier: 2.1.1
         version: 2.1.1
@@ -814,6 +826,10 @@ packages:
 
   '@lezer/common@1.5.7':
     resolution: {integrity: sha512-3+3PN+M/3xSjrlQz8/wBPOl+JYGJ+G37ZszHfnhphFwj41qPUPxsz4WEic3ZyVpL23rX1qefaGqz0lA7jGUqwg==}
+
+  '@lezer/generator@1.8.1':
+    resolution: {integrity: sha512-7q7szXqT7EPTs6SODBl58Qoz/4OrhNvm5pW4lbu1ZDnG5e0nn7drLzeN9Nxkm8j/1iMs5QZ9j3i4SV+W4Z6SQA==}
+    hasBin: true
 
   '@lezer/highlight@1.2.5':
     resolution: {integrity: sha512-O1GMVKgtf5YspFaRzpmqkVgMtIk2HG9uMAbH6wdAIdNh3TVzCsch/+cRi+6l2//UGDKe6NB9BW3cvuR5ezMQ0w==}
@@ -5392,6 +5408,11 @@ snapshots:
       solid-js: 1.9.21
 
   '@lezer/common@1.5.7': {}
+
+  '@lezer/generator@1.8.1':
+    dependencies:
+      '@lezer/common': 1.5.7
+      '@lezer/lr': 1.4.14
 
   '@lezer/highlight@1.2.5':
     dependencies:

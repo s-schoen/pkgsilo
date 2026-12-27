@@ -81,6 +81,18 @@ How to build a component of the UI library, style it with a CSS module and the t
 - That stylesheet comes after the UI's, so a CSS module loses against CodeMirror's own rules: style what's inside the editor in `code-editor-theme.ts`, with the tokens, and only its box in the CSS module.
 - The wrapper turns on every extension that `basicSetup` doesn't name: after an upgrade, check its options for new ones.
 - A language is a constant array of extensions, passed as `extensions`.
+  It imports what it needs from `@codemirror/language` and `@lezer/highlight`, in the feature that it belongs to.
+- Its colors are the `--color-syntax-*` tokens: a `tagHighlighter` maps the tags of the syntax to the classes of a CSS module, since a `HighlightStyle` would write the CSS in TypeScript, where stylelint doesn't check it.
+
+Cedar, the language of policies, is in `src/features/policies/`, and `CedarEditor` (`components/cedar-editor.tsx`) is the `CodeEditor` with it.
+
+- `utils/cedar.grammar` is its grammar, for Lezer.
+  The plugin of `@lezer/generator` in `vite.config.ts` compiles it when a module imports it, for the app, Storybook and the tests, so there's no generated file; `src/grammar.d.ts` types the import.
+  A conflict in the grammar fails that import with the generator's message.
+- `utils/cedar-language.ts` puts the tags on the grammar's nodes, and `components/cedar-extensions.ts` the colors on the tags.
+- The grammar follows cedar-go, which parses the policies on the server, but takes the words of the language, such as `action`, for no name of an attribute, so that an unfinished statement doesn't swallow the next one.
+  An attribute of the server's schema with such a name needs a change there.
+- `utils/cedar-syntax.cedar` has every construct of the syntax, for the tests and the stories: add a new one there.
 
 A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.
 

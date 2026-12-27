@@ -1,0 +1,144 @@
+// The grammar of Cedar policies, for the editor: Lezer's generator compiles it into the parser that
+// cedar-language.ts imports (its plugin is in vite.config.ts). A node's name is what the
+// highlighting there, and later a completion, refers to.
+//
+// It follows what the server accepts, which is what cedar-go parses, and is laxer where that makes no
+// difference to the editor: it knows no function's name, for one.
+
+@precedence {
+  unary,
+  times @left,
+  plus @left,
+  isIn,
+  relation @left,
+  and @left,
+  or @left
+}
+
+@top Policies { Policy* }
+
+@skip { whitespace | LineComment | BlockComment }
+
+Policy {
+  Annotation*
+  (word<"permit"> | word<"forbid">)
+  Scope
+  Condition*
+  ";"
+}
+
+Annotation { "@" AnnotationName ("(" String ")")? }
+
+// The one name that may be any word.
+AnnotationName {
+  identifier |
+  word<"permit"> | word<"forbid"> | word<"when"> | word<"unless"> |
+  word<"principal"> | word<"action"> | word<"resource"> | word<"context"> |
+  word<"in"> | word<"is"> | word<"has"> | word<"like"> |
+  word<"if"> | word<"then"> | word<"else"> | word<"true"> | word<"false">
+}
+
+Scope {
+  "("
+  PrincipalScope { word<"principal"> scopeTest? } ","
+  ActionScope { word<"action"> actionTest? } ","
+  ResourceScope { word<"resource"> scopeTest? } ","?
+  ")"
+}
+
+scopeTest {
+  CompareOp<"=="> Entity |
+  word<"in"> Entity |
+  word<"is"> typePath (word<"in"> Entity)?
+}
+
+actionTest {
+  CompareOp<"=="> Entity |
+  word<"in"> (Entity | EntityList { "[" list<Entity> "]" })
+}
+
+Condition { (word<"when"> | word<"unless">) "{" expression "}" }
+
+expression[@isGroup=Expression] { IfExpression | operand }
+
+IfExpression {
+  word<"if"> expression word<"then"> expression word<"else"> expression
+}
+
+operand[@isGroup=Expression] {
+  primary |
+  UnaryExpression { !unary (LogicOp<"!"> | ArithOp<"-">) operand } |
+  BinaryExpression {
+    operand !times ArithOp<"*"> operand |
+    operand !plus ArithOp<"+" | "-"> operand |
+    operand !relation (CompareOp<"==" | "!=" | "<" | "<=" | ">" | ">="> | word<"in">) operand |
+    operand !and LogicOp<"&&"> operand |
+    operand !or LogicOp<"||"> operand
+  } |
+  HasExpression { operand !relation word<"has"> (AttributeName ("." AttributeName)* | String) } |
+  LikeExpression { operand !relation word<"like"> String } |
+  IsExpression { operand !relation word<"is"> typePath (!isIn word<"in"> operand)? }
+}
+
+primary[@isGroup=Expression] {
+  Number |
+  String |
+  Boolean { word<"true"> | word<"false"> } |
+  word<"principal"> |
+  word<"action"> |
+  word<"resource"> |
+  word<"context"> |
+  Entity |
+  FunctionCall { FunctionName { identifier } Arguments } |
+  MethodCall { primary "." MethodName { identifier } Arguments } |
+  MemberExpression { primary ("." AttributeName | "[" String "]") } |
+  Parenthesized { "(" expression ")" } |
+  Set { "[" list<expression> "]" } |
+  Record { "{" list<RecordEntry { (AttributeName | String) ":" expression }> "}" }
+}
+
+Arguments { "(" list<expression> ")" }
+
+AttributeName { identifier }
+
+// An entity, such as Action::"read". Each part of a type with a namespace is a TypeName.
+Entity { (TypeName "::")+ String }
+
+typePath { TypeName ("::" TypeName)* }
+
+TypeName { identifier }
+
+// Elements between commas, maybe with one after the last.
+list<element> { (element ("," element)* ","?)? }
+
+// A word with a meaning of its own, which is no name but an annotation's. Cedar reserves only some of
+// them, and allows an attribute named action, for one. The server's schema has no such name, and
+// leaving them out lets the parser find the statement after an unfinished one: after "resource.", its
+// permit would pass for an attribute.
+word<text> { @specialize[@name={text}]<identifier, text> }
+
+@tokens {
+  whitespace { $[ \t\r\n]+ }
+
+  LineComment { "//" ![\n]* }
+
+  // Cedar itself has no such comment, but the server accepts it. One that isn't closed runs to the
+  // end.
+  BlockComment { "/*" (![*] | "*"+ ![*/])* ("*"+ "/")? }
+
+  identifier { $[a-zA-Z_] $[a-zA-Z0-9_]* }
+
+  Number { $[0-9]+ }
+
+  // One that isn't closed ends with its line, so that it doesn't swallow the rest.
+  String { '"' (![\\\n"] | "\\" ![\n])* '"'? }
+
+  CompareOp<op> { op }
+  LogicOp<op> { op }
+  ArithOp<op> { op }
+
+  "(" ")" "[" "]" "{" "}"
+  "." "," ";" ":" "::" "@"
+}
+
+@detectDelim
