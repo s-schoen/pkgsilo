@@ -6,7 +6,7 @@ import {
 import {
   distinct,
   expressionTypes,
-  memberName,
+  isContextDistribution,
   membersOf,
   namedRepositories,
   possibleRequests,
@@ -382,11 +382,7 @@ function expectedInString(string: CedarNode, source: string): CedarExpected {
     return expectedId(parent, source, "id") ?? { kind: "string" };
   }
   const other = unwrapped(counterpart(parent, source, string.from)?.other ?? null);
-  const isDistribution =
-    other?.name === "MemberExpression" &&
-    unwrapped(other.firstChild)?.name === "context" &&
-    memberName(other, source) === "distribution";
-  return isDistribution
+  return isContextDistribution(other, source)
     ? { kind: "distribution", repositories: namedRepositories(statementOf(string), source) }
     : { kind: "string" };
 }

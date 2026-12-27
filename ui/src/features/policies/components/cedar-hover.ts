@@ -26,13 +26,19 @@ export function cedarHover(
   const objects = cedarObjectsData.read(state);
 
   let found = entityAt(tree, source, position, side);
+  // While the user edits, an unknown object has a warning on its ID, whose message shows there.
+  const hasWarning =
+    !state.readOnly &&
+    found !== undefined &&
+    findCedarObject(objects, found.entity) === "unknown" &&
+    position >= found.to - `"${found.entity.id}"`.length;
   if (found === undefined && side === 1) {
     const before = entityAt(tree, source, position, -1);
     if (before?.to === position && cedarEntityHint(objects, before.entity) !== undefined) {
       found = before;
     }
   }
-  const content = found && entityInfo(objects, found.entity);
+  const content = found && !hasWarning && entityInfo(objects, found.entity);
   return found && content ? { from: found.from, to: found.to, content } : undefined;
 }
 

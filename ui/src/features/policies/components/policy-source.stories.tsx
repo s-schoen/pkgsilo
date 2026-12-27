@@ -6,7 +6,7 @@ import { InlineEditError } from "@/components/ui/inline-edit";
 import { PolicySource } from "@/features/policies/components/policy-source.tsx";
 import { policySourceSchema } from "@/features/policies/utils/policy-schema.ts";
 import { m } from "@/paraglide/messages.js";
-import { codeEditorText } from "@/test/code-editor.ts";
+import { codeEditorProblemTexts, codeEditorText } from "@/test/code-editor.ts";
 import { permissions, signedIn } from "@/test/session.ts";
 
 const source = `permit (
@@ -216,6 +216,24 @@ export const ServerError = meta.story({
     await expect(editor).toBeInvalid();
     await expect(editor).toHaveAccessibleDescription(text.serverError);
     await expect(codeEditorText(editor)).toBe(source + text.added);
+  },
+});
+
+// The editor's own check never keeps the source from the server, which decides.
+export const SavingWithProblem = meta.story({
+  args: { canEdit: true },
+  play: async ({ args, canvas, userEvent }) => {
+    const added = "\nforbid (principal, action);";
+    await userEvent.click(await canvas.findByRole("button", { name: m.policySourceEdit() }));
+    await userEvent.keyboard(keys.end);
+    await userEvent.paste(added);
+    const editor = canvas.getByRole("textbox", { name: m.policySource() });
+    await waitFor(() => expect(codeEditorProblemTexts(editor, "error")).toEqual([")"]), {
+      timeout: 4000,
+    });
+
+    await userEvent.click(canvas.getByRole("button", { name: m.policySourceSave() }));
+    await expect(args.onSave).toHaveBeenCalledWith(source + added);
   },
 });
 

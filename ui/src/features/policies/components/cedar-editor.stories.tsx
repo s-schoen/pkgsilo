@@ -7,7 +7,12 @@ import { CedarEditor } from "@/features/policies/components/cedar-editor.tsx";
 import { describeCedarAction } from "@/features/policies/utils/cedar-action-description.ts";
 import everyConstruct from "@/features/policies/utils/cedar-syntax.cedar?raw";
 import { m } from "@/paraglide/messages.js";
-import { codeEditorHintTexts, codeEditorPointer, codeEditorText } from "@/test/code-editor.ts";
+import {
+  codeEditorHintTexts,
+  codeEditorPointer,
+  codeEditorProblemTexts,
+  codeEditorText,
+} from "@/test/code-editor.ts";
 import { permissions, signedIn } from "@/test/session.ts";
 
 import type { ComponentProps } from "react";
@@ -120,6 +125,13 @@ const meta = preview.meta({
       list("signing-keys", [releases]),
       list("policies", [auditing]),
     );
+  },
+  // Most sources here have a problem, whose underline comes once the play function has paused. The accessibility
+  // check, which runs after this, fails if the text changes under it.
+  afterEach: async ({ args }) => {
+    if (args.isReadOnly !== true) {
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+    }
   },
   // The app has loaded the permissions before the editor renders.
   render: (args) => (
@@ -503,5 +515,73 @@ export const HoveringUnknownObject = meta.story({
     await userEvent.pointer(codeEditorPointer(editor, deletedId));
 
     await expect(await screen.findByRole("tooltip")).toHaveTextContent(m.cedarObjectUnknownInfo());
+  },
+});
+
+// What the server rejects is an error, and what it saves without it ever matching, or what the editor can't
+// confirm, a warning. F8 shows the message of the first one.
+export const Problems = meta.story({
+  args: {
+    value: `permit (principal, action == Action::"read", resource);
+
+forbid (principal, action == Action::"repository:pull", resource == Repository::"${internal.id}")
+when { context.distribution == "stabel" && principal != Identity::"${deletedId}" };`,
+    minLines: 16,
+  },
+  beforeEach: ({ msw }) => {
+    msw.use(list(`repositories/${internal.id}/distributions`, [{ name: "stable" }]));
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(
+      async () => {
+        await expect(codeEditorProblemTexts(editor, "error").join("")).toBe(
+          'action == Action::"read"',
+        );
+        await expect(codeEditorProblemTexts(editor, "warning")).toEqual([
+          '"stabel"',
+          `"${deletedId}"`,
+        ]);
+      },
+      { timeout: 4000 },
+    );
+
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}{Home}{/Control}{F8}");
+    await expect(await screen.findByText(m.cedarCheckGroupInScope({ id: "read" }))).toBeVisible();
+  },
+});
+
+// The warning about an unknown object takes the place of what the tooltip tells about it otherwise.
+export const HoveringWarning = meta.story({
+  args: {
+    value: `permit (principal == Identity::"${deletedId}", action, resource);`,
+    minLines: 16,
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(
+      () => expect(codeEditorProblemTexts(editor, "warning")).toEqual([`"${deletedId}"`]),
+      { timeout: 4000 },
+    );
+    await userEvent.pointer(codeEditorPointer(editor, deletedId));
+
+    await expect(await screen.findByText(m.cedarObjectUnknownInfo())).toBeVisible();
+    await expect(screen.getByText(m.codeEditorWarning())).toBeVisible();
+  },
+});
+
+// Without the permission to list a type, nothing is said about its objects.
+export const NoProblemsOfHiddenTypes = meta.story({
+  args: { value: `forbid (principal == Identity::"${deletedId}", action, resource is Repo);` },
+  beforeEach: ({ msw }) => {
+    msw.use(permissions(["group:read"]));
+  },
+  play: async ({ args, canvas }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(() => expect(codeEditorProblemTexts(editor, "error")).toEqual(["Repo"]), {
+      timeout: 4000,
+    });
+    await expect(codeEditorProblemTexts(editor, "warning")).toEqual([]);
   },
 });

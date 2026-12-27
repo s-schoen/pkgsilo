@@ -1,7 +1,12 @@
-import { indentService, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import {
+  ensureSyntaxTree,
+  indentService,
+  syntaxHighlighting,
+  syntaxTree,
+} from "@codemirror/language";
 import { tagHighlighter, tags } from "@lezer/highlight";
 
-import { codeEditorHints, codeEditorHover } from "@/components/ui/code-editor";
+import { codeEditorHints, codeEditorHover, codeEditorProblems } from "@/components/ui/code-editor";
 import {
   cedarCompletions,
   cedarLateCompletions,
@@ -11,13 +16,21 @@ import {
   cedarDistributionsData,
   cedarObjectsData,
 } from "@/features/policies/components/cedar-objects-data.ts";
+import {
+  cedarDistributionProblems,
+  cedarProblems,
+} from "@/features/policies/utils/cedar-checks.ts";
 import { cedarLanguage } from "@/features/policies/utils/cedar-language.ts";
 import { cedarNameHints } from "@/features/policies/utils/cedar-objects.ts";
 
 import styles from "@/features/policies/components/cedar-extensions.module.css";
 
-// Cedar for a CodeEditor, as its extensions: the language, its suggestions, its colors, its tooltips and
-// the names of the objects, which useCedarObjects loads: use useCedarEditor, which brings both.
+// The most milliseconds that the parser takes for a check. A source that the server accepts is far smaller
+// than what it parses until then.
+const parseTimeout = 200;
+
+// Cedar for a CodeEditor, as its extensions: the language, its suggestions, its colors, its tooltips, its
+// checks and the names of the objects, which useCedarObjects loads: use useCedarEditor, which brings both.
 export const cedarExtensions = [
   cedarLanguage,
   cedarLanguage.data.of({ autocomplete: cedarCompletions }),
@@ -37,6 +50,23 @@ export const cedarExtensions = [
     cedarNameHints(syntaxTree(state), state.doc.toString(), cedarObjectsData.read(state)),
   ),
   codeEditorHover(cedarHover),
+  codeEditorProblems(
+    (state) => {
+      const tree = ensureSyntaxTree(state, state.doc.length, parseTimeout);
+      return tree ? cedarProblems(tree, state.doc.toString(), cedarObjectsData.read(state)) : [];
+    },
+    [cedarObjectsData],
+  ),
+  // On its own, since it may have to load the distributions first.
+  codeEditorProblems(
+    (state) => {
+      const tree = ensureSyntaxTree(state, state.doc.length, parseTimeout);
+      return tree
+        ? cedarDistributionProblems(tree, state.doc.toString(), cedarDistributionsData.read(state))
+        : [];
+    },
+    [cedarDistributionsData],
+  ),
   // A new line starts below the text of the last one, as without a language. The grammar says nothing
   // about indentation, and CodeMirror would guess it from the brackets, wrongly inside a condition.
   indentService.of(() => null),

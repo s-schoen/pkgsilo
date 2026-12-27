@@ -94,12 +94,20 @@ primary[@isGroup=Expression] {
   MemberExpression { primary ("." AttributeName | "[" String "]") } |
   Parenthesized { "(" expression ")" } |
   Set { "[" list<expression> "]" } |
-  Record { "{" list<RecordEntry { (AttributeName | String) ":" expression }> "}" }
+  Record { "{" list<RecordEntry { (RecordKey | String) ":" expression }> "}" }
 }
 
 Arguments { "(" list<expression> ")" }
 
 AttributeName { identifier }
+
+// Unlike an attribute's name, it may be one of the words that Cedar doesn't reserve: no statement can
+// follow a brace or a comma, so an unfinished record doesn't swallow the next one.
+RecordKey {
+  identifier |
+  word<"permit"> | word<"forbid"> | word<"when"> | word<"unless"> |
+  word<"principal"> | word<"action"> | word<"resource"> | word<"context">
+}
 
 // An entity, such as Action::"read". Each part of a type with a namespace is a TypeName.
 Entity { (TypeName "::")+ String }
@@ -123,7 +131,7 @@ word<text> { @specialize[@name={text}]<identifier, text> }
   LineComment { "//" ![\n]* }
 
   // Cedar itself has no such comment, but the server accepts it. One that isn't closed runs to the
-  // end.
+  // end; the server rejects it, and cedar-checks.ts reports it.
   BlockComment { "/*" (![*] | "*"+ ![*/])* ("*"+ "/")? }
 
   identifier { $[a-zA-Z_] $[a-zA-Z0-9_]* }

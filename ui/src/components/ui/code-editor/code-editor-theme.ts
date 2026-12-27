@@ -83,6 +83,31 @@ export const codeEditorTheme = EditorView.theme({
   "& .cm-tooltip-section:not(:first-child)": {
     borderTop: "var(--border-width) solid var(--color-border-subtle)",
   },
+  // The underlines of the problems: wavy for an error, dotted for a warning. CodeMirror's own are images,
+  // whose colors can't be tokens.
+  ".cm-lintRange": {
+    paddingBottom: "0",
+    backgroundImage: "none",
+    textDecorationLine: "underline",
+    textDecorationThickness: "from-font",
+    textDecorationSkipInk: "none",
+    textUnderlineOffset: "0.2em",
+  },
+  ".cm-lintRange-error": {
+    textDecorationStyle: "wavy",
+    textDecorationColor: "var(--color-border-danger)",
+  },
+  ".cm-lintRange-warning": {
+    textDecorationStyle: "dotted",
+    textDecorationThickness: "2px",
+    textDecorationColor: "var(--color-text-warning)",
+  },
+  // Their messages. The section around them has the padding.
+  ".cm-tooltip-lint": { listStyle: "none" },
+  ".cm-diagnostic": { padding: "0", marginLeft: "0", border: "none" },
+  ".cm-diagnostic + .cm-diagnostic": { marginTop: "var(--space-2)" },
+  ".cm-diagnostic-error strong": { color: "var(--color-text-danger)" },
+  ".cm-diagnostic-warning strong": { color: "var(--color-text-warning)" },
   // The rows, as those of the library's list box.
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
     minWidth: "var(--size-popup-min)",

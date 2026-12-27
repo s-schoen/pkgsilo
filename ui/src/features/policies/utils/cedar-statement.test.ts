@@ -3,14 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   cedarStatements,
   distinct,
-  mayBeNarrowed,
   namedRepositories,
   possibleRequests,
   sharedAttributes,
   sharedContext,
+  undecidedRequests,
 } from "@/features/policies/utils/cedar-statement.ts";
 import everyConstruct from "@/features/policies/utils/cedar-syntax.cedar?raw";
-import { descendants } from "@/features/policies/utils/cedar-tree.ts";
 import { parser } from "@/features/policies/utils/cedar.grammar";
 
 // The positions after each word, space and other character of a source with every construct.
@@ -257,46 +256,54 @@ describe("namedRepositories", () => {
 });
 
 // It's true where cedar-go's validator can accept a member that no possible type has.
-describe("mayBeNarrowed", () => {
-  function isNarrowed(condition: string) {
-    const source = `permit (principal, action == Action::"repository:pull", resource)
-      ${condition};`;
+describe("undecidedRequests", () => {
+  // The resource types for which the server looks at the whole condition.
+  function undecidedTypes(condition: string, action = "action") {
+    const source = `permit (principal, ${action}, resource) ${condition};`;
     const statement = onlyStatement(source);
-    const member = descendants(statement, "MemberExpression").at(-1);
-    return (
-      member !== undefined && mayBeNarrowed(member, source, possibleRequests(statement, source))
-    );
+    const node = statement.getChild("Condition");
+    return node === null
+      ? []
+      : distinct(
+          undecidedRequests(node, source, possibleRequests(statement, source)),
+          "resourceType",
+        ).toSorted();
   }
 
   it.each([
     "when { resource is Package && resource.name == context.x }",
     "when { !(resource has name) || resource.name }",
     "when { false && resource.name }",
-    'when { resource == Group::"a" && resource.name }',
-    'when { resource in Group::"a" && resource.name }',
     'when { "a" == "b" && resource.name }',
     'when { resource == Nope::"a" && resource.name }',
-  ])("is true for %s", (condition) => {
-    expect(isNarrowed(condition)).toBe(true);
+    "when { principal == principal || resource.name }",
+    'when { action in Action::"read" && resource.name }',
+    "when { resource == ip(resource.name) }",
+  ])("has none for %s", (condition) => {
+    expect(undecidedTypes(condition)).toEqual([]);
   });
 
   it.each([
     "when { resource.name }",
-    'when { resource == Repository::"a" && resource.name }',
-    'when { resource in [Repository::"a"] && resource.name }',
-    'when { principal in Group::"a" && resource.name }',
+    'when { resource.name == "a" && resource.version != "b" }',
+    'when { ["a", resource.nope] == context.nope }',
     'when { action == Action::"group:read" && resource.name }',
-    'when { context.distribution == "a" && resource.name }',
-    "when { resource is Package } when { resource.name }",
-  ])("is false for %s", (condition) => {
-    expect(isNarrowed(condition)).toBe(false);
+    'when { context.distribution == "a" && 1 < 2 }',
+  ])("has all for %s", (condition) => {
+    expect(undecidedTypes(condition)).toEqual(allTypes);
   });
 
-  it("is false in the scope", () => {
-    const source = scope({ principal: 'principal == Identity::"a"' });
-    const statement = onlyStatement(source);
-
-    expect(mayBeNarrowed(statement, source, possibleRequests(statement, source))).toBe(false);
+  it("has those whose type a comparison doesn't rule out", () => {
+    expect(undecidedTypes('when { resource == Package::"a" && resource.name }')).toEqual([
+      "Package",
+    ]);
+    expect(undecidedTypes('when { resource in [Repository::"a"] && resource.name }')).toEqual([
+      "Package",
+      "Repository",
+    ]);
+    expect(
+      undecidedTypes('when { resource == Group::"a" }', 'action == Action::"repository:pull"'),
+    ).toEqual([]);
   });
 });
 
@@ -306,12 +313,14 @@ describe("a source cut off after any token", () => {
       const source = everyConstruct.slice(0, end);
       for (const statement of cedarStatements(parser.parse(source))) {
         const requests = possibleRequests(statement, source);
-        const members = descendants(statement, "MemberExpression");
+        const conditions = statement.getChildren("Condition");
 
         expect(sharedAttributes(requests, "resource").has("nope")).toBe(false);
         expect(sharedContext(requests).has("nope")).toBe(false);
         expect(["", "// no comment"]).toContain(namedRepositories(statement, source).join());
-        expect(members.map((node) => mayBeNarrowed(node, source, requests))).not.toContain(null);
+        expect(conditions.map((node) => undecidedRequests(node, source, requests))).not.toContain(
+          undefined,
+        );
       }
     }
   });

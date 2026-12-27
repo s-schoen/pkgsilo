@@ -245,6 +245,16 @@ export function memberName(node: CedarNode, source: string): string | undefined 
   return string === null ? undefined : stringValue(string, source);
 }
 
+// Whether an expression is context.distribution.
+export function isContextDistribution(expression: CedarNode | null, source: string): boolean {
+  const node = unwrapped(expression);
+  return (
+    node?.name === "MemberExpression" &&
+    unwrapped(node.firstChild)?.name === "context" &&
+    memberName(node, source) === "distribution"
+  );
+}
+
 // The ids of the repositories that a statement names: those of its resource scope, and those that a
 // condition compares resource with.
 export function namedRepositories(statement: CedarNode | undefined, source: string): Array<string> {
@@ -278,31 +288,34 @@ export function namedRepositories(statement: CedarNode | undefined, source: stri
   return [...new Set(ids)];
 }
 
-// Whether the condition around a node has a test that could make the server skip the node, or see fewer
-// types there: is, has, true or false, and a comparison whose result the types alone decide, such as
-// `resource == Group::"…"` for an action on repositories. A check stays silent then. Another
+// The requests, one for each combination of types and context, for which the server certainly looks at every
+// part of a condition. It checks a condition for each possible request on its own, and skips a
+// part once a test before it has a result for that request: is, has, true or false, and a comparison
+// that the types alone decide, such as `resource == Group::"…"` where the resource is a repository. Which
+// part that is isn't worked out, so a request with any such test in the condition is left out. Another
 // condition of the statement never matters.
-export function mayBeNarrowed(
-  node: CedarNode,
+export function undecidedRequests(
+  condition: CedarNode,
   source: string,
   requests: ReadonlyArray<CedarRequest>,
-): boolean {
-  let condition: CedarNode | null = node;
-  while (condition !== null && condition.name !== "Condition") {
-    condition = condition.parent;
+): ReadonlyArray<CedarRequest> {
+  if (descendants(condition, "IsExpression", "HasExpression", "Boolean").length > 0) {
+    return [];
   }
-  if (condition === null) {
-    return false;
-  }
-  return (
-    descendants(condition, "IsExpression", "HasExpression", "Boolean").length > 0 ||
-    descendants(condition, "BinaryExpression").some((expression) =>
-      mayBeDecided(expression, source, requests),
-    )
+  const kinds = new Map(
+    requests.map((request) => {
+      const context = cedarActions.get(request.action)?.context ?? new Map<string, string>();
+      return [[request.principalType, request.resourceType, ...context].join(), request];
+    }),
+  );
+  const comparisons = descendants(condition, "BinaryExpression");
+  return [...kinds.values()].filter(
+    (request) => !comparisons.some((comparison) => mayBeDecided(comparison, source, [request])),
   );
 }
 
 const literals = new Set(["String", "Number", "Entity", "Set", "Record"]);
+const variables = new Set(["principal", "action", "resource", "context"]);
 
 // Whether the types of its operands could decide a comparison, or it's not certain that they don't.
 function mayBeDecided(
@@ -311,7 +324,7 @@ function mayBeDecided(
   requests: ReadonlyArray<CedarRequest>,
 ): boolean {
   const comparison = comparisonOf(node, source);
-  if (comparison === undefined) {
+  if (comparison === undefined || !["==", "!=", "in"].includes(comparison.operator)) {
     return false;
   }
   const left = unwrapped(comparison.left);
@@ -319,16 +332,44 @@ function mayBeDecided(
   if (left === null || right === null || (literals.has(left.name) && literals.has(right.name))) {
     return true;
   }
+  const isSame = variables.has(left.name) && left.name === right.name;
+  // The server knows the action of a request and its groups, but looks at them only for in.
+  if (isSame || (left.name === "action" && comparison.operator === "in")) {
+    return true;
+  }
   const leftTypes = operandTypes(left, source, requests);
   const rightTypes = operandTypes(right, source, requests);
   if (leftTypes === undefined || rightTypes === undefined) {
-    return true;
+    return ![left, right].some((operand) => hasMissingMember(operand, source, requests));
   }
   if (leftTypes.length === 0 && rightTypes.length === 0) {
     return false;
   }
   const reachable = comparison.operator === "in" ? leftTypes.flatMap(typeWithParents) : leftTypes;
   return !rightTypes.some((type) => reachable.includes(type));
+}
+
+// Whether an operand reads a member that some possible request lacks. The server looks at the operands before
+// the comparison, so it rejects the member instead of deciding the comparison.
+function hasMissingMember(
+  operand: CedarNode | null,
+  source: string,
+  requests: ReadonlyArray<CedarRequest>,
+): boolean {
+  const node = unwrapped(operand);
+  if (node?.name === "Set") {
+    return node
+      .getChildren("Expression")
+      .some((element) => hasMissingMember(element, source, requests));
+  }
+  const name = node?.name === "MemberExpression" ? memberName(node, source) : undefined;
+  if (!node || name === undefined || membersOf(node.firstChild, source, requests).has(name)) {
+    return false;
+  }
+  return (
+    expressionTypes(node.firstChild, source, requests) !== undefined ||
+    hasMissingMember(node.firstChild, source, requests)
+  );
 }
 
 // The types of an expression, or of the elements of a set.
