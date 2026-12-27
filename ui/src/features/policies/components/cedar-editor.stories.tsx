@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { http, HttpResponse } from "msw";
+import { Suspense, useState } from "react";
 import { expect, fn, screen, waitFor } from "storybook/test";
 
 import preview from "#.storybook/preview";
@@ -6,9 +7,48 @@ import { CedarEditor } from "@/features/policies/components/cedar-editor.tsx";
 import { describeCedarAction } from "@/features/policies/utils/cedar-action-description.ts";
 import everyConstruct from "@/features/policies/utils/cedar-syntax.cedar?raw";
 import { m } from "@/paraglide/messages.js";
-import { codeEditorText } from "@/test/code-editor.ts";
+import { codeEditorHintTexts, codeEditorText } from "@/test/code-editor.ts";
+import { permissions, signedIn } from "@/test/session.ts";
 
 import type { ComponentProps } from "react";
+
+const builders = { id: "00000000-0000-4000-8000-000000000101", name: "Builders" };
+const buildBot = {
+  id: "00000000-0000-4000-8000-000000000003",
+  username: "build-bot",
+  displayName: "Build Bot",
+};
+const web = { id: "00000000-0000-4000-8000-000000000004", username: "web-01" };
+const internal = { id: "00000000-0000-4000-8000-000000000401", name: "internal" };
+const releases = { id: "00000000-0000-4000-8000-000000000601", name: "releases" };
+const auditing = { id: "00000000-0000-4000-8000-000000000301", name: "auditing" };
+// The identity may not read its name.
+const secret = { id: "00000000-0000-4000-8000-000000000402" };
+const deletedId = "00000000-0000-4000-8000-000000000999";
+
+const namingObjects = `permit (
+  principal in Group::"${builders.id}",
+  action in Action::"read",
+  resource in Repository::"${internal.id}"
+) when {
+  principal != Identity::"${buildBot.id}" &&
+  principal != Identity::"${web.id}" &&
+  principal != Anonymous::"anonymous" &&
+  resource != Policy::"${auditing.id}" &&
+  resource != Policy::"00000000-0000-0000-0000-000000000000" &&
+  resource != SigningKey::"${releases.id}" &&
+  resource != Repository::"${secret.id}" &&
+  resource != Repository::"${deletedId}"
+};`;
+
+const names = ["Builders", "internal", "Build Bot", "web-01", "auditing", "releases"];
+
+// Answers the list at the path with these objects.
+function list(path: string, data: Array<{ id: string }>) {
+  return http.get(`/api/v1/${path}`, () =>
+    HttpResponse.json({ data, pagination: { offset: 0, limit: 100, nextOffset: null } }),
+  );
+}
 
 // Holds the value, as a form does.
 function StatefulCedarEditor({ value, onChange, ...props }: ComponentProps<typeof CedarEditor>) {
@@ -59,7 +99,22 @@ async function openList() {
 const meta = preview.meta({
   component: CedarEditor,
   args: { label: "Source", value: everyConstruct, onChange: fn() },
-  render: (args) => <StatefulCedarEditor {...args} />,
+  beforeEach: ({ msw }) => {
+    msw.use(
+      ...signedIn(),
+      list("groups", [builders]),
+      list("identities", [buildBot, web]),
+      list("repositories", [internal, secret]),
+      list("signing-keys", [releases]),
+      list("policies", [auditing]),
+    );
+  },
+  // The app has loaded the permissions before the editor renders.
+  render: (args) => (
+    <Suspense>
+      <StatefulCedarEditor {...args} />
+    </Suspense>
+  ),
 });
 
 // Every kind of token has its color.
@@ -170,6 +225,56 @@ export const SuggestingActionGroups = meta.story({
     await expect(screen.getAllByRole("option")[0]).toHaveTextContent("apikey:create");
     await expect(screen.getByRole("option", { selected: true })).toHaveAccessibleDescription(
       new RegExp(m.cedarActionActions()),
+    );
+  },
+});
+
+// Each object's name shows after its ID, but for one whose name is hidden. An ID that no list has is
+// unknown.
+export const Names = meta.story({
+  args: { value: namingObjects },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(() =>
+      expect(codeEditorHintTexts(editor)).toEqual([...names, m.cedarObjectUnknown()]),
+    );
+
+    // They're no part of the source.
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}{End}{/Control}{Enter}");
+    await expect(args.onChange).toHaveBeenLastCalledWith(`${namingObjects}\n`);
+  },
+});
+
+export const NamesReadOnly = meta.story({
+  args: { value: namingObjects, isReadOnly: true },
+  play: async ({ args, canvas }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(() =>
+      expect(codeEditorHintTexts(editor)).toEqual([...names, m.cedarObjectUnknown()]),
+    );
+  },
+});
+
+// Without the permission to list a type, its objects have no hint, not even an unknown one.
+export const NamesOfReadableTypes = meta.story({
+  args: { value: namingObjects, isReadOnly: true },
+  beforeEach: ({ msw }) => {
+    msw.use(permissions(["group:read"]));
+  },
+  play: async ({ args, canvas }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(() => expect(codeEditorHintTexts(editor)).toEqual(["Builders"]));
+  },
+});
+
+export const NamesInGerman = meta.story({
+  args: { value: `forbid (principal == Identity::"${deletedId}", action, resource);` },
+  globals: { locale: "de" },
+  play: async ({ args, canvas }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(() =>
+      expect(codeEditorHintTexts(editor)).toEqual([m.cedarObjectUnknown({}, { locale: "de" })]),
     );
   },
 });

@@ -1,12 +1,17 @@
 import { fixedGroupIds } from "@/mocks/groups-data.ts";
 import { adminId, idOf, pkgsiloId } from "@/mocks/identities-data.ts";
+import { fixedRepositories } from "@/mocks/repositories-data.ts";
+import { fixedSigningKeys } from "@/mocks/signing-keys-data.ts";
 
 import type { PolicyResponse } from "@/api/gen/client/model/policyResponse.ts";
+
+const [{ id: internalId }] = fixedRepositories;
+const [{ id: releasesKeyId }] = fixedSigningKeys;
 
 // The policies that the mock API starts with, on every page load: those that the
 // migrations seed (migrations/), then administrators, which `pkgsilo identity create --admin`
 // creates (app/administrators.go), and others by the admin or by people among the fixed identities, some edited
-// since, one with a forbid and one with several statements. They're in the order the API lists
+// since, one with a forbid and two with several statements. They're in the order the API lists
 // them: by creation, then by id.
 export const fixedPolicies: ReadonlyArray<PolicyResponse> = [
   {
@@ -111,5 +116,24 @@ unless { principal in Group::"${fixedGroupIds.administrators}" };`,
     updatedBy: adminId,
     createdAt: "2026-09-01T08:00:00Z",
     updatedAt: "2026-11-20T15:30:00Z",
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000309",
+    name: "ci publishes internal packages",
+    source: `permit (
+    principal == Identity::"${idOf("ci-bot")}",
+    action in [Action::"package:create", Action::"package:publish"],
+    resource in Repository::"${internalId}"
+);
+
+permit (
+    principal in Group::"${fixedGroupIds.ci}",
+    action == Action::"signingkey:use",
+    resource == SigningKey::"${releasesKeyId}"
+);`,
+    createdBy: adminId,
+    updatedBy: adminId,
+    createdAt: "2026-10-12T07:45:00Z",
+    updatedAt: "2026-10-12T07:45:00Z",
   },
 ];

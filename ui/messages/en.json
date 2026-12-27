@@ -606,6 +606,7 @@
   "cedarActionContext": "Context",
   "cedarActionGroups": "Groups",
   "cedarActionActions": "Actions",
+  "cedarObjectUnknown": "unknown",
   "cedarActionMore": "and {count} more",
   "cedarActionReadAll": "Read all objects with their fields, members, distributions and dependencies, and the Cedar schema, and download packages.",
   "cedarActionGroupReadMembers": "See the members of a group.",
