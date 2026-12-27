@@ -99,6 +99,14 @@
   --color-warning-subtle: light-dark(oklch(96.2% 0.0592 96), oklch(30.4% 0.0853 45));
   --color-text-warning: light-dark(oklch(47.5% 0.1358 45), oklch(77.2% 0.1728 65));
 
+  /* The syntax of code in an editor, on a field's fill; the rest of the code is --color-text. The
+     purple is Plane's, of a label's text. */
+  --color-syntax-keyword: var(--color-text-accent);
+  --color-syntax-string: var(--color-text-success);
+  --color-syntax-type: var(--color-text-warning);
+  --color-syntax-comment: var(--color-text-tertiary);
+  --color-syntax-variable: light-dark(oklch(48.95% 0.157 287), oklch(77.9% 0.0639 293));
+
   /* The track of a switch that's off, and the thumb that slides on it. */
   --color-toggle-off: var(--color-text-placeholder);
   --color-toggle-thumb: oklch(100% 0 0);

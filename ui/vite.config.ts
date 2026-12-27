@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { URL, fileURLToPath } from "node:url";
 
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
+import { lezer } from "@lezer/generator/rollup";
 import optimizeLocales from "@react-aria/optimize-locales-plugin";
 import { devtools } from "@tanstack/devtools-vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -37,6 +38,8 @@ export default defineConfig(({ mode }) => ({
     // tree when the test file imports it, which no timeout limits.
     tanstackRouter({ autoCodeSplitting: !process.env["VITEST"] }),
     react(),
+    // Compiles a grammar (*.grammar) into its parser when a module imports it.
+    lezer(),
     // Compiles messages/ into src/paraglide/ for the dev server, the build and the tests. The i18n
     // script in package.json compiles the same for the type check: keep the options in step.
     paraglideVitePlugin({
@@ -62,6 +65,11 @@ export default defineConfig(({ mode }) => ({
       // for the line names of a grid's areas.
       cssModules: { pattern: "[name]_[hash]_[local]" },
     },
+  },
+  optimizeDeps: {
+    // Only the parsers that lezer() compiles import it, which Vite's scan for dependencies doesn't
+    // see: it would bundle it while the page or the stories already run, and reload them.
+    include: ["@lezer/lr"],
   },
   build: {
     outDir: "dist",
