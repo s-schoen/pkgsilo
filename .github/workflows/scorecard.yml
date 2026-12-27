@@ -1,0 +1,47 @@
+name: Scorecard
+
+# Rates the repository's security practices with OpenSSF Scorecard and publishes the result, which the
+# README's badge shows: https://scorecard.dev/viewer/?uri=github.com/s-schoen/pkgsilo
+#
+# The result doesn't go to code scanning: some checks, such as Code-Review, can't pass with one maintainer,
+# and would stay open in the Security tab.
+#
+# Scorecard's API rejects the result of a workflow that breaks its rules: no `env` or `defaults`, no write
+# permission outside the job, and in the job no `run` step and only certain actions.
+# https://github.com/ossf/scorecard-action#workflow-restrictions
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "0 6 * * 1"
+  branch_protection_rule:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Under act, the analysis would publish the result of a local run, so every step is skipped there.
+  scorecard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Proves to Scorecard's API which workflow the result comes from.
+      id-token: write
+    steps:
+      - if: ${{ !env.ACT }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: ${{ !env.ACT }}
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: scorecard.json
+          results_format: json
+          publish_results: true
+          # Otherwise a rejected result is only a warning, and the badge keeps the old score.
+          fail_on_publish_error: true
