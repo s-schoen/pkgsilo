@@ -130,6 +130,25 @@ gh attestation verify "oci://ghcr.io/s-schoen/pkgsilo:${VERSION}" --repo s-schoe
 
 The images of `edge` and of single commits have no attestation.
 
+Every release after 1.0.0 lists what it contains in SBOMs, in SPDX format:
+
+| SBOM                                             | What it lists                                                     |
+| ------------------------------------------------ | ----------------------------------------------------------------- |
+| `pkgsilo_<version>_linux_<arch>.spdx.json`       | The Go modules of the binary, which the Debian package has too.   |
+| `pkgsilo_<version>_ui.spdx.json`                 | The npm packages of the embedded web UI.                          |
+| `pkgsilo_<version>_all.spdx.json`                | Both of these, for both architectures, in one file.               |
+| Attached to each image, for each platform        | The Go modules and the Debian packages of the image.              |
+
+The files are on the releases page, and `gh attestation verify` checks them like the others.
+Docker with Buildx prints the SBOM of an image:
+
+```sh
+docker buildx imagetools inspect "ghcr.io/s-schoen/pkgsilo:${VERSION}" \
+  --format "{{ json (index .SBOM \"linux/${ARCH}\").SPDX }}"
+```
+
+It doesn't list the npm packages of the web UI: they're in `pkgsilo_<version>_ui.spdx.json`.
+
 ### Build from source
 
 Building needs:

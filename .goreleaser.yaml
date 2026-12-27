@@ -85,6 +85,39 @@ nfpms:
       preremove: packaging/deb/prerm.sh
       postremove: packaging/deb/postrm.sh
 
+# What the files contain, as SPDX. The deb has the same binary, so it needs none of its own.
+sboms:
+  # The Go modules, which Syft reads from the binary.
+  - id: binary
+    artifacts: binary
+    documents:
+      - "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}.spdx.json"
+  # The npm packages of the embedded web UI, which Syft can't see in the bundle.
+  - id: ui
+    artifacts: any
+    documents:
+      - "{{ .ProjectName }}_{{ .Version }}_ui.spdx.json"
+    cmd: pnpm
+    # GoReleaser runs it in dist.
+    args:
+      - --dir=../../ui
+      - sbom
+      - --sbom-format=spdx
+      - --sbom-type=application
+      - --lockfile-only
+      - --prod
+      - --out=$document
+  # Both of them and both architectures in one file, for tools that take a single SBOM.
+  - id: all
+    artifacts: any
+    documents:
+      - "{{ .ProjectName }}_{{ .Version }}_all.spdx.json"
+    cmd: bash
+    args:
+      - ../../packaging/release/combined-sbom.sh
+      - "{{ .Version }}"
+      - $document
+
 checksum:
   name_template: checksums.txt
 

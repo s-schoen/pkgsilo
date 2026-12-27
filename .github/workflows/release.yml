@@ -76,7 +76,7 @@ jobs:
           go-version-file: go.mod
       - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
         with:
-          install_args: goreleaser node pnpm task
+          install_args: goreleaser node pnpm syft task
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           # A candidate and its stable version can be tags of the same commit.
