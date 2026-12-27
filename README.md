@@ -3,7 +3,7 @@
 Self-hosted APT and DNF repositories for Debian and RPM packages.
 API-first, built for automation and AI agents, and simple enough for a small team.
 
-[![CI](https://github.com/s-schoen/pkgsilo/actions/workflows/ci.yml/badge.svg)](https://github.com/s-schoen/pkgsilo/actions/workflows/ci.yml) [![codecov](https://codecov.io/gh/s-schoen/pkgsilo/branch/master/graph/badge.svg)](https://codecov.io/gh/s-schoen/pkgsilo) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/s-schoen/pkgsilo/badge)](https://scorecard.dev/viewer/?uri=github.com/s-schoen/pkgsilo) [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/dl/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/s-schoen/pkgsilo/actions/workflows/ci.yml/badge.svg)](https://github.com/s-schoen/pkgsilo/actions/workflows/ci.yml) [![codecov](https://codecov.io/gh/s-schoen/pkgsilo/branch/master/graph/badge.svg)](https://codecov.io/gh/s-schoen/pkgsilo) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/s-schoen/pkgsilo/badge)](https://scorecard.dev/viewer/?uri=github.com/s-schoen/pkgsilo) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18873/badge)](https://www.bestpractices.dev/projects/18873) [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/dl/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [Install](#install) · [Quickstart](#quickstart) · [Usage](#usage) · [Package clients](#package-clients) · [Configuration](#configuration) · [Development](#development)
 
