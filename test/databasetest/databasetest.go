@@ -132,6 +132,7 @@ func setup() error {
 	// The tests need no durability, so the server doesn't flush to disk: every test copies the template
 	// into a new database, and with the flushes, the parallel packages slow the server down until
 	// connecting to it takes longer than the ping timeout of database.Open.
+	// For the same reason, its data is in memory: on a busy disk, even the writes without flushes do that.
 	ctr, err := postgres.Run(ctx, "postgres:18-alpine",
 		testcontainers.WithCmd("postgres",
 			"-c", "max_connections=1000",
@@ -139,6 +140,8 @@ func setup() error {
 			"-c", "synchronous_commit=off",
 			"-c", "full_page_writes=off",
 		),
+		// The volume of the image, which holds the data directory.
+		testcontainers.WithTmpfs(map[string]string{"/var/lib/postgresql": "rw"}),
 		postgres.BasicWaitStrategies(),
 		testcontainers.WithReuseByName("pkgsilo-test-"+testcontainers.SessionID()),
 	)
