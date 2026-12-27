@@ -104,20 +104,41 @@ Show in one message:
 - the notes in full;
 - the diff of the docs.
 
-Then ask whether to publish it, naming what that does: commit the docs and push master (stable only), then push the tag, which makes the release public.
+Then ask whether to publish it, naming what that does: open a pull request with the docs and merge it once its checks pass (stable only), then push the tag, which makes the release public.
 After a change to any of it, show the new state and ask again.
 
 Done when the user has approved exactly what you're about to push.
 
 ## 6. Publish
 
-1. For a stable version, commit the docs as `docs(install): update the version to X.Y.Z`, and `git push origin master`.
-   If the push is refused, master has moved: undo the commit but keep its change, and start again at step 1.
-2. Tag the commit.
+1. For a stable version, bring the docs to master through a pull request, which the approval of step 5 covers:
+
+   ```sh
+   git switch -c release/X.Y.Z
+   git commit -am 'docs(install): update the version to X.Y.Z'
+   git push -u origin release/X.Y.Z
+   gh pr create --base master --fill
+   gh pr checks --watch
+   ```
+
+   Right after the pull request is opened, `gh pr checks` may find no checks yet: run it again.
+   Once all of them have passed, run `git fetch origin master`.
+   If `origin/master` is no longer the approved commit, master has moved: close the pull request, delete its branch, and start again at step 1.
+   Otherwise merge it, and go to the merged commit:
+
+   ```sh
+   gh pr merge --rebase
+   git switch master
+   git pull --ff-only origin master
+   ```
+
+   If a check fails, stop and tell the user: a fix changes what they approved.
+2. Tag the approved commit, which for a stable version is the merged one, `gh pr view release/X.Y.Z --json mergeCommit --jq .mergeCommit.oid`.
+   Its parent has to be the commit of step 5; otherwise something else got merged in between, so ask the user again.
    `--cleanup=whitespace` keeps the headings, which git otherwise drops as comments:
 
    ```sh
-   git tag -a <tag> --cleanup=whitespace -F <file>
+   git tag -a <tag> --cleanup=whitespace -F <file> <commit>
    ```
 
 3. Check the tag, and that the notes are the approved ones:
