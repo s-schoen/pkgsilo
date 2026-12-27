@@ -21,6 +21,7 @@ import { LabelContext } from "react-aria-components/Label";
 import { Provider } from "react-aria-components/slots";
 import { TextContext } from "react-aria-components/Text";
 
+import { codeEditorCompletion } from "@/components/ui/code-editor/code-editor-completion.ts";
 import { codeEditorTheme } from "@/components/ui/code-editor/code-editor-theme.ts";
 import {
   Description,
@@ -62,8 +63,8 @@ type CodeEditorProps = {
   onChange?: (value: string) => void;
   // When the editor loses the focus.
   onBlur?: () => void;
-  // The extensions of CodeMirror that make up the language, such as its highlighting. Pass a
-  // constant: the editor configures itself again for another array.
+  // The extensions of CodeMirror that make up the language, such as its highlighting and its
+  // suggestions. Pass a constant: the editor configures itself again for another array.
   extensions?: ReadonlyArray<Extension>;
   // The height grows with the text from the fewest to the most lines, then the text scrolls. Without
   // maxLines, it shows every line.
@@ -75,7 +76,7 @@ type CodeEditorProps = {
 
 const noExtensions: ReadonlyArray<Extension> = [];
 
-// Line numbers, bracket matching, and undo and redo, with the keys of an editor. The wrapper turns
+// Line numbers, matching and closing brackets, and undo and redo, with the keys of an editor. The wrapper turns
 // everything on that isn't named here.
 const basicSetup: BasicSetupOptions = {
   lineNumbers: true,
@@ -84,9 +85,11 @@ const basicSetup: BasicSetupOptions = {
   historyKeymap: true,
   defaultKeymap: true,
   allowMultipleSelections: false,
+  // The pairs are those of the language, in the closeBrackets of its data.
+  closeBrackets: true,
+  closeBracketsKeymap: true,
+  // code-editor-completion.ts brings both.
   autocompletion: false,
-  closeBrackets: false,
-  closeBracketsKeymap: false,
   completionKeymap: false,
   crosshairCursor: false,
   // The browser draws the selection and the caret.
@@ -137,7 +140,8 @@ function outsideChanges(initialValue: string) {
 // An editor for code, such as a policy's source, with the label, the description and the error of a
 // field: CodeMirror, with line numbers and the language that its extensions bring:
 // <CodeEditor label={m.policySource()} extensions={cedar} value={…} onChange={…} />.
-// Tab moves the focus on, as in every field, and long lines scroll. The browser doesn't check the
+// Tab moves the focus on, as in every field, unless the list of the language's suggestions is open,
+// and long lines scroll. The browser doesn't check the
 // spelling of the text, or correct it: CodeMirror turns that off by itself. In a form of useAppForm,
 // use the CodeEditor of @/components/form/code-editor.tsx, which binds it to the field.
 //
@@ -200,6 +204,7 @@ export function CodeEditor({
     .filter(Boolean)
     .join(" ");
   const selectionDeleted = m.codeEditorSelectionDeleted();
+  const completions = m.codeEditorCompletions();
   const allExtensions = useMemo(
     () => [
       codeEditorTheme,
@@ -212,11 +217,23 @@ export function CodeEditor({
         ...(describedBy ? { "aria-describedby": describedBy } : {}),
         ...(isInvalid ? { "aria-invalid": "true" } : {}),
       }),
-      // What CodeMirror announces to a screen reader.
-      EditorState.phrases.of({ "Selection deleted": selectionDeleted }),
+      // What CodeMirror tells a screen reader: an announcement, and the name of the list.
+      EditorState.phrases.of({ "Selection deleted": selectionDeleted, Completions: completions }),
+      ...(isReadOnly ? [] : codeEditorCompletion),
       ...extensions,
     ],
-    [outside, isLabelHidden, label, labelId, describedBy, isInvalid, selectionDeleted, extensions],
+    [
+      outside,
+      isLabelHidden,
+      label,
+      labelId,
+      describedBy,
+      isInvalid,
+      isReadOnly,
+      selectionDeleted,
+      completions,
+      extensions,
+    ],
   );
 
   return (

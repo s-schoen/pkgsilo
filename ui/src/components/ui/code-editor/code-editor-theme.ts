@@ -19,6 +19,7 @@ export const codeEditorTheme = EditorView.theme({
     maxHeight: linesHeight("--code-editor-max-lines"),
     fontSize: "var(--font-size-sm)",
     background: "inherit",
+    borderRadius: "inherit",
   },
   // The box shows the focus.
   "&.cm-focused": { outline: "none" },
@@ -26,6 +27,7 @@ export const codeEditorTheme = EditorView.theme({
     fontFamily: "var(--font-mono)",
     lineHeight: "var(--line-height-normal)",
     background: "inherit",
+    borderRadius: "inherit",
   },
   // The fewest lines are the height of the content, not of the editor, so that a click below the last
   // line focuses it.
@@ -48,4 +50,55 @@ export const codeEditorTheme = EditorView.theme({
   },
   "&.cm-focused .cm-matchingBracket": { background: "var(--color-accent-subtle-pressed)" },
   "&.cm-focused .cm-nonmatchingBracket": { background: "var(--color-danger-subtle-pressed)" },
+  // The list of suggestions and the info beside it, as the library's popover.
+  "& .cm-tooltip": {
+    padding: "var(--space-1)",
+    fontFamily: "var(--font-sans)",
+    fontSize: "var(--font-size-sm)",
+    color: "var(--color-text)",
+    background: "var(--color-surface-1)",
+    border: "var(--border-width) solid var(--color-border-subtle)",
+    borderRadius: "var(--radius-lg)",
+    boxShadow: "var(--shadow-overlay)",
+  },
+  ".cm-tooltip.cm-completionInfo": {
+    padding: "var(--space-2) var(--space-3)",
+    marginInline: "var(--space-1)",
+    whiteSpace: "normal",
+  },
+  // The rows, as those of the library's list box.
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+    minWidth: "var(--size-popup-min)",
+    maxWidth: "var(--size-popup-max)",
+    maxHeight: "calc(8 * var(--control-height-lg))",
+    fontFamily: "inherit",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
+    display: "flex",
+    gap: "var(--control-gap-md)",
+    alignItems: "center",
+    minHeight: "var(--control-height-lg)",
+    padding: "var(--space-1) var(--space-2)",
+    lineHeight: "var(--line-height-tight)",
+    cursor: "default",
+    borderRadius: "var(--radius-md)",
+  },
+  ".cm-tooltip-autocomplete ul li[aria-selected]": {
+    color: "inherit",
+    background: "var(--color-layer-transparent-hovered)",
+  },
+  ".cm-tooltip-autocomplete-disabled ul li[aria-selected]": {
+    background: "var(--color-layer-transparent-hovered)",
+  },
+  ".cm-completionLabel": { overflow: "hidden", textOverflow: "ellipsis" },
+  ".cm-completionMatchedText": {
+    fontWeight: "var(--font-weight-semibold)",
+    textDecoration: "none",
+  },
+  ".cm-completionDetail": {
+    marginLeft: "0",
+    fontSize: "var(--font-size-xs)",
+    fontStyle: "normal",
+    color: "var(--color-text-tertiary)",
+  },
 });

@@ -4,7 +4,6 @@
 .group {
   inline-size: 100%;
   min-inline-size: 0;
-  overflow: hidden;
   color: var(--color-text);
   outline: var(--focus-ring-width) solid transparent;
   outline-offset: 0;
@@ -35,7 +34,28 @@
   }
 }
 
-/* The line numbers inherit the box's fill through it. */
+/* The line numbers inherit the box's fill through it, and the text its corners: the box itself clips
+   nothing, since the list of suggestions reaches past it. */
 .editor {
   background: inherit;
+  border-radius: inherit;
+}
+
+/* The icon before a suggestion, or its indent. */
+.completionIcon {
+  display: flex;
+  flex-shrink: 0;
+  inline-size: 1.2em;
+  block-size: 1.2em;
+  color: var(--color-text-tertiary);
+
+  & svg {
+    inline-size: 100%;
+    block-size: 100%;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
 }
