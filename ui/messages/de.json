@@ -607,6 +607,7 @@
   "cedarActionGroups": "Gruppen",
   "cedarActionActions": "Aktionen",
   "cedarObjectUnknown": "unbekannt",
+  "cedarObjectUnknownInfo": "Dieses Objekt gibt es nicht, oder es ist für dich nicht sichtbar.",
   "cedarObjectType": "Typ",
   "cedarObjectName": "Name",
   "cedarObjectId": "ID",

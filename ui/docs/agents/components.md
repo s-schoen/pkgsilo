@@ -92,6 +92,9 @@ How to build a component of the UI library, style it with a CSS module and the t
 - What a language needs from outside the text, such as the names of objects, may change while the editor is open: `codeEditorData` keeps it in the editor's state, where the language's extensions read it, and the prop `data` of `CodeEditor` changes it, for one kind of data or an array of them.
 - `codeEditorHints` shows texts that are no part of the source, from a function of the editor's state.
   A screen reader reads them; the value, a copy and undo leave them out, and so does `codeEditorText` in the tests.
+- `codeEditorHover` shows a tooltip about what the pointer rests on, as a DOM node from a function of the editor's state and the position, also in a read-only editor.
+  The keyboard doesn't reach it, so nothing may depend on it.
+  In a story, `userEvent.pointer(codeEditorPointer(editor, text))` hovers a piece of the text: `userEvent.hover` has no coordinates, which CodeMirror needs.
 - `closeBrackets` and `commentTokens` in the language's data say which brackets and quotes close by themselves, and what Ctrl+/ writes.
 - A story that leaves a long list open turns axe's `scrollable-region-focusable` off for it, as `SuggestingActionGroups` does: the arrow keys scroll the list from the editor, which axe knows only of a combobox.
 - Its colors are the `--color-syntax-*` tokens: a `tagHighlighter` maps the tags of the syntax to the classes of a CSS module, since a `HighlightStyle` would write the CSS in TypeScript, where stylelint doesn't check it.
@@ -114,8 +117,9 @@ In a form, spread the props of `useCedarEditor` (`hooks/use-cedar-editor.ts`) in
   An unfinished or unknown part of a statement rules out nothing.
 - `utils/cedar-suggestions.ts` turns what's expected at a position into suggestions, with what each writes and where the caret goes, and `components/cedar-completions.ts` turns these into CodeMirror's, with their icons.
   A new entity type needs an icon there.
-- `utils/cedar-action-details.ts` collects what the editor tells about an action or a group, and `components/cedar-action-info.ts` renders it as DOM nodes, for the info beside the list.
+- `utils/cedar-action-details.ts` collects what the editor tells about an action or a group, and `components/cedar-action-info.ts` renders it as DOM nodes, for the info beside the list and the tooltip.
   `components/cedar-object-info.ts` does the same for an object; both build on `components/cedar-info.ts`.
+  `components/cedar-hover.ts` finds what the tooltip is about: an action, a group, or an object with the name after its ID.
 - `hooks/use-cedar-objects.ts` loads the objects that a policy can name, in the background and only what the signed-in identity may list, and `components/cedar-objects-data.ts` holds them in the editor's state.
   `utils/cedar-objects.ts` looks an entity up in them and finds the names that show after the IDs.
   A list may load after the suggestions were asked for: `cedarLateCompletions` (`components/cedar-completions.ts`) then opens them again, since a source that waits for it would block the list's keys meanwhile.

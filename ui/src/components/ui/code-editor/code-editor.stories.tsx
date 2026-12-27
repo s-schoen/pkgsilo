@@ -5,9 +5,14 @@ import { expect, fn, screen, waitFor } from "storybook/test";
 
 import preview from "#.storybook/preview";
 import { Button } from "@/components/ui/button";
-import { CodeEditor, codeEditorData, codeEditorHints } from "@/components/ui/code-editor";
+import {
+  CodeEditor,
+  codeEditorData,
+  codeEditorHints,
+  codeEditorHover,
+} from "@/components/ui/code-editor";
 import { m } from "@/paraglide/messages.js";
-import { codeEditorHintTexts, codeEditorText } from "@/test/code-editor.ts";
+import { codeEditorHintTexts, codeEditorPointer, codeEditorText } from "@/test/code-editor.ts";
 
 import type { CodeEditorCompletion, CodeEditorHandle } from "@/components/ui/code-editor";
 import type { ComponentProps } from "react";
@@ -70,6 +75,20 @@ const abbreviations = [
 ];
 const noMeanings = meanings.of(new Map());
 const someMeanings = meanings.of(new Map([["ID", "identifier"]]));
+
+// A sample language that tells the length of a word, but of none with fewer than five letters.
+const wordLengths = [
+  codeEditorHover((state, position) => {
+    const word = state.wordAt(position);
+    if (word === null || word.to - word.from < 5) {
+      return undefined;
+    }
+    const content = document.createElement("p");
+    content.style.margin = "0";
+    content.append(`${state.sliceDoc(word.from, word.to)}: ${"a long text ".repeat(20)}`);
+    return { from: word.from, to: word.to, content };
+  }),
+];
 
 // Waits until the list takes keys, which CodeMirror allows only a moment after it opened.
 async function openList() {
@@ -616,5 +635,71 @@ export const Hints = meta.story({
     await userEvent.keyboard("{Control>}a{/Control}");
     const copied = await userEvent.copy();
     await expect(copied?.getData("text/plain")).toBe("an ID, a UUID");
+  },
+});
+
+// A tooltip tells about the word under the pointer, also in a read-only editor. It stays on the screen, and
+// hides once the pointer leaves the word.
+export const HoverInfo = meta.story({
+  args: {
+    value: "tiny letters\n".repeat(4),
+    extensions: wordLengths,
+    isReadOnly: true,
+    minLines: 12,
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await userEvent.pointer(codeEditorPointer(editor, "letters"));
+    const tooltip = await screen.findByRole("tooltip");
+    await expect(tooltip).toHaveTextContent(/^letters: /);
+
+    await userEvent.pointer(codeEditorPointer(editor, "tiny"));
+    await expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    await userEvent.pointer(codeEditorPointer(editor, "letters"));
+    await expect(await screen.findByRole("tooltip")).toBeVisible();
+  },
+});
+
+// At the edges of the screen, the whole tooltip still shows, even for a word that starts before the visible
+// part of a long line.
+export const HoverInfoAtEdge = meta.story({
+  args: { value: `${"x".repeat(200)} ${"y".repeat(10)}`, extensions: wordLengths },
+  render: (args) => (
+    <div style={{ inlineSize: "12rem", marginInlineStart: "auto" }}>
+      <StatefulCodeEditor {...args} />
+    </div>
+  ),
+  play: async ({ args, canvas, canvasElement, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    const expectOnScreen = async () => {
+      const tooltip = (await screen.findByRole("tooltip")).closest(".cm-tooltip");
+      await waitFor(() => {
+        const { left, right, top, bottom } = (tooltip as Element).getBoundingClientRect();
+        const { clientWidth, clientHeight } = document.documentElement;
+        return expect([left >= 0, right <= clientWidth, top >= 0, bottom <= clientHeight]).toEqual([
+          true,
+          true,
+          true,
+          true,
+        ]);
+      });
+    };
+
+    const scrolled = scroller(canvasElement);
+    scrolled.scrollLeft = 400;
+    await waitFor(() => expect(scrolled.scrollLeft).toBe(400));
+    const { left, width } = scrolled.getBoundingClientRect();
+    const { target, coords } = codeEditorPointer(editor, "xxx");
+    await userEvent.pointer({ target, coords: { ...coords, clientX: left + width / 2 } });
+    await expectOnScreen();
+
+    // Another part of the text hides it, and the end of the line has its own.
+    scrolled.scrollLeft = scrolled.scrollWidth;
+    await userEvent.pointer(codeEditorPointer(editor, "yyyyyyyyyy"));
+    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent(/^y/));
+    await expectOnScreen();
   },
 });

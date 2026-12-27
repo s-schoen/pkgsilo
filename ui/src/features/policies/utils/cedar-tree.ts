@@ -66,6 +66,24 @@ export function finishedEntity(node: CedarNode | null, source: string): CedarEnt
   return type === undefined || id === undefined ? undefined : { type, id };
 }
 
+// The finished entity that a position is in, with its range. At its edges, the side says whether the
+// position belongs to what's after it (1) or before it (-1).
+export function entityAt(
+  tree: CedarTree,
+  source: string,
+  position: number,
+  side: -1 | 1,
+): { entity: CedarEntity; from: number; to: number } | undefined {
+  let node: CedarNode | null = tree.resolveInner(position, side);
+  while (node !== null && node.name !== "Entity") {
+    node = node.parent;
+  }
+  const entity = finishedEntity(node, source);
+  return node === null || entity === undefined
+    ? undefined
+    : { entity, from: node.from, to: node.to };
+}
+
 // Takes the parentheses off an expression.
 export function unwrapped(node: CedarNode | null): CedarNode | null {
   let inner = node;

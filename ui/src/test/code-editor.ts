@@ -15,3 +15,25 @@ export function codeEditorText(editor: HTMLElement) {
 export function codeEditorHintTexts(editor: HTMLElement) {
   return Array.from(editor.querySelectorAll(".cm-hint"), (hint) => hint.textContent);
 }
+
+// Where the pointer has to be to hover the first piece of a CodeEditor's text, or of a hint, that contains
+// the text: a target for userEvent.pointer. The highlighting splits the text into pieces, such as a name
+// and a string. CodeMirror finds what's hovered by the coordinates, which userEvent.hover leaves out.
+export function codeEditorPointer(editor: HTMLElement, text: string) {
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const start = node.textContent?.indexOf(text) ?? -1;
+    if (start !== -1 && node.parentElement) {
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + text.length);
+      const { left, top, width, height } = range.getBoundingClientRect();
+      return {
+        target: node.parentElement,
+        coords: { clientX: left + width / 2, clientY: top + height / 2 },
+      };
+    }
+  }
+  throw new Error(`The editor doesn't show ${text}.`);
+}
