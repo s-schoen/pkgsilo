@@ -3,7 +3,8 @@
 // date. A tool that the root Dockerfile builds with moves in one pull request with its pin in
 // mise.toml or go.mod. Pull requests for vulnerable dependencies are opened at once; everything
 // else waits for the weekly schedule and for its release to be 3 days old. Minor and patch updates
-// of 1.0+ dependencies are merged by Renovate once CI is green.
+// of 1.0+ dependencies and new digests of the root Dockerfile's images are merged by Renovate once CI
+// is green.
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
@@ -36,7 +37,8 @@
   // Supply-chain protection: a release must be public for 3 days before Renovate proposes it, so
   // that a hijacked release is usually yanked first. Vulnerability fixes skip the wait (the
   // vulnerabilityAlerts default). A release without a timestamp is held too, and listed on the
-  // Dependency Dashboard (minimumReleaseAgeBehaviour's default since Renovate 42).
+  // Dependency Dashboard (minimumReleaseAgeBehaviour's default since Renovate 42), except for the
+  // digests of the base images (see their rule below).
   "minimumReleaseAge": "3 days",
   // Proposes only versions past the age, never a newer pending one.
   "internalChecksFilter": "strict",
@@ -286,6 +288,29 @@
       "groupName": "Go toolchain",
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps"
+    },
+    {
+      // The root Dockerfile's images are pinned by digest, so they get their security fixes only
+      // through these updates: a rebuilt image under the same tag. They move in one pull request,
+      // which is merged once CI is green. A new version of Node or Go isn't a digest update: it brings
+      // its own digest and stays in the group above, so this rule must come after those.
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchFileNames": [
+        "Dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "Docker base image digests",
+      "semanticCommitType": "ci",
+      "semanticCommitScope": "deps",
+      // An exception to the wait: trixie-slim and nonroot aren't versions, and gcr.io has no
+      // timestamps, so Renovate knows no age for them and would hold their updates forever. Where it
+      // knows one (node and golang), the 3 days still apply.
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": true
     },
     {
       "matchManagers": [
