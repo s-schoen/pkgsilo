@@ -8,10 +8,13 @@
 # The build uses the development tools' versions, and Renovate moves each copy in the same pull request
 # as the original (.github/renovate.json5): node and pnpm with mise.toml, golang with the toolchain
 # line of go.mod.
+#
+# The base images are pinned to the digest of their multi-platform index, so a moved tag changes nothing
+# by itself: their security fixes arrive only with Renovate's pull requests for the digests.
 
 # The web UI, which the Go binary embeds. Mirrors the dependencies of `task ui:build` (gen:api, i18n
 # and routes) and its build.
-FROM --platform=$BUILDPLATFORM node:26.13.1 AS ui
+FROM --platform=$BUILDPLATFORM node:26.13.1@sha256:f8e5d4bb28fa55c74f1345166a082a10b7c68f22304350c1ce0d18358ae94996 AS ui
 WORKDIR /src/ui
 # Node 26 doesn't bundle pnpm.
 # renovate: datasource=npm depName=pnpm
@@ -25,7 +28,7 @@ COPY app/testdata/openapi.json /src/app/testdata/openapi.json
 RUN pnpm run gen:api && pnpm run i18n && pnpm run routes && pnpm run build
 
 # The server: a static binary with the web UI embedded.
-FROM --platform=$BUILDPLATFORM golang:1.27.5 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -43,7 +46,7 @@ RUN mkdir /out/storage
 
 # The image for users who want a shell in the container. Like the distroless image, it runs as
 # distroless's nonroot, so files see the same owner in both.
-FROM debian:trixie-slim AS trixie
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS trixie
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
@@ -67,7 +70,7 @@ EXPOSE 8080 9090
 ENTRYPOINT ["/usr/local/bin/pkgsilo"]
 
 # The default image: no shell, no package manager, non-root.
-FROM gcr.io/distroless/static-debian13:nonroot AS distroless
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS distroless
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="pkgsilo" \
