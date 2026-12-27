@@ -62,6 +62,7 @@ Tick every item:
 - [ ] `go test ./app -run TestDocs -update`, and the diff of `app/testdata/openapi.json` shows exactly the new operations and schemas, each resource response with its `allowedActions` enum.
 - [ ] `go test ./app -run TestSchema -update`, and the diffs of `app/testdata/schema.cedarschema` and `app/testdata/schema.json`, which the web UI is built with, show exactly the new type and its actions.
 - [ ] `ui/src/mocks/actions.ts`: the new actions in `allActions`, as that diff shows them, so that the mock API's permissions list holds them.
+- [ ] `ui/src/features/policies/utils/cedar-action-description.ts`: the new type's name in `typeNames`, and in `ownDescriptions` a description of every new action that isn't a read, a delete or on a field, with their messages in English and German; `task ui:test:unit -- cedar-action-description` names an action without one.
 - [ ] `app/e2e_test.go`: the new tool names in `TestMCP`, in sorted order.
 - [ ] `.github/codecov.yml`: a component for `feature/<name>/**`.
 - [ ] `.mockery.yml`: every new interface, with `task generate` run.
