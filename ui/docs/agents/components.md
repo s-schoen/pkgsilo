@@ -15,7 +15,7 @@ How to build a component of the UI library, style it with a CSS module and the t
   Its parts live in its folder, and `index.ts` exports `DataTable` and its types, and the URL's part: `dataTableSearchSchema` and `useDataTableSearch` (`ui/docs/agents/routing.md`).
 - A component styles itself and takes no `className` or `style`: its parent lays it out in its own CSS module, with `gap` or a grid.
 - `button/` is the reference component.
-- A field (`text-field/`, `password-field/`, `number-field/`, `select/`, `combo-box/`, `date-picker/`, `checkbox/`, `checkbox-group/`, `file-field/`, `switch/`) takes `label`, `description` and `errorMessage` as messages, shows the error while `isInvalid` is set, and renders the parts of `field/` (`Label`, `Description`, `FieldError`) inside the React Aria field that it wraps.
+- A field (`text-field/`, `password-field/`, `number-field/`, `select/`, `combo-box/`, `date-picker/`, `checkbox/`, `checkbox-group/`, `file-field/`, `code-editor/`, `switch/`) takes `label`, `description` and `errorMessage` as messages, shows the error while `isInvalid` is set, and renders the parts of `field/` (`Label`, `Description`, `FieldError`) inside the React Aria field that it wraps.
   Its `validationBehavior` is always `"aria"`: a form's schema validates it, never the browser.
   A form binds it through `@/components/form` (`ui/docs/agents/forms.md`).
 - A component that only React Aria's behavior needs, such as `MenuTrigger`, `TooltipTrigger`, `PreviewTrigger` or `DialogTrigger`, is re-exported as it is from the folder of the component it pairs with.
@@ -28,6 +28,7 @@ How to build a component of the UI library, style it with a CSS module and the t
 | Navigation                                        | `link`, `tabs` (a `Tab` with `href`)                          |
 | The links between the app's pages                 | `nav-list` (`NavList`, `NavItem`)                             |
 | Text input                                        | `text-field` (`TextField`, `TextArea`)                        |
+| Code, with line numbers and a language            | `code-editor` (`CodeEditor`)                                  |
 | A password, with a toggle that shows it           | `password-field`                                              |
 | A number, typed or stepped                        | `number-field` (`NaN` while empty)                            |
 | A search, in a form or a toolbar                  | `search-field` (`variant="bare"` in a toolbar)                |
@@ -71,6 +72,15 @@ How to build a component of the UI library, style it with a CSS module and the t
   `bar-chart.test.tsx` fails if an upgrade writes another `style` attribute.
 - The marks take the tokens as `fill="var(--color-…)"`, so a change of the color scheme needs no new drawing; the tooltip takes them through the library's `--ts-chart-tooltip-*` properties.
 - The chart is an image to a screen reader, so `BarChart` also renders its values as a visually hidden table.
+
+`code-editor/` wraps CodeMirror (`@uiw/react-codemirror`): only that folder imports the wrapper.
+
+- CodeMirror writes its CSS into a `<style>` element, which the UI's Content-Security-Policy blocks.
+  So `adopt-style-modules.ts` replaces `StyleModule.mount` of `style-mod` with a function that puts the CSS into a constructed stylesheet in `document.adoptedStyleSheets`, which the policy allows.
+  It works only while `style-mod`, a direct dependency for this, has a single copy; the story `StylesWithoutStyleElement` fails if an upgrade breaks it.
+- That stylesheet comes after the UI's, so a CSS module loses against CodeMirror's own rules: style what's inside the editor in `code-editor-theme.ts`, with the tokens, and only its box in the CSS module.
+- The wrapper turns on every extension that `basicSetup` doesn't name: after an upgrade, check its options for new ones.
+- A language is a constant array of extensions, passed as `extensions`.
 
 A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.
 

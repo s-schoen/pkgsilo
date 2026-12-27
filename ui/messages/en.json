@@ -766,6 +766,7 @@
       }
     }
   ],
+  "codeEditorSelectionDeleted": "Selection deleted",
   "fileFieldChoose": "Choose file",
   "fileFieldEmpty": "No file chosen",
   "fileFieldRemove": "Remove {name}",
