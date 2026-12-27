@@ -5,12 +5,19 @@ import preview from "#.storybook/preview";
 import { Button } from "@/components/ui/button";
 import { CodeEditor } from "@/components/ui/code-editor";
 import { m } from "@/paraglide/messages.js";
+import { codeEditorText } from "@/test/code-editor.ts";
 
 import type { CodeEditorHandle } from "@/components/ui/code-editor";
 import type { ComponentProps } from "react";
 
 const policy = 'permit (\n  principal in Group::"admins",\n  action,\n  resource\n);';
-const text = { before: "Before", after: "After", focus: "Focus the editor", append: "Append" };
+const text = {
+  before: "Before",
+  after: "After",
+  focus: "Focus the editor",
+  append: "Append",
+  replace: "Replace",
+};
 
 function lines(count: number) {
   return Array.from({ length: count }, (_, index) => `// Line ${index + 1}`).join("\n");
@@ -216,6 +223,44 @@ export const AppendThroughRef = meta.story({
     await expect(args.onChange).toHaveBeenLastCalledWith("// a");
     await userEvent.keyboard("{Control>}y{/Control}!");
     await expect(args.onChange).toHaveBeenLastCalledWith(`// a${policy}!`);
+  },
+});
+
+// A parent replaces the text, as a refetch does: the user's undo takes back what they typed after it,
+// but never the replacement.
+export const ChangedFromOutside = meta.story({
+  args: { value: "// old" },
+  render: function Render({ onChange, ...args }) {
+    const [value, setValue] = useState(args.value);
+    return (
+      <div style={{ display: "grid", gap: "var(--space-2)", justifyItems: "start" }}>
+        <Button onPress={() => setValue(policy)}>{text.replace}</Button>
+        <CodeEditor
+          {...args}
+          value={value}
+          onChange={(changed) => {
+            setValue(changed);
+            onChange?.(changed);
+          }}
+        />
+      </div>
+    );
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await userEvent.click(canvas.getByRole("button", { name: text.replace }));
+    await waitFor(() => expect(codeEditorText(editor)).toBe(policy));
+
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect(codeEditorText(editor)).toBe(policy);
+    await expect(args.onChange).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Control>}{End}{/Control}x");
+    await expect(args.onChange).toHaveBeenLastCalledWith(`${policy}x`);
+    await userEvent.keyboard("{Control>}zz{/Control}");
+    await expect(args.onChange).toHaveBeenLastCalledWith(policy);
+    await expect(codeEditorText(editor)).toBe(policy);
   },
 });
 

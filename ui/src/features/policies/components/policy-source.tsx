@@ -45,7 +45,7 @@ export function PolicySource({ source, canEdit = false, onSave }: PolicySourcePr
 
   // Counts the edit modes that ended: each leaves a new editor behind. CodeMirror's wrapper takes a
   // value from outside only once the user has stopped typing for 200 ms, so that the old one would
-  // still show the draft after Cancel, and undo in it would bring the draft back later.
+  // still show the draft after Cancel, and undo in it would bring parts of the draft back later.
   const [editorKey, setEditorKey] = useState(0);
 
   // The focus follows the mode: to the editor on Edit, back to Edit once the mode ends.

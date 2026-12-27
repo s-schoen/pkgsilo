@@ -80,6 +80,8 @@ How to build a component of the UI library, style it with a CSS module and the t
   It works only while `style-mod`, a direct dependency for this, has a single copy; the story `StylesWithoutStyleElement` fails if an upgrade breaks it.
 - That stylesheet comes after the UI's, so a CSS module loses against CodeMirror's own rules: style what's inside the editor in `code-editor-theme.ts`, with the tokens, and only its box in the CSS module.
 - The wrapper turns on every extension that `basicSetup` doesn't name: after an upgrade, check its options for new ones.
+- The wrapper sets a changed `value` with a transaction marked as `ExternalChange`, which `outsideChanges` in `code-editor.tsx` filters: it drops an outdated value, which the wrapper may still set 200 ms after the last key, and keeps the change out of the undo history.
+  `code-editor.test.tsx` and the story `ChangedFromOutside` fail if an upgrade breaks it.
 - A language is a constant array of extensions, passed as `extensions`.
   It imports what it needs from `@codemirror/language` and `@lezer/highlight`, in the feature that it belongs to.
 - Its colors are the `--color-syntax-*` tokens: a `tagHighlighter` maps the tags of the syntax to the classes of a CSS module, since a `HighlightStyle` would write the CSS in TypeScript, where stylelint doesn't check it.

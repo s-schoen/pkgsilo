@@ -1,7 +1,20 @@
 // Before the first editor mounts: it lets CodeMirror's CSS past the Content-Security-Policy.
 import "@/components/ui/code-editor/adopt-style-modules.ts";
-import CodeMirror, { EditorState, EditorView } from "@uiw/react-codemirror";
-import { useCallback, useId, useImperativeHandle, useMemo, useRef } from "react";
+import CodeMirror, {
+  EditorState,
+  EditorView,
+  ExternalChange,
+  Transaction,
+} from "@uiw/react-codemirror";
+import {
+  useCallback,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FieldErrorContext } from "react-aria-components/FieldError";
 import { Group } from "react-aria-components/Group";
 import { LabelContext } from "react-aria-components/Label";
@@ -44,6 +57,7 @@ type CodeEditorProps = {
   isInvalid?: boolean;
   // The keyboard still reaches and scrolls the text, which can be selected but not changed.
   isReadOnly?: boolean;
+  // The text. The user's undo doesn't take back a change of it from outside the editor.
   value: string;
   onChange?: (value: string) => void;
   // When the editor loses the focus.
@@ -92,12 +106,40 @@ const basicSetup: BasicSetupOptions = {
   syntaxHighlighting: false,
 };
 
+// Corrects how the wrapper sets a value that differs from the text, which it does with a transaction
+// marked as ExternalChange.
+//
+// While the user types, the wrapper waits: 200 ms after the last key, it sets the value that it
+// couldn't before. That is an outdated one if the user pressed a key between a render and its
+// effects, and would remove what they typed since. So only the current value gets through.
+//
+// The change isn't the user's, so it stays out of the history: undo would bring back a text that
+// someone else has replaced since, such as a policy's source from before a refetch.
+function outsideChanges(initialValue: string) {
+  let currentValue = initialValue;
+  return {
+    setCurrentValue: (value: string) => {
+      currentValue = value;
+    },
+    extension: EditorState.transactionFilter.of((transaction) => {
+      if (!transaction.annotation(ExternalChange)) {
+        return transaction;
+      }
+      // As CodeMirror's text, which has no \r\n.
+      if (!transaction.newDoc.eq(transaction.startState.toText(currentValue))) {
+        return [];
+      }
+      return [transaction, { annotations: Transaction.addToHistory.of(false) }];
+    }),
+  };
+}
+
 // An editor for code, such as a policy's source, with the label, the description and the error of a
 // field: CodeMirror, with line numbers and the language that its extensions bring:
 // <CodeEditor label={m.policySource()} extensions={cedar} value={…} onChange={…} />.
 // Tab moves the focus on, as in every field, and long lines scroll. The browser doesn't check the
 // spelling of the text, or correct it: CodeMirror turns that off by itself. In a form of useAppForm,
-// use the field's CodeEditor (@/components/form), which binds it.
+// use the CodeEditor of @/components/form/code-editor.tsx, which binds it to the field.
 //
 // The editor is no input but an element with the role textbox, so React Aria's TextField can't wrap
 // it: it provides the label, the description and the error with the contexts that a TextField
@@ -148,6 +190,12 @@ export function CodeEditor({
   }, []);
   useImperativeHandle(ref, () => ({ focus, append }), [focus, append]);
 
+  const [outside] = useState(() => outsideChanges(value));
+  // A layout effect, so that it runs before the wrapper's own effect, which sets the value.
+  useLayoutEffect(() => {
+    outside.setCurrentValue(value);
+  }, [outside, value]);
+
   const describedBy = [description && descriptionId, isInvalid && errorId]
     .filter(Boolean)
     .join(" ");
@@ -155,6 +203,7 @@ export function CodeEditor({
   const allExtensions = useMemo(
     () => [
       codeEditorTheme,
+      outside.extension,
       EditorView.contentAttributes.of({
         // The element takes the focus without it, but axe doesn't know that: it would report a text
         // that scrolls as out of the keyboard's reach.
@@ -167,7 +216,7 @@ export function CodeEditor({
       EditorState.phrases.of({ "Selection deleted": selectionDeleted }),
       ...extensions,
     ],
-    [isLabelHidden, label, labelId, describedBy, isInvalid, selectionDeleted, extensions],
+    [outside, isLabelHidden, label, labelId, describedBy, isInvalid, selectionDeleted, extensions],
   );
 
   return (
