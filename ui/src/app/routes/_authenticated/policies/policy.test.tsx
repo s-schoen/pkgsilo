@@ -9,6 +9,7 @@ import { getListPoliciesMockHandler } from "@/api/gen/client/policies/policies.m
 import { toastQueue } from "@/components/ui/toast";
 import { PKGSILO_ID } from "@/features/identities/utils/identity-name.ts";
 import { m } from "@/paraglide/messages.js";
+import { createTestClients } from "@/test/clients.ts";
 import { codeEditorText } from "@/test/code-editor.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
@@ -410,6 +411,28 @@ describe("/policies/$id", () => {
     expect(getSource()).toHaveAttribute("aria-readonly", "true");
     expect(codeEditorText(getSource())).toBe(source);
     expect(bodies).toEqual([]);
+  });
+
+  it("doesn't undo a change that someone else saved before Edit", async () => {
+    server.use(...signedIn(), ...lists());
+    const user = userEvent.setup();
+    const clients = createTestClients();
+    renderRoute(`/policies/${admins.id}`, clients);
+
+    await screen.findByRole("heading", { level: 1, name: "admins" });
+    expect(codeEditorText(getSource())).toBe(source);
+    const changed = "forbid (principal, action, resource);";
+    stored = [{ ...admins, source: changed }, auditors, hidden];
+    // As when the tab gets the focus again.
+    await clients.queryClient.refetchQueries();
+    await waitFor(() => {
+      expect(codeEditorText(getSource())).toBe(changed);
+    });
+
+    const editor = await editSource(user);
+    await user.keyboard("{Control>}z{/Control}");
+
+    expect(codeEditorText(editor)).toBe(changed);
   });
 
   it("offers no Edit where the actor may not change the source", async () => {
