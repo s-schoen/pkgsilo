@@ -73,6 +73,16 @@ export const codeEditorTheme = EditorView.theme({
     marginInline: "var(--space-1)",
     whiteSpace: "normal",
   },
+  // What the pointer rests on. It scrolls where the screen has too little room for it.
+  ".cm-tooltip.cm-tooltip-hover": {
+    maxWidth: "min(var(--size-popup-max), 100vw)",
+    padding: "0",
+    overflow: "auto",
+  },
+  ".cm-tooltip-hover .cm-tooltip-section": { padding: "var(--space-2) var(--space-3)" },
+  "& .cm-tooltip-section:not(:first-child)": {
+    borderTop: "var(--border-width) solid var(--color-border-subtle)",
+  },
   // The rows, as those of the library's list box.
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
     minWidth: "var(--size-popup-min)",

@@ -38,6 +38,12 @@ export function cedarObjectName({ name, username }: CedarObject): string | undef
   return name ?? username;
 }
 
+// The text that shows after an entity: the name of its object, or that it's unknown.
+export function cedarEntityHint(objects: CedarObjects, entity: CedarEntity): string | undefined {
+  const object = findCedarObject(objects, entity);
+  return object === "unknown" ? m.cedarObjectUnknown() : object && cedarObjectName(object);
+}
+
 // The entity types that a source names an entity of.
 export function namedEntityTypes(source: string): ReadonlySet<string> {
   const entities = descendants(cedarLanguage.parser.parse(source).topNode, "Entity");
@@ -52,11 +58,7 @@ export function cedarNameHints(
 ): Array<{ position: number; text: string }> {
   return descendants(tree.topNode, "Entity").flatMap((node) => {
     const entity = finishedEntity(node, source);
-    const object = entity && findCedarObject(objects, entity);
-    if (object === undefined) {
-      return [];
-    }
-    const text = object === "unknown" ? m.cedarObjectUnknown() : cedarObjectName(object);
+    const text = entity && cedarEntityHint(objects, entity);
     return text === undefined ? [] : [{ position: node.to, text }];
   });
 }

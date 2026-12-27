@@ -7,7 +7,7 @@ import { CedarEditor } from "@/features/policies/components/cedar-editor.tsx";
 import { describeCedarAction } from "@/features/policies/utils/cedar-action-description.ts";
 import everyConstruct from "@/features/policies/utils/cedar-syntax.cedar?raw";
 import { m } from "@/paraglide/messages.js";
-import { codeEditorHintTexts, codeEditorText } from "@/test/code-editor.ts";
+import { codeEditorHintTexts, codeEditorPointer, codeEditorText } from "@/test/code-editor.ts";
 import { permissions, signedIn } from "@/test/session.ts";
 
 import type { ComponentProps } from "react";
@@ -423,5 +423,85 @@ export const NamesInGerman = meta.story({
     await waitFor(() =>
       expect(codeEditorHintTexts(editor)).toEqual([m.cedarObjectUnknown({}, { locale: "de" })]),
     );
+  },
+});
+
+// Resting on an action tells what it does, what it applies to and its groups.
+export const HoveringAction = meta.story({
+  args: {
+    value:
+      'permit (principal, action in [Action::"package:download", Action::"repository:pull"], resource);',
+    minLines: 16,
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await userEvent.pointer(codeEditorPointer(editor, "package:download"));
+    await expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      `${m.cedarActionGroups()}read`,
+    );
+
+    await userEvent.pointer(codeEditorPointer(editor, "repository:pull"));
+    const description = describeCedarAction("repository:pull")?.map(({ text }) => text);
+    await waitFor(() =>
+      expect(screen.getByRole("tooltip")).toHaveTextContent(description?.join("") ?? ""),
+    );
+    const tooltip = screen.getByRole("tooltip");
+    await expect(tooltip).toHaveTextContent(`${m.cedarActionPrincipal()}Identity, Anonymous`);
+    await expect(tooltip).toHaveTextContent(`${m.cedarActionResource()}Repository`);
+    await expect(tooltip).toHaveTextContent(`${m.cedarActionContext()}distribution`);
+  },
+});
+
+// A large group shows only some of its actions, and how many more there are.
+export const HoveringActionGroup = meta.story({
+  args: { value: 'permit (principal, action in Action::"read", resource);', minLines: 16 },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await userEvent.pointer(codeEditorPointer(editor, '"read"'));
+
+    const tooltip = await screen.findByRole("tooltip");
+    await expect(tooltip).toHaveTextContent(m.cedarActionReadAll());
+    await expect(tooltip).toHaveTextContent(/apikey:read, .* \d+ /);
+    await expect(tooltip.clientHeight).toBeLessThan(300);
+  },
+});
+
+// The name after an ID belongs to the object: resting on it tells the username too.
+export const HoveringName = meta.story({
+  args: { value: namingObjects, isReadOnly: true },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(() => expect(codeEditorHintTexts(editor)).toContain("Build Bot"));
+    await userEvent.pointer(codeEditorPointer(editor, "Build Bot"));
+
+    const tooltip = await screen.findByRole("tooltip");
+    await expect(tooltip).toHaveTextContent(`${m.cedarObjectType()}Identity`);
+    await expect(tooltip).toHaveTextContent(`${m.cedarObjectName()}Build Bot`);
+    await expect(tooltip).toHaveTextContent(`${m.username()}build-bot`);
+  },
+});
+
+export const HoveringObject = meta.story({
+  args: { value: namingObjects, isReadOnly: true },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(() => expect(codeEditorHintTexts(editor)).toContain("internal"));
+    await userEvent.pointer(codeEditorPointer(editor, internal.id));
+
+    const tooltip = await screen.findByRole("tooltip");
+    await expect(tooltip).toHaveTextContent(`${m.cedarObjectType()}Repository`);
+    await expect(tooltip).toHaveTextContent(`${m.cedarObjectName()}internal`);
+  },
+});
+
+// The editor can't tell whether an unknown object is missing or hidden.
+export const HoveringUnknownObject = meta.story({
+  args: { value: namingObjects, isReadOnly: true },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitFor(() => expect(codeEditorHintTexts(editor)).toContain(m.cedarObjectUnknown()));
+    await userEvent.pointer(codeEditorPointer(editor, deletedId));
+
+    await expect(await screen.findByRole("tooltip")).toHaveTextContent(m.cedarObjectUnknownInfo());
   },
 });
