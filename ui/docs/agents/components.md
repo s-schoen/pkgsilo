@@ -95,6 +95,13 @@ How to build a component of the UI library, style it with a CSS module and the t
 - `codeEditorHover` shows a tooltip about what the pointer rests on, as a DOM node from a function of the editor's state and the position, also in a read-only editor.
   The keyboard doesn't reach it, so nothing may depend on it.
   In a story, `userEvent.pointer(codeEditorPointer(editor, text))` hovers a piece of the text: `userEvent.hover` has no coordinates, which CodeMirror needs.
+- `codeEditorProblems` underlines the errors and warnings that a function of the editor's state finds, once the user pauses for 750 ms, and again when the `codeEditorData` that it reads changes.
+  A change of an underlined part takes its underline away at once.
+  The message shows on hover, below "Error" or "Warning"; F8 goes to the next problem, shows its message and announces it to a screen reader.
+  A read-only editor has none, and a problem never keeps a form from being submitted.
+  A function that has to wait for something gets a call of its own, so that the other problems don't wait with it.
+  In a story, wait for `codeEditorProblemTexts(editor, "error")` (`@/test/code-editor.ts`) with a timeout of 3 seconds or more.
+  A story that ends with a problem not yet underlined waits for it too, as `cedar-editor.stories.tsx` does in `afterEach`: axe fails if the text changes while it checks.
 - `closeBrackets` and `commentTokens` in the language's data say which brackets and quotes close by themselves, and what Ctrl+/ writes.
 - A story that leaves a long list open turns axe's `scrollable-region-focusable` off for it, as `SuggestingActionGroups` does: the arrow keys scroll the list from the editor, which axe knows only of a combobox.
 - Its colors are the `--color-syntax-*` tokens: a `tagHighlighter` maps the tags of the syntax to the classes of a CSS module, since a `HighlightStyle` would write the CSS in TypeScript, where stylelint doesn't check it.
@@ -107,7 +114,7 @@ In a form, spread the props of `useCedarEditor` (`hooks/use-cedar-editor.ts`) in
   A conflict in the grammar fails that import with the generator's message.
 - `utils/cedar-language.ts` puts the tags on the grammar's nodes, and `components/cedar-extensions.ts` the colors on the tags.
 - The grammar follows cedar-go, which parses the policies on the server, but takes the words of the language, such as `action`, for no name of an attribute, so that an unfinished statement doesn't swallow the next one.
-  An attribute of the server's schema with such a name needs a change there.
+  An attribute of the server's schema with such a name needs a change there: until then, the editor's check calls it a syntax error.
 - `utils/cedar-schema.ts` gives the entity types, actions and action groups of the server's schema, from `app/testdata/schema.json`, which `app/schema_test.go` pins.
   Import it only from code that loads with the editor, so that the other pages don't load the schema.
 - `utils/cedar-action-description.ts` describes each action and action group in a sentence, in parts, since the name of a field shows as code.
@@ -124,6 +131,14 @@ In a form, spread the props of `useCedarEditor` (`hooks/use-cedar-editor.ts`) in
   `utils/cedar-objects.ts` looks an entity up in them and finds the names that show after the IDs.
   A list may load after the suggestions were asked for: `cedarLateCompletions` (`components/cedar-completions.ts`) then opens them again, since a source that waits for it would block the list's keys meanwhile.
 - `hooks/use-cedar-distributions.ts` gives the function that loads a repository's distributions, once a statement names the repository and a suggestion needs them; the editor's state holds it too.
+- `utils/cedar-checks.ts` finds the problems of a source.
+  An error is what the server's check (`feature/policy/service/checks.go`) certainly rejects: a mistake in the syntax, an unknown type or action, a scope that fits no action, an attribute or context member that a possible request lacks, `has` with a name that no type declares, and the ID of a group or identity that's no UUID in lowercase.
+  A warning is what the server saves although it never matches, such as `==` with an action group in a condition, or what the editor can't confirm, such as an object that isn't in the loaded list.
+  Wrong types, unknown functions and methods, empty sets and the limits only show on save.
+  Where it isn't certain, it says nothing: it leaves out the requests for which a test such as `is` or `has` could make the server skip a part of the condition (`undecidedRequests` in `utils/cedar-statement.ts`).
+- `feature/policy/testdata/editor/` keeps the editor's check in step with the server's: `rejected/` has sources that the server rejects, and `saved/` those that it saves, where the name of one with a warning starts with `warning-`.
+  `TestChecker_EditorFiles` in `feature/policy/service/checks_test.go` runs the server's check on them, and `utils/cedar-checks.test.ts` the editor's, with a list of the rejected ones that it leaves to the server.
+  Add a file for each new case, in either check.
 - `utils/cedar-syntax.cedar` has every construct of the syntax, for the tests and the stories: add a new one there.
 
 A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.

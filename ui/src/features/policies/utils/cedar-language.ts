@@ -17,6 +17,8 @@ export const cedarLanguage = LRLanguage.define({
         "LineComment BlockComment": tags.comment,
         // The whole name, so that a word in it, as in @if, is no keyword.
         "AnnotationName!": tags.annotation,
+        // No color either, as an attribute's name.
+        "RecordKey!": tags.propertyName,
       }),
     ],
   }),

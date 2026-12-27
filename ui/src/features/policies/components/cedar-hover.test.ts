@@ -17,12 +17,12 @@ const objects = new Map<string, ReadonlyMap<string, CedarObject>>([
 ]);
 
 // What's told at the | of a source, and about which part of it.
-function hovered(marked: string, side: -1 | 1 = 1) {
+function hovered(marked: string, side: -1 | 1 = 1, isReadOnly = false) {
   const position = marked.indexOf("|");
   const source = marked.slice(0, position) + marked.slice(position + 1);
   const state = EditorState.create({
     doc: source,
-    extensions: [cedarLanguage, cedarObjectsData.extension],
+    extensions: [cedarLanguage, cedarObjectsData.extension, EditorState.readOnly.of(isReadOnly)],
   }).update({ effects: cedarObjectsData.of(objects) }).state;
   const info = cedarHover(state, position, side);
   return info && { about: source.slice(info.from, info.to), text: info.content.textContent };
@@ -59,10 +59,14 @@ describe("cedarHover", () => {
     ).toContain(m.cedarActionReadAll());
   });
 
-  it("says that an unknown object may be missing or hidden", () => {
-    expect(
-      hovered(`permit (principal == Identity::"|${otherId}", action, resource);`)?.text,
-    ).toContain(m.cedarObjectUnknownInfo());
+  it("says that an unknown object may be missing or hidden, unless the warning on its ID does", () => {
+    const source = `permit (principal == Identity::"|${otherId}", action, resource);`;
+
+    expect(hovered(source, 1, true)?.text).toContain(m.cedarObjectUnknownInfo());
+    expect(hovered(source)).toBeUndefined();
+    expect(hovered(source.replace("|", "").replace("Identity", "Ident|ity"))?.text).toContain(
+      m.cedarObjectUnknownInfo(),
+    );
   });
 
   it.each([

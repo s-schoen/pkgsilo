@@ -37,3 +37,11 @@ export function codeEditorPointer(editor: HTMLElement, text: string) {
   }
   throw new Error(`The editor doesn't show ${text}.`);
 }
+
+// The parts of a CodeEditor's text that are underlined for a problem of the severity, in their order.
+export function codeEditorProblemTexts(editor: HTMLElement, severity: "error" | "warning") {
+  return Array.from(
+    editor.querySelectorAll(`.cm-lintRange-${severity}`),
+    (range) => range.textContent,
+  );
+}

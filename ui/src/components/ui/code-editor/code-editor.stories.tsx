@@ -10,9 +10,15 @@ import {
   codeEditorData,
   codeEditorHints,
   codeEditorHover,
+  codeEditorProblems,
 } from "@/components/ui/code-editor";
 import { m } from "@/paraglide/messages.js";
-import { codeEditorHintTexts, codeEditorPointer, codeEditorText } from "@/test/code-editor.ts";
+import {
+  codeEditorHintTexts,
+  codeEditorPointer,
+  codeEditorProblemTexts,
+  codeEditorText,
+} from "@/test/code-editor.ts";
 
 import type { CodeEditorCompletion, CodeEditorHandle } from "@/components/ui/code-editor";
 import type { ComponentProps } from "react";
@@ -89,6 +95,31 @@ const wordLengths = [
     return { from: word.from, to: word.to, content };
   }),
 ];
+
+// A sample language with an error for each "bad" and a warning for each "odd", unless its data allows them.
+const allowed = codeEditorData<ReadonlySet<string>>(new Set());
+const spelling = [
+  allowed.extension,
+  codeEditorProblems(
+    (state) =>
+      Array.from(state.doc.toString().matchAll(/\b(?:bad|odd)\b/g))
+        .filter(([word]) => !allowed.read(state).has(word))
+        .map(({ 0: word, index }) => ({
+          from: index,
+          to: index + word.length,
+          severity: word === "bad" ? "error" : "warning",
+          message: `The word is ${word}.`,
+        })),
+    [allowed],
+  ),
+];
+const nothingAllowed = allowed.of(new Set());
+const oddAllowed = allowed.of(new Set(["odd"]));
+
+// Waits for the check, which comes only after a pause.
+function waitForCheck(assertion: () => Promise<void>) {
+  return waitFor(assertion, { timeout: 3000 });
+}
 
 // Waits until the list takes keys, which CodeMirror allows only a moment after it opened.
 async function openList() {
@@ -701,5 +732,86 @@ export const HoverInfoAtEdge = meta.story({
     await userEvent.pointer(codeEditorPointer(editor, "yyyyyyyyyy"));
     await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent(/^y/));
     await expectOnScreen();
+  },
+});
+
+// The underlines come once the user pauses, and the one of a word goes while they change it. F8 goes from
+// one problem to the next, with its message, which a screen reader hears.
+export const Problems = meta.story({
+  args: { value: "a bad word, an odd one", extensions: spelling, minLines: 8 },
+  play: async ({ args, canvas, canvasElement, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await expect(codeEditorProblemTexts(editor, "error")).toEqual([]);
+    await waitForCheck(() => expect(codeEditorProblemTexts(editor, "error")).toEqual(["bad"]));
+    await expect(codeEditorProblemTexts(editor, "warning")).toEqual(["odd"]);
+
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}{End}{/Control} bad");
+    await expect(codeEditorProblemTexts(editor, "error")).toEqual(["bad"]);
+    await waitForCheck(() =>
+      expect(codeEditorProblemTexts(editor, "error")).toEqual(["bad", "bad"]),
+    );
+    await userEvent.keyboard("ly");
+    await expect(codeEditorProblemTexts(editor, "error")).toEqual(["bad"]);
+
+    const announced = canvasElement.querySelector(".cm-announced");
+    await userEvent.keyboard("{Control>}{Home}{/Control}{F8}");
+    await expect(await screen.findByText("The word is bad.")).toBeVisible();
+    await waitFor(() =>
+      expect(announced).toHaveTextContent(`${m.codeEditorError()}: The word is bad.`),
+    );
+    await userEvent.keyboard("{F8}");
+    await expect(await screen.findByText("The word is odd.")).toBeVisible();
+    await expect(screen.queryByText("The word is bad.")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(announced).toHaveTextContent(`${m.codeEditorWarning()}: The word is odd.`),
+    );
+  },
+});
+
+export const HoveringProblem = meta.story({
+  args: { value: "a word, a bad one", extensions: spelling, minLines: 8 },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitForCheck(() => expect(codeEditorProblemTexts(editor, "error")).toEqual(["bad"]));
+    await userEvent.pointer(codeEditorPointer(editor, "bad"));
+
+    await expect(await screen.findByText("The word is bad.")).toBeVisible();
+    await expect(screen.getByText(m.codeEditorError())).toBeVisible();
+  },
+});
+
+// Changed data changes the problems too, without a change of the text.
+export const ProblemsFollowData = meta.story({
+  args: { value: "an odd word", extensions: spelling },
+  render: function ProblemsStory(args) {
+    const [data, setData] = useState(nothingAllowed);
+    return (
+      <>
+        <StatefulCodeEditor {...args} data={data} />
+        <Button
+          onPress={() => {
+            setData(oddAllowed);
+          }}
+        >
+          {text.replace}
+        </Button>
+      </>
+    );
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await waitForCheck(() => expect(codeEditorProblemTexts(editor, "warning")).toEqual(["odd"]));
+    await userEvent.click(canvas.getByRole("button", { name: text.replace }));
+    await waitForCheck(() => expect(codeEditorProblemTexts(editor, "warning")).toEqual([]));
+  },
+});
+
+export const ReadOnlyWithoutProblems = meta.story({
+  args: { value: "a bad word", extensions: spelling, isReadOnly: true },
+  play: async ({ args, canvas }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await expect(codeEditorProblemTexts(editor, "error")).toEqual([]);
   },
 });

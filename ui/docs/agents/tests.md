@@ -20,6 +20,7 @@ They run apart because the stories' Chromium would take the CPU that the tests' 
 - `signedIn()` from `@/test/session` signs in as `testIdentity`, who may do everything; a test of what a page hides replaces the permissions after it, in a later `server.use(permissions(["identity:read"]))`: MSW takes the handler registered last first.
 - `policy-templates.test.ts` pins the Cedar of the policy templates in `feature/policy/testdata/templates/`, which the Go test `feature/policy/templates_test.go` uses as policies.
   After a deliberate change, rewrite the files with `task ui:test:unit -- policy-templates -u`, then run the Go test: the UI's tests can't tell whether a policy still works.
+- `cedar-checks.test.ts` runs the policy editor's check on the files in `feature/policy/testdata/editor/`, and the Go test `TestChecker_EditorFiles` the server's: add a file for each new case (`ui/docs/agents/components.md`).
 - MSW mocks the API: register the handlers a test needs with `server.use(…)`, `server` from `@/test/server`.
   They're removed after each test.
   Take a handler from the generated `src/api/gen/client/<tag>/<tag>.msw.ts`, such as `getGetGroupMockHandler({ data: { id: "…" } })`, which answers with faker data for the members that the argument leaves out, or pass a function to build the response from the request.
@@ -36,4 +37,4 @@ They run apart because the stories' Chromium would take the CPU that the tests' 
   Coverage leaves out `src/test/`, `src/main.tsx`, the stories and the generated code.
 - `setup.ts` replaces jsdom's `window.scrollTo`, which only logs that it isn't implemented, since the router restores the scroll position on navigation.
   It also gives `Range` a `getClientRects`, which jsdom lacks and CodeMirror calls: with it, `user.keyboard` and `user.paste` work in a `CodeEditor` after a click on it.
-  `codeEditorText` from `@/test/code-editor` reads the text that the editor shows, in a story too, and `codeEditorHintTexts` the hints in it, such as the names of objects.
+  `codeEditorText` from `@/test/code-editor` reads the text that the editor shows, in a story too, `codeEditorHintTexts` the hints in it, such as the names of objects, and `codeEditorProblemTexts` the parts that are underlined for a problem.
