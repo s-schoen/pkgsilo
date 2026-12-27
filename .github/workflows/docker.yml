@@ -76,6 +76,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Each image carries an SBOM per platform, with its Go modules and Debian packages. The npm packages of the
+      # web UI are only in the release's own SBOM for it (.goreleaser.yaml).
+      #
       # The two builds share the Node and Go stages, which the second one takes from the first one's
       # cache. A called run only reads master's cache: what it wrote, only runs of its own tag could read.
       - if: ${{ !env.ACT }}
@@ -86,6 +89,7 @@ jobs:
           target: distroless
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUSH == 'true' }}
+          sbom: true
           tags: ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
@@ -100,6 +104,7 @@ jobs:
           target: trixie
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUSH == 'true' }}
+          sbom: true
           tags: ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}-trixie
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
