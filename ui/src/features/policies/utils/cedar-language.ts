@@ -20,4 +20,9 @@ export const cedarLanguage = LRLanguage.define({
       }),
     ],
   }),
+  languageData: {
+    commentTokens: { line: "//" },
+    // Not ', which only a comment has. A closing one comes before a comma too.
+    closeBrackets: { brackets: ["(", "[", "{", '"'], before: ")]}:;>," },
+  },
 });
