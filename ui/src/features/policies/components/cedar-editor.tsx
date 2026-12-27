@@ -5,7 +5,7 @@ import type { ComponentProps } from "react";
 
 type CedarEditorProps = Omit<ComponentProps<typeof CodeEditor>, "extensions">;
 
-// The CodeEditor for a policy's source, which highlights Cedar.
+// The CodeEditor for a policy's source, which highlights and completes Cedar.
 export function CedarEditor(props: CedarEditorProps) {
   return <CodeEditor {...props} extensions={cedarExtensions} />;
 }

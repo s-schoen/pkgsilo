@@ -84,6 +84,13 @@ How to build a component of the UI library, style it with a CSS module and the t
   `code-editor.test.tsx` and the story `ChangedFromOutside` fail if an upgrade breaks it.
 - A language is a constant array of extensions, passed as `extensions`.
   It imports what it needs from `@codemirror/language` and `@lezer/highlight`, in the feature that it belongs to.
+- A language brings its suggestions through the `autocomplete` of its data (`cedarLanguage.data.of({ autocomplete: cedarCompletions })`): a function that takes CodeMirror's `CompletionContext` and returns `CodeEditorCompletion`s.
+  These add an `icon`, the `__iconNode` of an icon's module, since CodeMirror takes DOM nodes and not React elements, and `opensNext`, which opens the list again after the pick.
+  The function, or a fixed list of suggestions, has to be a constant: CodeMirror knows it by its identity.
+  Everything else is generic, in `code-editor-completion.ts`: when the list opens, its keys (Enter and Tab pick, Escape closes, and Tab without a list moves the focus) and its icons; its look is in `code-editor-theme.ts`, as is that of every tooltip.
+  A read-only editor suggests nothing.
+- `closeBrackets` and `commentTokens` in the language's data say which brackets and quotes close by themselves, and what Ctrl+/ writes.
+- A story that leaves a long list open turns axe's `scrollable-region-focusable` off for it, as `SuggestingActionGroups` does: the arrow keys scroll the list from the editor, which axe knows only of a combobox.
 - Its colors are the `--color-syntax-*` tokens: a `tagHighlighter` maps the tags of the syntax to the classes of a CSS module, since a `HighlightStyle` would write the CSS in TypeScript, where stylelint doesn't check it.
 
 Cedar, the language of policies, is in `src/features/policies/`, and `CedarEditor` (`components/cedar-editor.tsx`) is the `CodeEditor` with it.
@@ -101,6 +108,9 @@ Cedar, the language of policies, is in `src/features/policies/`, and `CedarEdito
 - `utils/cedar-statement.ts` works out what a statement can still mean, as the requests that its scope doesn't rule out, and `utils/cedar-expectation.ts` what's expected at a position, both from the syntax tree, which `utils/cedar-tree.ts` reads.
   They know nothing of CodeMirror's view, so unit tests cover them.
   An unfinished or unknown part of a statement rules out nothing.
+- `utils/cedar-suggestions.ts` turns what's expected at a position into suggestions, with what each writes and where the caret goes, and `components/cedar-completions.ts` turns these into CodeMirror's, with their icons.
+  A new entity type needs an icon there.
+- `utils/cedar-action-details.ts` collects what the editor tells about an action or a group, and `components/cedar-action-info.ts` renders it as DOM nodes, for the info beside the list.
 - `utils/cedar-syntax.cedar` has every construct of the syntax, for the tests and the stories: add a new one there.
 
 A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.

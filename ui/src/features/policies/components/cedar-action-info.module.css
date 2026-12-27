@@ -1,0 +1,35 @@
+/* What the editor's tooltip tells about an action: a sentence, then a line for each fact. */
+.info {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-normal);
+}
+
+.description {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.label {
+  color: var(--color-text-tertiary);
+}
+
+.values {
+  min-inline-size: 0;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}

@@ -1,13 +1,15 @@
 import { indentService, syntaxHighlighting } from "@codemirror/language";
 import { tagHighlighter, tags } from "@lezer/highlight";
 
+import { cedarCompletions } from "@/features/policies/components/cedar-completions.ts";
 import { cedarLanguage } from "@/features/policies/utils/cedar-language.ts";
 
 import styles from "@/features/policies/components/cedar-extensions.module.css";
 
-// Cedar for a CodeEditor, as its extensions: the language and its colors.
+// Cedar for a CodeEditor, as its extensions: the language, its suggestions and its colors.
 export const cedarExtensions = [
   cedarLanguage,
+  cedarLanguage.data.of({ autocomplete: cedarCompletions }),
   syntaxHighlighting(
     tagHighlighter([
       { tag: tags.keyword, class: styles.keyword },
