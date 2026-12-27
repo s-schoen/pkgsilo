@@ -26,6 +26,9 @@ import styles from "@/components/ui/code-editor/code-editor.module.css";
 // What a parent can do with the editor through its ref.
 export type CodeEditorHandle = {
   focus: () => void;
+  // Adds the text at the end and puts the caret after it, as one step of undo. It changes nothing
+  // before CodeMirror has created its view, right after the first render.
+  append: (text: string) => void;
 };
 
 type CodeEditorProps = {
@@ -52,7 +55,7 @@ type CodeEditorProps = {
   // maxLines, it shows every line.
   minLines?: number;
   maxLines?: number;
-  // For a parent that focuses the editor.
+  // For a parent that focuses the editor or adds text to it.
   ref?: Ref<CodeEditorHandle>;
 };
 
@@ -129,7 +132,21 @@ export function CodeEditor({
       focusOnceCreated.current = true;
     }
   }, []);
-  useImperativeHandle(ref, () => ({ focus }), [focus]);
+  const append = useCallback((text: string) => {
+    const created = view.current;
+    if (!created) {
+      return;
+    }
+    const end = created.state.doc.length;
+    created.dispatch({
+      changes: { from: end, insert: text },
+      selection: { anchor: end + text.length },
+      scrollIntoView: true,
+      // Undo joins what the user types, but not this, with the typing right before it.
+      userEvent: "input",
+    });
+  }, []);
+  useImperativeHandle(ref, () => ({ focus, append }), [focus, append]);
 
   const describedBy = [description && descriptionId, isInvalid && errorId]
     .filter(Boolean)

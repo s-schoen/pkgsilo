@@ -10,7 +10,7 @@ import type { CodeEditorHandle } from "@/components/ui/code-editor";
 import type { ComponentProps } from "react";
 
 const policy = 'permit (\n  principal in Group::"admins",\n  action,\n  resource\n);';
-const text = { before: "Before", after: "After", focus: "Focus the editor" };
+const text = { before: "Before", after: "After", focus: "Focus the editor", append: "Append" };
 
 function lines(count: number) {
   return Array.from({ length: count }, (_, index) => `// Line ${index + 1}`).join("\n");
@@ -183,6 +183,39 @@ export const FocusOnMount = meta.story({
     const editor = await canvas.findByRole("textbox", { name: args.label });
 
     await waitFor(() => expect(editor).toHaveFocus());
+  },
+});
+
+// A parent adds text at the end through the ref: undo takes back all of it and nothing else, even right
+// after the user has typed.
+export const AppendThroughRef = meta.story({
+  render: function Render(args) {
+    const editor = useRef<CodeEditorHandle>(null);
+    return (
+      <div style={{ display: "grid", gap: "var(--space-2)", justifyItems: "start" }}>
+        <Button
+          onPress={() => {
+            editor.current?.append(policy);
+            editor.current?.focus();
+          }}
+        >
+          {text.append}
+        </Button>
+        <StatefulCodeEditor {...args} ref={editor} />
+      </div>
+    );
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await userEvent.type(editor, "// a");
+    await userEvent.click(canvas.getByRole("button", { name: text.append }));
+    await expect(args.onChange).toHaveBeenLastCalledWith(`// a${policy}`);
+    await expect(editor).toHaveFocus();
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect(args.onChange).toHaveBeenLastCalledWith("// a");
+    await userEvent.keyboard("{Control>}y{/Control}!");
+    await expect(args.onChange).toHaveBeenLastCalledWith(`// a${policy}!`);
   },
 });
 
