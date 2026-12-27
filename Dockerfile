@@ -25,6 +25,8 @@ RUN pnpm install --frozen-lockfile
 COPY ui/ ./
 # The OpenAPI document that `task ui:gen:api` generates the client from.
 COPY app/testdata/openapi.json /src/app/testdata/openapi.json
+# The Cedar schema that the policies feature imports.
+COPY app/testdata/schema.json /src/app/testdata/schema.json
 RUN pnpm run gen:api && pnpm run i18n && pnpm run routes && pnpm run build
 
 # The server: a static binary with the web UI embedded.

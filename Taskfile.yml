@@ -149,7 +149,9 @@ tasks:
       - ui:gen:api
       - ui:i18n
       - ui:routes
+    # The Cedar schema too, which the policies feature imports.
     sources:
+      - ../app/testdata/schema.json
       - src/**/*
       - messages/**/*
       - project.inlang/**/*

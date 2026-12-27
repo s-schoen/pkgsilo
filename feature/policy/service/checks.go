@@ -39,8 +39,8 @@ var referencedTypes = map[types.EntityType]string{groupType: "group", identityTy
 // checker checks the source of a policy before it's saved, so that a policy with a mistake is rejected with
 // a reason instead of silently never matching.
 //
-// It's the only user of cedar-go's x/exp packages, which may break at any time: they're used when a policy
-// is saved, and never to decide.
+// It uses cedar-go's x/exp packages, which may break at any time: they're used when a policy is saved, and
+// never to decide. TestExperimentalCedarOnlyInChecks lists their other users.
 type checker struct {
 	validator *validate.Validator
 	// attributes holds the names of the attributes that any entity type declares.

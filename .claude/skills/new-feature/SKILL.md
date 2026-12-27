@@ -60,7 +60,7 @@ Tick every item:
 - [ ] `app/app.go`: `<name>service.Actions()` added in `typeActions()`, which feeds both the Cedar schema and the permissions endpoint.
 - [ ] `app/app.go`: `<name>api.Docs()` mounted in `Docs()` at the same path as its routes.
 - [ ] `go test ./app -run TestDocs -update`, and the diff of `app/testdata/openapi.json` shows exactly the new operations and schemas, each resource response with its `allowedActions` enum.
-- [ ] `go test ./app -run TestSchema -update`, and the diff of `app/testdata/schema.cedarschema` shows exactly the new type and its actions.
+- [ ] `go test ./app -run TestSchema -update`, and the diffs of `app/testdata/schema.cedarschema` and `app/testdata/schema.json`, which the web UI is built with, show exactly the new type and its actions.
 - [ ] `ui/src/mocks/actions.ts`: the new actions in `allActions`, as that diff shows them, so that the mock API's permissions list holds them.
 - [ ] `app/e2e_test.go`: the new tool names in `TestMCP`, in sorted order.
 - [ ] `.github/codecov.yml`: a component for `feature/<name>/**`.

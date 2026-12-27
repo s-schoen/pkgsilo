@@ -108,8 +108,9 @@ id = "oxlint"
 name = "oxlint and stylelint (ui)"
 language = "system"
 entry = "task ui:lint"
-# The API client is generated from the OpenAPI document, so a change of the API can break the UI.
-files = '^(ui/|app/testdata/openapi\.json$)'
+# The API client is generated from the OpenAPI document, and the policies feature imports the Cedar schema,
+# so a change of either can break the UI.
+files = '^(ui/|app/testdata/(openapi|schema)\.json$)'
 pass_filenames = false
 require_serial = true
 

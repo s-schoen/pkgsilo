@@ -94,6 +94,8 @@ Cedar, the language of policies, is in `src/features/policies/`, and `CedarEdito
 - `utils/cedar-language.ts` puts the tags on the grammar's nodes, and `components/cedar-extensions.ts` the colors on the tags.
 - The grammar follows cedar-go, which parses the policies on the server, but takes the words of the language, such as `action`, for no name of an attribute, so that an unfinished statement doesn't swallow the next one.
   An attribute of the server's schema with such a name needs a change there.
+- `utils/cedar-schema.ts` gives the entity types, actions and action groups of the server's schema, from `app/testdata/schema.json`, which `app/schema_test.go` pins.
+  Import it only from code that loads with the editor, so that the other pages don't load the schema.
 - `utils/cedar-syntax.cedar` has every construct of the syntax, for the tests and the stories: add a new one there.
 
 A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.

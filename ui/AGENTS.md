@@ -42,7 +42,7 @@ Run the tasks from the repo root: each one generates the files it needs first, w
 - `task ui:gen:api`: the API client, after `go test ./app -run TestDocs -update` rewrote the OpenAPI document.
 - `task ui:build`: the production build in `ui/dist/`, which `task build:prod` embeds.
 
-The prek hooks `oxfmt` and `oxlint`, which runs `task ui:lint` and so stylelint too, run on a commit that touches `ui/`; `oxlint` also runs on one that changes `app/testdata/openapi.json`, which the API client is generated from.
+The prek hooks `oxfmt` and `oxlint`, which runs `task ui:lint` and so stylelint too, run on a commit that touches `ui/`; `oxlint` also runs on one that changes `app/testdata/openapi.json`, which the API client is generated from, or `app/testdata/schema.json`, the Cedar schema that the policies feature imports.
 
 ## Layout and rules
 
