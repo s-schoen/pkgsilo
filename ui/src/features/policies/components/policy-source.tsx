@@ -3,9 +3,11 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { InlineEditError } from "@/components/ui/inline-edit";
-import { TextArea } from "@/components/ui/text-field";
+import { CedarEditor } from "@/features/policies/components/cedar-editor.tsx";
 import { policySourceSchema } from "@/features/policies/utils/policy-schema.ts";
 import { m } from "@/paraglide/messages.js";
+
+import type { CodeEditorHandle } from "@/components/ui/code-editor";
 
 import styles from "@/features/policies/components/policy-source.module.css";
 
@@ -20,17 +22,18 @@ type PolicySourceProps = {
   onSave?: (source: string) => Promise<void>;
 };
 
-// The fewest and the most lines that the editor starts with; the user can drag it larger.
-const minRows = 8;
-const maxRows = 30;
+// The fewest lines of the editor in the edit mode, and those that it grows to before it scrolls.
+const minLines = 8;
+const maxLines = 30;
 
-// A policy's Cedar source on its page, under a section heading: read-only, in the monospace font,
-// with its line breaks and indentation as written. A long line scrolls instead of wrapping, since
-// Cedar's layout is the author's.
+// A policy's Cedar source on its page, under a section heading: in the Cedar editor, read-only and
+// at its full height, with its line breaks and indentation as written. A long line scrolls instead
+// of wrapping, since Cedar's layout is the author's.
 //
-// Where the actor may change it, Edit swaps the block for a text area with Save and Cancel: Cancel
-// discards the draft, Save checks it (policySourceSchema) and saves it through onSave. A failed
-// save keeps the draft and the edit mode, so that nothing the user wrote is lost.
+// Where the actor may change it, Edit makes the text in the same editor editable, so that it stays
+// where it is, with Save and Cancel below: Cancel discards the draft, Save checks it
+// (policySourceSchema) and saves it through onSave. A failed save keeps the draft and the edit mode,
+// so that nothing the user wrote is lost.
 export function PolicySource({ source, canEdit = false, onSave }: PolicySourceProps) {
   const headingId = useId();
   // The source that the user is writing, or undefined outside the edit mode.
@@ -40,21 +43,27 @@ export function PolicySource({ source, canEdit = false, onSave }: PolicySourcePr
   // The edit mode ends too once the actor may no longer change the source, as after a denied save.
   const isEditing = canEdit && draft !== undefined;
 
-  // The focus follows the mode: to the text area on Edit, back to Edit once the mode ends.
+  // Counts the edit modes that ended: each leaves a new editor behind. CodeMirror's wrapper takes a
+  // value from outside only once the user has stopped typing for 200 ms, so that the old one would
+  // still show the draft after Cancel, and undo in it would bring the draft back later.
+  const [editorKey, setEditorKey] = useState(0);
+
+  // The focus follows the mode: to the editor on Edit, back to Edit once the mode ends.
   const editButton = useRef<HTMLButtonElement>(null);
-  const textArea = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<CodeEditorHandle>(null);
   const wasEditing = useRef(isEditing);
   useEffect(() => {
     if (isEditing === wasEditing.current) {
       return;
     }
     wasEditing.current = isEditing;
-    (isEditing ? textArea : editButton).current?.focus();
+    (isEditing ? editor : editButton).current?.focus();
   }, [isEditing]);
 
   const close = () => {
     setDraft(undefined);
     setError(undefined);
+    setEditorKey((key) => key + 1);
   };
 
   const save = async () => {
@@ -104,40 +113,31 @@ export function PolicySource({ source, canEdit = false, onSave }: PolicySourcePr
           </Button>
         )}
       </div>
-      {isEditing ? (
-        <>
-          <TextArea
-            ref={textArea}
-            label={m.policySource()}
-            isLabelHidden
-            variant="code"
-            rows={Math.min(Math.max(source.split("\n").length + 1, minRows), maxRows)}
-            value={draft}
-            onChange={(value) => {
-              setDraft(value);
-              setError(undefined);
-            }}
-            isInvalid={error !== undefined}
-            errorMessage={error}
-            isReadOnly={isSaving}
-          />
-          <div className={styles.actions}>
-            <Button variant="secondary" isDisabled={isSaving} onPress={close}>
-              {m.cancel()}
-            </Button>
-            <Button isPending={isSaving} onPress={() => void save()}>
-              {m.policySourceSave()}
-            </Button>
-          </div>
-        </>
-      ) : (
-        <>
-          {/* The block scrolls, so the keyboard needs to reach it. */}
-          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be focusable (axe: scrollable-region-focusable) */}
-          <pre className={styles.source} tabIndex={0}>
-            <code>{source}</code>
-          </pre>
-        </>
+      <CedarEditor
+        key={editorKey}
+        ref={editor}
+        label={m.policySource()}
+        isLabelHidden
+        value={isEditing ? draft : source}
+        onChange={(value) => {
+          setDraft(value);
+          setError(undefined);
+        }}
+        isInvalid={isEditing && error !== undefined}
+        errorMessage={error}
+        isReadOnly={!isEditing || isSaving}
+        minLines={isEditing ? minLines : 1}
+        maxLines={isEditing ? maxLines : undefined}
+      />
+      {isEditing && (
+        <div className={styles.actions}>
+          <Button variant="secondary" isDisabled={isSaving} onPress={close}>
+            {m.cancel()}
+          </Button>
+          <Button isPending={isSaving} onPress={() => void save()}>
+            {m.policySourceSave()}
+          </Button>
+        </div>
       )}
     </section>
   );

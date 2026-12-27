@@ -5,16 +5,18 @@ import { useAppForm } from "@/components/form/use-app-form.ts";
 import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { showToast } from "@/components/ui/toast";
+import { cedarExtensions } from "@/features/policies/components/cedar-extensions.ts";
 import { useCreatePolicy } from "@/features/policies/hooks/use-create-policy.ts";
 import { policyName } from "@/features/policies/utils/policy-name.ts";
 import { createPolicySchema } from "@/features/policies/utils/policy-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
-// The lines that the source's editor starts with; the user can drag it larger.
-const sourceRows = 12;
+// The lines that the source's editor starts with, and those that it grows to before it scrolls.
+const minSourceLines = 12;
+const maxSourceLines = 30;
 
 // The page that creates a policy, at /policies/new: it looks as the policy's page will, with the
-// name as the large title, always editing, and the Cedar source in a monospace text area below it.
+// name as the large title, always editing, and the Cedar source in an editor below it.
 // Create, or Enter in the name, submits; a taken name shows on the name's field, a source that the
 // API rejects shows the API's reason on the source's, and any other failure keeps the input after
 // its toast. Once created, the policy's page replaces this one.
@@ -92,7 +94,12 @@ export function NewPolicyPage() {
         >
           <form.AppField name="source">
             {(field) => (
-              <field.TextArea label={m.policySource()} variant="code" rows={sourceRows} />
+              <field.CodeEditor
+                label={m.policySource()}
+                extensions={cedarExtensions}
+                minLines={minSourceLines}
+                maxLines={maxSourceLines}
+              />
             )}
           </form.AppField>
         </DetailLayout>

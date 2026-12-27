@@ -9,6 +9,7 @@ import { getListPoliciesMockHandler } from "@/api/gen/client/policies/policies.m
 import { toastQueue } from "@/components/ui/toast";
 import { PKGSILO_ID } from "@/features/identities/utils/identity-name.ts";
 import { m } from "@/paraglide/messages.js";
+import { codeEditorText } from "@/test/code-editor.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
@@ -107,6 +108,24 @@ async function edit(user: ReturnType<typeof userEvent.setup>, label: string, val
   await user.type(input, `${value}{Enter}`);
 }
 
+// The editor with the policy's source, which is read-only until the user picks Edit.
+function getSource() {
+  return screen.getByRole("textbox", { name: m.policySource() });
+}
+
+// Opens the source's edit mode and returns the editor.
+async function editSource(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: m.policySourceEdit() }));
+  return getSource();
+}
+
+// Replaces the text of the focused editor. user.keyboard reads braces and brackets as keys, so it
+// pastes the Cedar as it is.
+async function replaceSource(user: ReturnType<typeof userEvent.setup>, value: string) {
+  await user.keyboard("{Control>}a{/Control}");
+  await user.paste(value);
+}
+
 // The value of the sidebar's row with this label.
 function property(label: string) {
   const term = screen.getAllByRole("term").find((element) => element.textContent === label);
@@ -154,7 +173,9 @@ describe("/policies/$id", () => {
     // The source as written, line breaks included.
     const section = screen.getByRole("region", { name: m.policySource() });
     expect(within(section).getByRole("heading", { level: 2 })).toHaveTextContent(m.policySource());
-    expect(section.querySelector("pre")?.textContent).toBe(source);
+    const editor = within(section).getByRole("textbox", { name: m.policySource() });
+    expect(editor).toHaveAttribute("aria-readonly", "true");
+    expect(codeEditorText(editor)).toBe(source);
   });
 
   it("falls back to the id and hides the fields it can't read", async () => {
@@ -295,7 +316,7 @@ describe("/policies/$id", () => {
 
     expect(await screen.findByText(m.policySaveForbidden())).toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 1, name: "admins" })).toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: m.policyName() })).not.toBeInTheDocument();
   });
 
   it("shows the name as plain text and no menu where the actor may only read the policy", async () => {
@@ -308,9 +329,7 @@ describe("/policies/$id", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: m.policyActions() })).not.toBeInTheDocument();
     // The source is there to read.
-    expect(screen.getByRole("region", { name: m.policySource() })).toHaveTextContent(
-      "forbid (principal, action, resource);",
-    );
+    expect(codeEditorText(getSource())).toBe("forbid (principal, action, resource);");
   });
 
   it("edits the source and saves only it", async () => {
@@ -320,20 +339,17 @@ describe("/policies/$id", () => {
     renderRoute(`/policies/${admins.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "admins" });
-    await user.click(screen.getByRole("button", { name: m.policySourceEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.policySource() });
-    expect(editor).toHaveValue(source);
-    await user.clear(editor);
-    await user.type(editor, "forbid (principal, action, resource);");
+    const editor = await editSource(user);
+    expect(editor).toHaveFocus();
+    expect(editor).not.toHaveAttribute("aria-readonly");
+    expect(codeEditorText(editor)).toBe(source);
+    await replaceSource(user, "forbid (principal, action, resource);");
     await user.click(screen.getByRole("button", { name: m.policySourceSave() }));
 
-    const section = screen.getByRole("region", { name: m.policySource() });
-    await waitFor(() => {
-      expect(section.querySelector("pre")?.textContent).toBe(
-        "forbid (principal, action, resource);",
-      );
-    });
-    expect(screen.queryByRole("textbox", { name: m.policySource() })).not.toBeInTheDocument();
+    // Edit is back once the edit mode has ended.
+    expect(await screen.findByRole("button", { name: m.policySourceEdit() })).toHaveFocus();
+    expect(getSource()).toHaveAttribute("aria-readonly", "true");
+    expect(codeEditorText(getSource())).toBe("forbid (principal, action, resource);");
     expect(bodies).toEqual([{ source: "forbid (principal, action, resource);" }]);
   });
 
@@ -348,17 +364,16 @@ describe("/policies/$id", () => {
     renderRoute(`/policies/${admins.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "admins" });
-    await user.click(screen.getByRole("button", { name: m.policySourceEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.policySource() });
-    await user.clear(editor);
-    await user.type(editor, "permitt (principal, action, resource);");
+    const editor = await editSource(user);
+    await replaceSource(user, "permitt (principal, action, resource);");
     await user.click(screen.getByRole("button", { name: m.policySourceSave() }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       m.policySourceInvalidReason({ reason }),
     );
     expect(editor).toBeInvalid();
-    expect(editor).toHaveValue("permitt (principal, action, resource);");
+    expect(editor).toHaveAccessibleDescription(m.policySourceInvalidReason({ reason }));
+    expect(codeEditorText(editor)).toBe("permitt (principal, action, resource);");
   });
 
   it("keeps the draft when the save is denied, which a toast shows", async () => {
@@ -373,13 +388,12 @@ describe("/policies/$id", () => {
     renderRoute(`/policies/${admins.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "admins" });
-    await user.click(screen.getByRole("button", { name: m.policySourceEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.policySource() });
-    await user.type(editor, "\nforbid (principal, action, resource);");
+    const editor = await editSource(user);
+    await replaceSource(user, `${source}\nforbid (principal, action, resource);`);
     await user.click(screen.getByRole("button", { name: m.policySourceSave() }));
 
     expect(await screen.findByText(m.policySaveForbidden())).toBeInTheDocument();
-    expect(editor).toHaveValue(`${source}\nforbid (principal, action, resource);`);
+    expect(codeEditorText(editor)).toBe(`${source}\nforbid (principal, action, resource);`);
   });
 
   it("discards the draft on Cancel without saving", async () => {
@@ -389,13 +403,12 @@ describe("/policies/$id", () => {
     renderRoute(`/policies/${admins.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "admins" });
-    await user.click(screen.getByRole("button", { name: m.policySourceEdit() }));
-    await user.clear(screen.getByRole("textbox", { name: m.policySource() }));
+    await editSource(user);
+    await replaceSource(user, "permit");
     await user.click(screen.getByRole("button", { name: m.cancel() }));
 
-    expect(screen.queryByRole("textbox", { name: m.policySource() })).not.toBeInTheDocument();
-    const section = screen.getByRole("region", { name: m.policySource() });
-    expect(section.querySelector("pre")?.textContent).toBe(source);
+    expect(getSource()).toHaveAttribute("aria-readonly", "true");
+    expect(codeEditorText(getSource())).toBe(source);
     expect(bodies).toEqual([]);
   });
 
@@ -404,7 +417,7 @@ describe("/policies/$id", () => {
     renderRoute(`/policies/${auditors.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "auditors" });
-    expect(screen.getByRole("region", { name: m.policySource() })).toBeInTheDocument();
+    expect(getSource()).toHaveAttribute("aria-readonly", "true");
     expect(screen.queryByRole("button", { name: m.policySourceEdit() })).not.toBeInTheDocument();
   });
 
