@@ -10,7 +10,7 @@ import { toastQueue } from "@/components/ui/toast";
 import { PKGSILO_ID } from "@/features/identities/utils/identity-name.ts";
 import { m } from "@/paraglide/messages.js";
 import { createTestClients } from "@/test/clients.ts";
-import { codeEditorText } from "@/test/code-editor.ts";
+import { codeEditorHintTexts, codeEditorText } from "@/test/code-editor.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
@@ -176,6 +176,35 @@ describe("/policies/$id", () => {
     expect(within(section).getByRole("heading", { level: 2 })).toHaveTextContent(m.policySource());
     const editor = within(section).getByRole("textbox", { name: m.policySource() });
     expect(editor).toHaveAttribute("aria-readonly", "true");
+    expect(codeEditorText(editor)).toBe(source);
+  });
+
+  it("shows the source before the names of its objects, and the names once they have loaded", async () => {
+    let answer = () => {};
+    const isAnswered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      ...signedIn(),
+      ...lists(),
+      http.get("/api/v1/groups", async () => {
+        await isAnswered;
+        return HttpResponse.json({
+          data: [{ id: "00000000-0000-4000-8000-000000000301", name: "Builders" }],
+          pagination: { offset: 0, limit: 100, nextOffset: null },
+        });
+      }),
+    );
+    renderRoute(`/policies/${admins.id}`);
+
+    const editor = await screen.findByRole("textbox", { name: m.policySource() });
+    expect(codeEditorText(editor)).toBe(source);
+    expect(codeEditorHintTexts(editor)).toEqual([]);
+
+    answer();
+    await waitFor(() => {
+      expect(codeEditorHintTexts(editor)).toEqual(["Builders"]);
+    });
     expect(codeEditorText(editor)).toBe(source);
   });
 

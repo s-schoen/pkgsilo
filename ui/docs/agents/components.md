@@ -89,11 +89,15 @@ How to build a component of the UI library, style it with a CSS module and the t
   The function, or a fixed list of suggestions, has to be a constant: CodeMirror knows it by its identity.
   Everything else is generic, in `code-editor-completion.ts`: when the list opens, its keys (Enter and Tab pick, Escape closes, and Tab without a list moves the focus) and its icons; its look is in `code-editor-theme.ts`, as is that of every tooltip.
   A read-only editor suggests nothing.
+- What a language needs from outside the text, such as the names of objects, may change while the editor is open: `codeEditorData` keeps it in the editor's state, where the language's extensions read it, and the prop `data` of `CodeEditor` changes it.
+- `codeEditorHints` shows texts that are no part of the source, from a function of the editor's state.
+  A screen reader reads them; the value, a copy and undo leave them out, and so does `codeEditorText` in the tests.
 - `closeBrackets` and `commentTokens` in the language's data say which brackets and quotes close by themselves, and what Ctrl+/ writes.
 - A story that leaves a long list open turns axe's `scrollable-region-focusable` off for it, as `SuggestingActionGroups` does: the arrow keys scroll the list from the editor, which axe knows only of a combobox.
 - Its colors are the `--color-syntax-*` tokens: a `tagHighlighter` maps the tags of the syntax to the classes of a CSS module, since a `HighlightStyle` would write the CSS in TypeScript, where stylelint doesn't check it.
 
 Cedar, the language of policies, is in `src/features/policies/`, and `CedarEditor` (`components/cedar-editor.tsx`) is the `CodeEditor` with it.
+In a form, spread the props of `useCedarEditor` (`hooks/use-cedar-editor.ts`) into the form's `CodeEditor`.
 
 - `utils/cedar.grammar` is its grammar, for Lezer.
   The plugin of `@lezer/generator` in `vite.config.ts` compiles it when a module imports it, for the app, Storybook and the tests, so there's no generated file; `src/grammar.d.ts` types the import.
@@ -111,6 +115,8 @@ Cedar, the language of policies, is in `src/features/policies/`, and `CedarEdito
 - `utils/cedar-suggestions.ts` turns what's expected at a position into suggestions, with what each writes and where the caret goes, and `components/cedar-completions.ts` turns these into CodeMirror's, with their icons.
   A new entity type needs an icon there.
 - `utils/cedar-action-details.ts` collects what the editor tells about an action or a group, and `components/cedar-action-info.ts` renders it as DOM nodes, for the info beside the list.
+- `hooks/use-cedar-objects.ts` loads the objects that a policy can name, in the background and only what the signed-in identity may list, and `components/cedar-objects-data.ts` holds them in the editor's state.
+  `utils/cedar-objects.ts` looks an entity up in them and finds the names that show after the IDs.
 - `utils/cedar-syntax.cedar` has every construct of the syntax, for the tests and the stories: add a new one there.
 
 A `data-table` column of the API's times, such as `createdAt`, sets `sortFn: "datetime"`: the default sort takes them for text and orders times within one second wrongly.

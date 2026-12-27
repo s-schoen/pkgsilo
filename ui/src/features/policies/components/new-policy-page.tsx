@@ -9,8 +9,8 @@ import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { Button } from "@/components/ui/button";
 import { showToast } from "@/components/ui/toast";
-import { cedarExtensions } from "@/features/policies/components/cedar-extensions.ts";
 import { PolicyTemplateDialog } from "@/features/policies/components/policy-template-dialog.tsx";
+import { useCedarEditor } from "@/features/policies/hooks/use-cedar-editor.ts";
 import { useCreatePolicy } from "@/features/policies/hooks/use-create-policy.ts";
 import { policyName } from "@/features/policies/utils/policy-name.ts";
 import { createPolicySchema } from "@/features/policies/utils/policy-schema.ts";
@@ -69,6 +69,7 @@ export function NewPolicyPage() {
     },
   });
 
+  const cedar = useCedarEditor();
   const [isTemplateOpen, setTemplateOpen] = useState(false);
   const editor = useRef<CodeEditorHandle>(null);
   const insert = (policy: PolicyTemplateResult) => {
@@ -141,7 +142,7 @@ export function NewPolicyPage() {
                   ref={editor}
                   label={m.policySource()}
                   isLabelHidden
-                  extensions={cedarExtensions}
+                  {...cedar}
                   minLines={minSourceLines}
                   maxLines={maxSourceLines}
                 />

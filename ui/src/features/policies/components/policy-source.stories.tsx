@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { expect, fn, waitFor } from "storybook/test";
 
 import preview from "#.storybook/preview";
@@ -6,6 +7,7 @@ import { PolicySource } from "@/features/policies/components/policy-source.tsx";
 import { policySourceSchema } from "@/features/policies/utils/policy-schema.ts";
 import { m } from "@/paraglide/messages.js";
 import { codeEditorText } from "@/test/code-editor.ts";
+import { permissions, signedIn } from "@/test/session.ts";
 
 const source = `permit (
   principal in Group::"00000000-0000-4000-8000-000000000101",
@@ -45,13 +47,28 @@ function visibleLines(editor: HTMLElement) {
 const meta = preview.meta({
   component: PolicySource,
   args: { source, canEdit: false, onSave: fn(async () => {}) },
+  // The names of the objects, which the actor may not list here, are in the stories of CedarEditor.
+  beforeEach: ({ msw }) => {
+    msw.use(...signedIn());
+    msw.use(permissions([]));
+  },
+  // The app has loaded the permissions before the source renders.
+  decorators: [
+    (Story) => (
+      <Suspense>
+        <Story />
+      </Suspense>
+    ),
+  ],
 });
 
 // The source under its heading, with its line breaks and indentation: the keyboard reaches it, but
 // can't change it.
 export const ReadOnly = meta.story({
   play: async ({ canvas, userEvent }) => {
-    await expect(canvas.getByRole("heading", { name: m.policySource() })).toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("heading", { name: m.policySource() }),
+    ).toBeInTheDocument();
     const editor = canvas.getByRole("textbox", { name: m.policySource() });
     await expect(codeEditorText(editor)).toBe(source);
     await expect(
@@ -70,7 +87,9 @@ export const ReadOnly = meta.story({
 export const Editable = meta.story({
   args: { canEdit: true },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: m.policySourceEdit() })).toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("button", { name: m.policySourceEdit() }),
+    ).toBeInTheDocument();
   },
 });
 
@@ -79,7 +98,7 @@ export const Editable = meta.story({
 export const Editing = meta.story({
   args: { canEdit: true },
   play: async ({ args, canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.policySourceEdit() }));
+    await userEvent.click(await canvas.findByRole("button", { name: m.policySourceEdit() }));
     const editor = canvas.getByRole("textbox", { name: m.policySource() });
     await expect(codeEditorText(editor)).toBe(source);
     await expect(editor).toHaveFocus();
@@ -110,7 +129,7 @@ export const Editing = meta.story({
 export const EditingInPlace = meta.story({
   args: { canEdit: true, source: "permit (principal, action, resource);" },
   play: async ({ canvas, userEvent }) => {
-    const readOnly = canvas.getByRole("textbox", { name: m.policySource() });
+    const readOnly = await canvas.findByRole("textbox", { name: m.policySource() });
     const before = part(readOnly, "cm-line").getBoundingClientRect();
     await expect(visibleLines(readOnly)).toBe(1);
 
@@ -127,7 +146,7 @@ export const EditingInPlace = meta.story({
 export const ManyLines = meta.story({
   args: { canEdit: true, source: manyLines },
   play: async ({ canvas, userEvent }) => {
-    const readOnly = canvas.getByRole("textbox", { name: m.policySource() });
+    const readOnly = await canvas.findByRole("textbox", { name: m.policySource() });
     await waitFor(() => expect(visibleLines(readOnly)).toBe(40));
 
     await userEvent.click(canvas.getByRole("button", { name: m.policySourceEdit() }));
@@ -143,7 +162,7 @@ export const ManyLines = meta.story({
 export const Saving = meta.story({
   args: { canEdit: true },
   play: async ({ args, canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.policySourceEdit() }));
+    await userEvent.click(await canvas.findByRole("button", { name: m.policySourceEdit() }));
     await userEvent.keyboard(keys.end);
     await userEvent.paste(text.added);
     await userEvent.click(canvas.getByRole("button", { name: m.policySourceSave() }));
@@ -162,7 +181,7 @@ export const Saving = meta.story({
 export const Pending = meta.story({
   args: { canEdit: true, onSave: fn(async () => new Promise<void>(() => {})) },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.policySourceEdit() }));
+    await userEvent.click(await canvas.findByRole("button", { name: m.policySourceEdit() }));
     await userEvent.keyboard(keys.end);
     await userEvent.paste(text.added);
     await userEvent.click(canvas.getByRole("button", { name: m.policySourceSave() }));
@@ -187,7 +206,7 @@ export const ServerError = meta.story({
     }),
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.policySourceEdit() }));
+    await userEvent.click(await canvas.findByRole("button", { name: m.policySourceEdit() }));
     await userEvent.keyboard(keys.end);
     await userEvent.paste(text.added);
     await userEvent.click(canvas.getByRole("button", { name: m.policySourceSave() }));
@@ -204,7 +223,7 @@ export const ServerError = meta.story({
 export const Empty = meta.story({
   args: { canEdit: true },
   play: async ({ args, canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: m.policySourceEdit() }));
+    await userEvent.click(await canvas.findByRole("button", { name: m.policySourceEdit() }));
     await userEvent.keyboard(`${keys.all}{Backspace}`);
     await userEvent.click(canvas.getByRole("button", { name: m.policySourceSave() }));
 
@@ -226,7 +245,7 @@ export const LongLine = meta.story({
     </div>
   ),
   play: async ({ canvas, userEvent }) => {
-    const editor = canvas.getByRole("textbox", { name: m.policySource() });
+    const editor = await canvas.findByRole("textbox", { name: m.policySource() });
     const scroller = part(editor, "cm-scroller");
     await expect(scroller.scrollLeft).toBe(0);
 

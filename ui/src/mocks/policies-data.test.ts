@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { fixedGroups } from "@/mocks/groups-data.ts";
 import { fixedIdentities, pkgsiloId } from "@/mocks/identities-data.ts";
 import { fixedPolicies } from "@/mocks/policies-data.ts";
+import { fixedRepositories } from "@/mocks/repositories-data.ts";
+import { fixedSigningKeys } from "@/mocks/signing-keys-data.ts";
 
 describe("fixedPolicies", () => {
   it("holds uniquely named policies that refer to fixed identities or to pkgsilo", () => {
@@ -27,15 +29,20 @@ describe("fixedPolicies", () => {
     expect(fixedPolicies).toEqual(ordered);
   });
 
-  it("has sources with a permit and a forbid, which name only fixed groups", () => {
-    const groupIds = fixedGroups.map(({ id }) => id);
+  it("has sources with a permit and a forbid, which name only fixed objects", () => {
+    const fixed: Record<string, ReadonlyArray<{ id: string }>> = {
+      Group: fixedGroups,
+      Identity: fixedIdentities,
+      Repository: fixedRepositories,
+      SigningKey: fixedSigningKeys,
+    };
     const sources = fixedPolicies.map(({ source }) => source ?? "");
 
     expect(sources.some((source) => source.includes("permit ("))).toBe(true);
     expect(sources.some((source) => source.includes("forbid ("))).toBe(true);
     for (const source of sources) {
-      for (const [, id] of source.matchAll(/Group::"([^"]+)"/g)) {
-        expect(groupIds).toContain(id);
+      for (const [, type = "", id] of source.matchAll(/\b(?!Action)(\w+)::"([^"]+)"/g)) {
+        expect(fixed[type]?.map((object) => object.id)).toContain(id);
       }
     }
   });
