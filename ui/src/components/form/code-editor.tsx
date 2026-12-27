@@ -6,7 +6,14 @@ import type { ComponentProps } from "react";
 
 type CodeEditorProps = Pick<
   ComponentProps<typeof UiCodeEditor>,
-  "label" | "isLabelHidden" | "description" | "extensions" | "minLines" | "maxLines" | "ref"
+  | "label"
+  | "isLabelHidden"
+  | "description"
+  | "extensions"
+  | "data"
+  | "minLines"
+  | "maxLines"
+  | "ref"
 >;
 
 // The CodeEditor of the UI library, bound to a string field of useAppForm. It isn't registered there,

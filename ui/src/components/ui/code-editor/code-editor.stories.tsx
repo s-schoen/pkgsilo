@@ -5,9 +5,9 @@ import { expect, fn, screen, waitFor } from "storybook/test";
 
 import preview from "#.storybook/preview";
 import { Button } from "@/components/ui/button";
-import { CodeEditor } from "@/components/ui/code-editor";
+import { CodeEditor, codeEditorData, codeEditorHints } from "@/components/ui/code-editor";
 import { m } from "@/paraglide/messages.js";
-import { codeEditorText } from "@/test/code-editor.ts";
+import { codeEditorHintTexts, codeEditorText } from "@/test/code-editor.ts";
 
 import type { CodeEditorCompletion, CodeEditorHandle } from "@/components/ui/code-editor";
 import type { ComponentProps } from "react";
@@ -56,6 +56,20 @@ const suggestions: Array<CodeEditorCompletion> = [
 ];
 const languageData = [{ autocomplete: suggestions, commentTokens: { line: "//" } }];
 const words = [EditorState.languageData.of(() => languageData)];
+
+// A sample language that shows what a word in capitals stands for, once its data says so.
+const meanings = codeEditorData<ReadonlyMap<string, string>>(new Map());
+const abbreviations = [
+  meanings.extension,
+  codeEditorHints((state) =>
+    Array.from(state.doc.toString().matchAll(/[A-Z]+/g)).flatMap(({ 0: word, index }) => {
+      const meaning = meanings.read(state).get(word);
+      return meaning === undefined ? [] : [{ position: index + word.length, text: meaning }];
+    }),
+  ),
+];
+const noMeanings = meanings.of(new Map());
+const someMeanings = meanings.of(new Map([["ID", "identifier"]]));
 
 // Waits until the list takes keys, which CodeMirror allows only a moment after it opened.
 async function openList() {
@@ -561,5 +575,46 @@ export const AnnouncesInLocale = meta.story({
         m.codeEditorSelectionDeleted({}, { locale: "de" }),
       ),
     );
+  },
+});
+
+// A hint follows the data and the text, but is no part of it: neither the value, nor a copy, nor undo has
+// it, and the caret passes it in one step.
+export const Hints = meta.story({
+  args: { value: "an ID, a UUID", extensions: abbreviations },
+  render: function HintsStory(args) {
+    const [data, setData] = useState(noMeanings);
+    return (
+      <>
+        <StatefulCodeEditor {...args} data={data} />
+        <Button
+          onPress={() => {
+            setData(someMeanings);
+          }}
+        >
+          {text.replace}
+        </Button>
+      </>
+    );
+  },
+  play: async ({ args, canvas, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    await expect(codeEditorHintTexts(editor)).toEqual([]);
+    await userEvent.click(canvas.getByRole("button", { name: text.replace }));
+    await waitFor(() => expect(codeEditorHintTexts(editor)).toEqual(["identifier"]));
+    await expect(args.onChange).not.toHaveBeenCalled();
+
+    // From before the D, over the hint, to after the comma.
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}{Home}{/Control}".concat("{ArrowRight}".repeat(6), "ID "));
+    await expect(args.onChange).toHaveBeenLastCalledWith("an ID,ID  a UUID");
+    await expect(codeEditorHintTexts(editor)).toEqual(["identifier", "identifier"]);
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect(codeEditorText(editor)).toBe("an ID, a UUID");
+    await expect(codeEditorHintTexts(editor)).toEqual(["identifier"]);
+
+    await userEvent.keyboard("{Control>}a{/Control}");
+    const copied = await userEvent.copy();
+    await expect(copied?.getData("text/plain")).toBe("an ID, a UUID");
   },
 });
