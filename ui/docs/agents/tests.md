@@ -36,4 +36,4 @@ They run apart because the stories' Chromium would take the CPU that the tests' 
   Coverage leaves out `src/test/`, `src/main.tsx`, the stories and the generated code.
 - `setup.ts` replaces jsdom's `window.scrollTo`, which only logs that it isn't implemented, since the router restores the scroll position on navigation.
   It also gives `Range` a `getClientRects`, which jsdom lacks and CodeMirror calls: with it, `user.keyboard` and `user.paste` work in a `CodeEditor` after a click on it.
-  `codeEditorText` from `@/test/code-editor` reads the text that the editor shows, in a story too.
+  `codeEditorText` from `@/test/code-editor` reads the text that the editor shows, in a story too, and `codeEditorHintTexts` the hints in it, such as the names of objects.

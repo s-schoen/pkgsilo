@@ -50,6 +50,13 @@ export const codeEditorTheme = EditorView.theme({
   },
   "&.cm-focused .cm-matchingBracket": { background: "var(--color-accent-subtle-pressed)" },
   "&.cm-focused .cm-nonmatchingBracket": { background: "var(--color-danger-subtle-pressed)" },
+  // A hint in the text, dimmed and in the font of the page, which tells it from the source.
+  ".cm-hint": {
+    marginInline: "var(--space-1)",
+    fontFamily: "var(--font-sans)",
+    fontSize: "var(--font-size-xs)",
+    color: "var(--color-text-tertiary)",
+  },
   // The list of suggestions and the info beside it, as the library's popover.
   "& .cm-tooltip": {
     padding: "var(--space-1)",

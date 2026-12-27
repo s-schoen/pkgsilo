@@ -8,6 +8,7 @@ import CodeMirror, {
 } from "@uiw/react-codemirror";
 import {
   useCallback,
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -32,6 +33,7 @@ import {
 } from "@/components/ui/field";
 import { m } from "@/paraglide/messages.js";
 
+import type { CodeEditorDataChange } from "@/components/ui/code-editor/code-editor-data.ts";
 import type { BasicSetupOptions, Extension } from "@uiw/react-codemirror";
 import type { CSSProperties, Ref } from "react";
 
@@ -66,6 +68,9 @@ type CodeEditorProps = {
   // The extensions of CodeMirror that make up the language, such as its highlighting and its
   // suggestions. Pass a constant: the editor configures itself again for another array.
   extensions?: ReadonlyArray<Extension>;
+  // What the extensions know from outside the text, made with the `of` of codeEditorData. Another one
+  // changes the data without configuring the editor again.
+  data?: CodeEditorDataChange;
   // The height grows with the text from the fewest to the most lines, then the text scrolls. Without
   // maxLines, it shows every line.
   minLines?: number;
@@ -159,6 +164,7 @@ export function CodeEditor({
   onChange,
   onBlur,
   extensions = noExtensions,
+  data,
   minLines = 4,
   maxLines,
   ref,
@@ -199,6 +205,12 @@ export function CodeEditor({
   useLayoutEffect(() => {
     outside.setCurrentValue(value);
   }, [outside, value]);
+
+  useEffect(() => {
+    if (data) {
+      view.current?.dispatch({ effects: data });
+    }
+  }, [data]);
 
   const describedBy = [description && descriptionId, isInvalid && errorId]
     .filter(Boolean)
@@ -273,6 +285,9 @@ export function CodeEditor({
             onBlur={onBlur}
             onCreateEditor={(created) => {
               view.current = created;
+              if (data) {
+                created.dispatch({ effects: data });
+              }
               if (focusOnceCreated.current) {
                 focusOnceCreated.current = false;
                 created.focus();
