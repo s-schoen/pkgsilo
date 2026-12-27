@@ -9,11 +9,15 @@ import { Provider } from "react-aria-components/slots";
 import { TextContext } from "react-aria-components/Text";
 
 import { Button } from "@/components/ui/button";
-import { Description, FieldError, Label, fieldClassName } from "@/components/ui/field";
+import {
+  Description,
+  FieldError,
+  Label,
+  fieldClassName,
+  fieldValidation,
+} from "@/components/ui/field";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { m } from "@/paraglide/messages.js";
-
-import type { ValidationResult } from "react-aria-components/FieldError";
 
 import styles from "@/components/ui/file-field/file-field.module.css";
 
@@ -35,23 +39,6 @@ type FileFieldProps = {
   // When the button loses the focus.
   onBlur?: () => void;
 };
-
-// The validity that React Aria's FieldError reads: only whether the field is invalid.
-function validity(isInvalid: boolean): ValidityState {
-  return {
-    badInput: false,
-    customError: isInvalid,
-    patternMismatch: false,
-    rangeOverflow: false,
-    rangeUnderflow: false,
-    stepMismatch: false,
-    tooLong: false,
-    tooShort: false,
-    typeMismatch: false,
-    valid: !isInvalid,
-    valueMissing: false,
-  };
-}
 
 // A field that picks one file, through React Aria's FileTrigger: a button that opens the browser's
 // file picker (the label opens it too), and the chosen file's name next to it, with a button that
@@ -83,11 +70,6 @@ export function FileField({
     description: `${id}-description`,
     error: `${id}-error`,
   };
-  const validation: ValidationResult = {
-    isInvalid,
-    validationErrors: isInvalid && errorMessage ? [errorMessage] : [],
-    validationDetails: validity(isInvalid),
-  };
   const describedBy = [ids.file];
   if (description) {
     describedBy.push(ids.description);
@@ -118,7 +100,7 @@ export function FileField({
           TextContext,
           { slots: { description: { id: ids.description }, errorMessage: { id: ids.error } } },
         ],
-        [FieldErrorContext, validation],
+        [FieldErrorContext, fieldValidation(isInvalid, errorMessage)],
       ]}
     >
       <div className={fieldClassName}>
