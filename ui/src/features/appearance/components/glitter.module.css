@@ -1,0 +1,55 @@
+/* Behind the page and above the canvas, which <body> paints: the pointer never reaches it. */
+.glitter {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* A star with four points. */
+.sparkle {
+  position: absolute;
+  inline-size: 1em;
+  block-size: 1em;
+  background: var(--glitter-color);
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+  animation: twinkle var(--duration-twinkle) ease-in-out infinite;
+}
+
+.pink {
+  --glitter-color: var(--color-glitter-pink);
+}
+
+.gold {
+  --glitter-color: var(--color-glitter-gold);
+}
+
+.white {
+  --glitter-color: var(--color-glitter-white);
+}
+
+.small {
+  font-size: var(--font-size-xs);
+}
+
+.medium {
+  font-size: var(--font-size-lg);
+}
+
+.large {
+  font-size: var(--font-size-2xl);
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.4) rotate(-45deg);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}

@@ -5,6 +5,7 @@ import { Outlet, useNavigate } from "@tanstack/react-router";
 import { AppNavigation } from "@/app/app-navigation.tsx";
 import { AppLayout } from "@/components/layouts/app-layout.tsx";
 import { ColorSchemeMenu } from "@/features/appearance/components/color-scheme-menu.tsx";
+import { FranziDedication } from "@/features/appearance/components/franzi-dedication.tsx";
 import { useInvalidateOnForbidden } from "@/features/permissions/hooks/use-invalidate-on-forbidden.ts";
 import { AccountMenu } from "@/features/session/components/account-menu.tsx";
 import { useSessionExpiry } from "@/features/session/hooks/use-session-expiry.ts";
@@ -26,7 +27,12 @@ export function AuthenticatedLayout() {
   return (
     <AppLayout
       navigation={AppNavigation}
-      actions={<ColorSchemeMenu />}
+      actions={
+        <>
+          <FranziDedication />
+          <ColorSchemeMenu />
+        </>
+      }
       account={({ onNavigate }) => (
         <AccountMenu
           onNavigate={onNavigate}
