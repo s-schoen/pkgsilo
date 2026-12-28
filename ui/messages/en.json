@@ -874,6 +874,7 @@
   "codeEditorWarning": "Warning",
   "codeEditorCompletions": "Suggestions",
   "markdownEditorHint": "You can use Markdown.",
+  "editorLoadFailed": "The editor couldn't be loaded. Try again, or reload the page.",
   "markdownTable": "Table",
   "markdownCode": "Code",
   "markdownTask": "Done",
