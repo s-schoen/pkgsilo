@@ -181,7 +181,9 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext su
 	-keyout "$tls_key" -out "$tls_cert"
 chown root:pkgsilo "$tls_key"
 chmod 0640 "$tls_key"
-set_env HTTP_ADDR :443
+# Only on 127.0.0.1: some of GitHub's runners have a proxy on 127.0.0.2:443, which blocks :443
+# (https://github.com/actions/runner-images/issues/15496).
+set_env HTTP_ADDR 127.0.0.1:443
 set_env TLS_CERT_FILE "$tls_cert"
 set_env TLS_KEY_FILE "$tls_key"
 env_checksum=$(sha256sum <"$env_file")
