@@ -10,7 +10,7 @@ import {
   expressionTypes,
   isContextDistribution,
   memberName,
-  namedRepositories,
+  possibleRepositories,
   possibleRequests,
   undecidedRequests,
 } from "@/features/policies/utils/cedar-statement.ts";
@@ -21,6 +21,8 @@ import {
   descendants,
   finishedEntity,
   isClosedString,
+  isComment,
+  nodeAfter,
   nodeText,
   stringValue,
   typeName,
@@ -59,31 +61,27 @@ export function cedarProblems(
   ];
 }
 
-// The strings compared with context.distribution that name a distribution which none of the
-// statement's repositories has. Nothing is said about a statement whose repositories aren't all
-// known.
+// The strings compared with context.distribution that name a distribution which none of the repositories
+// has that the statement leaves possible there. Nothing is said where any repository is possible, or one
+// whose distributions aren't known.
 export async function cedarDistributionProblems(
   tree: CedarTree,
   source: string,
   loadDistributions: (repositoryId: string) => Promise<ReadonlyArray<string> | undefined>,
 ): Promise<Array<CodeEditorProblem>> {
-  const problems = soundStatements(tree, source).map(async (statement) => {
-    const strings = distributionStrings(statement, source);
-    const repositories = strings.length === 0 ? [] : namedRepositories(statement, source);
-    if (repositories.length === 0) {
+  const strings = soundStatements(tree, source).flatMap((statement) =>
+    distributionStrings(statement, source),
+  );
+  const problems = strings.map(async (string) => {
+    const name = stringValue(string, source);
+    const repositories = possibleRepositories(string, source);
+    if (name === undefined || repositories.length === 0) {
       return [];
     }
     const lists = await Promise.all(repositories.map(loadDistributions));
-    if (lists.includes(undefined)) {
-      return [];
-    }
-    const known = new Set(lists.flatMap((list) => list ?? []));
-    return strings.flatMap((string) => {
-      const name = stringValue(string, source);
-      return name === undefined || known.has(name)
-        ? []
-        : [problem("warning", string, m.cedarCheckDistribution({ name }))];
-    });
+    return lists.some((list) => list === undefined || list.includes(name))
+      ? []
+      : [problem("warning", string, m.cedarCheckDistribution({ name }))];
   });
   return (await Promise.all(problems)).flat();
 }
@@ -162,12 +160,7 @@ function firstLine(node: CedarNode, source: string): { from: number; to: number 
 function tokens(tree: CedarTree): Array<CedarNode> {
   const found: Array<CedarNode> = [];
   tree.cursor().iterate(({ node, name, type }) => {
-    if (
-      node.firstChild === null &&
-      node.from < node.to &&
-      !type.isError &&
-      !name.endsWith("Comment")
-    ) {
+    if (node.firstChild === null && node.from < node.to && !type.isError && !isComment({ name })) {
       found.push(node);
     }
   });
@@ -197,8 +190,8 @@ function scopeProblems(
     return types;
   }
   const action = scope.getChild("ActionScope");
-  const entity = action?.getChild("CompareOp")?.nextSibling ?? null;
-  const id = finishedEntity(entity, source)?.id;
+  const operator = action?.getChild("CompareOp") ?? null;
+  const id = finishedEntity(operator && nodeAfter(operator), source)?.id;
   if (action !== null && id !== undefined && cedarActionGroups.has(id)) {
     return [...types, problem("error", action, m.cedarCheckGroupInScope({ id }))];
   }

@@ -51,9 +51,10 @@ export type CedarSuggestionData = {
 const skeletonStart = " (\n  principal";
 const skeletonEnd = ",\n  action,\n  resource\n);";
 
-const word = /^\w*$/;
+// Neither matches an empty text: once all of the typing is deleted, opensByItself decides again.
+const word = /^\w+$/;
 // The id of an action may be typed without its quotes: `action == repository:pull`.
-const actionWord = /^[\w:]*$/;
+const actionWord = /^[\w:]+$/;
 const insideString = /^[^"\\\n]*$/;
 
 // The suggestions for what's expected at a position, in their order, or undefined if there are none.
@@ -95,17 +96,19 @@ function validFor(expectation: CedarExpectation): RegExp | undefined {
   }
 }
 
-// Whether the list opens while typing, not only on request.
+// Where something has to follow on the same line: in a string, after a dot or ::, and a space after an
+// operator.
+const beforeOperand = /(?:"|\.|::|(?:[=!]=|\b(?:in|is|has)) +)$/;
+
+// Whether the list opens while typing, not only on request. Before anything is typed, it only does where
+// nobody goes on to the next line: Enter would pick the first suggestion instead, such as an action
+// after the [ of a list.
 export function opensByItself(
-  { kind, from }: CedarExpectation,
+  { from }: CedarExpectation,
   source: string,
   position: number,
 ): boolean {
-  if (from < position) {
-    return true;
-  }
-  // A statement may end here, and Enter goes on to the next line. And after ==, a space comes first.
-  return kind !== "effect" && kind !== "condition" && source[position - 1] !== "=";
+  return from < position || beforeOperand.test(source.slice(0, position));
 }
 
 // The suggestions, with replacesAfter counted from the end of what's written. `rest` is the source from

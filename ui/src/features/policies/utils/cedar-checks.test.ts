@@ -362,6 +362,7 @@ describe("cedarDistributionProblems", () => {
     ['context.distribution == "nope"'],
     ['"nope" == context.distribution'],
     ['["stable", "nope"].contains(context["distribution"])'],
+    ['context.distribution == "nope" || principal in Group::"a"'],
   ])("warns about %s", async (condition) => {
     expect(await distributionProblemsOf(when(condition, pull), load)).toEqual([
       ["warning", '"nope"', m.cedarCheckDistribution({ name: "nope" })],
@@ -375,9 +376,12 @@ describe("cedarDistributionProblems", () => {
     [
       "a repository whose distributions aren't known",
       when(
-        `context.distribution == "nope" && resource != Repository::"a" || resource == Repository::"${missingId}"`,
-        pull,
+        `context.distribution == "nope" && resource in [Repository::"${repositoryId}", Repository::"${missingId}"]`,
       ),
+    ],
+    [
+      "a statement that leaves its only repository out",
+      `${when('context.distribution == "nope"').slice(0, -1)} unless { resource == Repository::"${repositoryId}" };`,
     ],
   ])("says nothing about %s", async (_case, source) => {
     expect(await distributionProblemsOf(source, load)).toEqual([]);

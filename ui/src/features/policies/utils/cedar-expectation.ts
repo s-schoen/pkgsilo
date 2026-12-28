@@ -8,7 +8,7 @@ import {
   expressionTypes,
   isContextDistribution,
   membersOf,
-  namedRepositories,
+  possibleRepositories,
   possibleRequests,
   statementOf,
 } from "@/features/policies/utils/cedar-statement.ts";
@@ -16,6 +16,7 @@ import {
   comparisonOf,
   containsCall,
   isClosedString,
+  isComment,
   nodeText,
   typeName,
   typeWithParents,
@@ -83,7 +84,14 @@ export function expectationAt(
     return word;
   }
   const name = expectedFor(tree, source, nameAt(source, position));
-  return isWholeEntity(name) ? name : word;
+  if (isWholeEntity(name)) {
+    return name;
+  }
+  if (word !== undefined) {
+    return word;
+  }
+  const id = expectedFor(tree, source, actionIdAt(source, position));
+  return id?.kind === "action" ? id : undefined;
 }
 
 function expectedFor(
@@ -126,11 +134,10 @@ function leafBefore(
     from: 0,
     to: position,
     enter: ({ node }) => {
-      const isComment = node.name === "LineComment" || node.name === "BlockComment";
       if (
         node.firstChild === null &&
         node.from < Math.min(position, node.to) &&
-        !(skipComments && isComment)
+        !(skipComments && isComment(node))
       ) {
         last = node;
       }
@@ -158,6 +165,14 @@ function writtenAt(source: string, position: number): { from: number; to: number
 function nameAt(source: string, position: number): { from: number; to: number } {
   const [before = ""] = /[\p{L}\p{N}_.-]*$/u.exec(source.slice(0, position)) ?? [];
   const [after = ""] = /^[\p{L}\p{N}_-]*/u.exec(source.slice(position)) ?? [];
+  return { from: position - before.length, to: position + (before === "" ? 0 : after.length) };
+}
+
+// The id of an action around a position, typed without its quotes, as in `action == repository:pull`. The
+// grammar has no word with a colon.
+function actionIdAt(source: string, position: number): { from: number; to: number } {
+  const [before = ""] = /[\w:]*$/.exec(source.slice(0, position)) ?? [];
+  const [after = ""] = /^[\w:]*/.exec(source.slice(position)) ?? [];
   return { from: position - before.length, to: position + (before === "" ? 0 : after.length) };
 }
 
@@ -211,13 +226,13 @@ function expectedAfter(
     return entityTypes(types ?? [...cedarEntityTypes.keys()]);
   }
   if (token === "." && ["MemberExpression", "MethodCall"].includes(parent.name)) {
-    const object = unwrapped(before.prevSibling);
+    const object = unwrapped(parent.firstChild);
     return object?.name === "Set"
       ? { kind: "setMethod" }
       : member(membersOf(object, source, requests()));
   }
   if (token === "has" && parent.name === "HasExpression") {
-    const object = unwrapped(before.prevSibling);
+    const object = unwrapped(parent.firstChild);
     // The server rejects `context has …` for every name.
     return object?.name === "context" ? undefined : member(membersOf(object, source, requests()));
   }
@@ -383,7 +398,7 @@ function expectedInString(string: CedarNode, source: string): CedarExpected {
   }
   const other = unwrapped(counterpart(parent, source, string.from)?.other ?? null);
   return isContextDistribution(other, source)
-    ? { kind: "distribution", repositories: namedRepositories(statementOf(string), source) }
+    ? { kind: "distribution", repositories: possibleRepositories(string, source) }
     : { kind: "string" };
 }
 

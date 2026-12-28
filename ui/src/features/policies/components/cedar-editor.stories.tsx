@@ -179,7 +179,7 @@ export const Typing = meta.story({
 });
 
 // The skeleton of a statement, with the caret after principal, is one step of undo. From there on, the
-// list opens for each part.
+// list opens for each part, once its first character is typed.
 export const WritingStatement = meta.story({
   args: { value: "" },
   play: async ({ args, canvas, userEvent }) => {
@@ -194,7 +194,7 @@ export const WritingStatement = meta.story({
     await expect(codeEditorText(editor)).toBe("per");
     await userEvent.keyboard("m");
     await openList();
-    await userEvent.keyboard("{Enter} ");
+    await userEvent.keyboard("{Enter} =");
     await openList();
     // ==, and the types that a principal can have. Picking one opens the list of its objects.
     await userEvent.keyboard("{Enter}");
@@ -208,6 +208,39 @@ export const WritingStatement = meta.story({
     await expect(args.onChange).toHaveBeenLastCalledWith(
       skeleton.replace("principal", 'principal == Identity::"a"'),
     );
+  },
+});
+
+// Where a list goes on to the next line, Enter does that: no suggestion opens before anything is typed, nor
+// stays once that's deleted again.
+export const WritingListOverLines = meta.story({
+  args: { value: "permit (principal, action", minLines: 16 },
+  play: async ({ args, canvas, userEvent }) => {
+    // Longer than the list takes to open after a key.
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 400));
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard("{Control>}{End}{/Control} in [[");
+    await pause();
+    await expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Enter}package:pub");
+    await openList();
+    await userEvent.keyboard("{Enter},");
+    await pause();
+    await userEvent.keyboard("{Enter}p");
+    await openList();
+    await userEvent.keyboard("{Backspace}");
+    await pause();
+    await expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      'permit (principal, action in [\nAction::"package:publish",\n\n\n]',
+    );
+
+    // On request, it still opens there.
+    await userEvent.keyboard("{Control>} {/Control}");
+    await openList();
+    await userEvent.keyboard("{Escape}");
   },
 });
 
