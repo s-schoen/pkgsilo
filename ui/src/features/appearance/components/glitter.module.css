@@ -7,6 +7,13 @@
   pointer-events: none;
 }
 
+/* It animates only its opacity, which the browser does without a new style or layout. */
+.group {
+  position: absolute;
+  inset: 0;
+  animation: twinkle var(--duration-twinkle) ease-in-out infinite;
+}
+
 /* A star with four points. */
 .sparkle {
   position: absolute;
@@ -14,7 +21,6 @@
   block-size: 1em;
   background: var(--glitter-color);
   clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
-  animation: twinkle var(--duration-twinkle) ease-in-out infinite;
 }
 
 .pink {
@@ -45,11 +51,9 @@
   0%,
   100% {
     opacity: 0.15;
-    transform: scale(0.4) rotate(-45deg);
   }
 
   50% {
     opacity: 1;
-    transform: scale(1) rotate(0deg);
   }
 }
