@@ -81,6 +81,21 @@ export const StoredPreference = meta.story({
   },
 });
 
+// A click on Franzi turns the page pink.
+export const Franzi = meta.story({
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: m.colorScheme() }));
+    await userEvent.click(
+      await screen.findByRole("menuitemradio", { name: m.colorSchemeFranzi() }),
+    );
+
+    await expect(document.documentElement).toHaveAttribute("data-color-scheme", "franzi");
+    await waitFor(async () => {
+      await expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
+  },
+});
+
 // The button's name in German.
 export const German = meta.story({
   globals: { locale: "de" },

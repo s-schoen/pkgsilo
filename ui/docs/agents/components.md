@@ -178,9 +178,13 @@ What each token means and when a view or a component takes it: `ui/docs/agents/d
 
 - A color token is `light-dark(<light>, <dark>)`, in `oklch()`, so the page follows the operating system's scheme; a color that both schemes share is a single value, and one that repeats another token is `var()` of it.
   `data-color-scheme="light"` or `"dark"` on `<html>` forces one.
+- `data-color-scheme="franzi"` is the pink scheme with glitter, dedicated to Franzi: it builds on the light one, and its block in `tokens.css` replaces the greys, the accent and the shadows.
+  A new color token with a grey or the accent as a literal value gets its pink there too.
+  Its glitter and its dedication are in `src/features/appearance/components/`.
 - Lightning CSS lowers `light-dark()` to variables that it switches on `:root`.
   So a color token is defined on `:root`, and a scheme applies to the whole page, never to a part of it.
 - The tests run every story in both schemes (the browser instances `storybook light` and `storybook dark` in `vitest.config.ts`), so its axe check tests the contrast of each.
+  They don't run in the Franzi scheme, unless a story pins it: after a change of its colors, set `STORY_COLOR_SCHEME` to `franzi` for one instance and run `task ui:test:stories`.
 
 ## Breakpoints
 

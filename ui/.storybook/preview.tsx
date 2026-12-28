@@ -37,8 +37,9 @@ const withLocale: Decorator = (Story, { globals }) => {
 // Renders the story in the color scheme of the toolbar, whatever the operating system prefers:
 // src/styles/tokens.css forces it through the attribute.
 const withColorScheme: Decorator = (Story, { globals }) => {
+  const scheme: unknown = globals["colorScheme"];
   document.documentElement.dataset["colorScheme"] =
-    globals["colorScheme"] === "dark" ? "dark" : "light";
+    scheme === "dark" || scheme === "franzi" ? scheme : "light";
   return <Story />;
 };
 
@@ -139,7 +140,7 @@ export default definePreview({
       toolbar: {
         title: "Color scheme",
         icon: "contrast",
-        items: ["light", "dark"],
+        items: ["light", "dark", "franzi"],
         dynamicTitle: true,
       },
     },
@@ -148,7 +149,7 @@ export default definePreview({
   // The tests run every story a second time in dark: vitest.config.ts sets STORY_COLOR_SCHEME then.
   initialGlobals: {
     locale: baseLocale,
-    colorScheme: import.meta.env["STORY_COLOR_SCHEME"] === "dark" ? "dark" : "light",
+    colorScheme: String(import.meta.env["STORY_COLOR_SCHEME"] ?? "light"),
   },
   // The last one wraps the others: the locale is outermost, so that it's set before AppProviders
   // reads it for React Aria's I18nProvider.

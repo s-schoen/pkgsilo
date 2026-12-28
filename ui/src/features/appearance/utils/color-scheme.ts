@@ -1,7 +1,8 @@
 import { z } from "zod/v4";
 
-// The color scheme the user picked: system follows the operating system, light and dark force one.
-export const colorSchemePreferences = ["system", "light", "dark"] as const;
+// The color scheme the user picked: system follows the operating system, light and dark force one,
+// and franzi is the pink one with glitter, dedicated to Franzi.
+export const colorSchemePreferences = ["system", "light", "dark", "franzi"] as const;
 
 export type ColorSchemePreference = (typeof colorSchemePreferences)[number];
 

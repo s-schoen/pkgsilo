@@ -78,6 +78,8 @@
   "colorSchemeSystem": "System",
   "colorSchemeLight": "Light",
   "colorSchemeDark": "Dark",
+  "colorSchemeFranzi": "Franzi",
+  "franziDedication": "For Franzi",
   "signIn": "Sign in",
   "signInTitle": "Sign in to pkgsilo",
   "username": "Username",

@@ -4,7 +4,7 @@
 
    A color is light-dark(<light>, <dark>), or a single value that both schemes share, and follows
    the operating system's color scheme. The data-color-scheme attribute on <html> forces one:
-   Storybook's toolbar sets it, and a setting of the user could. Lightning CSS lowers light-dark()
+   Storybook's toolbar and the user's setting set it, and "franzi" also replaces colors, below. Lightning CSS lowers light-dark()
    to variables that it switches on :root, so the scheme applies to the whole page, not to a part
    of it. */
 :root {
@@ -110,6 +110,12 @@
   /* The track of a switch that's off, and the thumb that slides on it. */
   --color-toggle-off: var(--color-text-placeholder);
   --color-toggle-thumb: oklch(100% 0 0);
+
+  /* The glitter behind the page and the heart of the dedication, which only the Franzi scheme
+     shows. */
+  --color-glitter-pink: oklch(72% 0.2 352);
+  --color-glitter-gold: oklch(83% 0.13 85);
+  --color-glitter-white: oklch(100% 0 0);
 
   /* The ring of the keyboard's focus, in the accent. */
   --color-focus-ring: var(--color-accent);
@@ -250,6 +256,8 @@
   /* One turn of a spinner. Reduced motion keeps it: a spinner that stops no longer says that
      something is happening. */
   --duration-spin: 800ms;
+  /* One twinkle of the Franzi scheme's glitter, and one beat of its heart. */
+  --duration-twinkle: 3s;
 }
 
 :root[data-color-scheme="light"] {
@@ -260,10 +268,70 @@
   color-scheme: dark;
 }
 
+/* The Franzi scheme, dedicated to Franzi, who loves pink and glitter: the light scheme with its
+   greys, its accent and its shadows in pink. What it doesn't name, such as the statuses, stays as
+   in the light scheme. */
+:root[data-color-scheme="franzi"] {
+  color-scheme: light;
+
+  --color-canvas: oklch(92.5% 0.05 350);
+  --color-surface-1: oklch(99.2% 0.007 350);
+  --color-surface-2: oklch(98.2% 0.012 350);
+
+  --color-layer-1: oklch(97.4% 0.016 350);
+  --color-layer-1-hovered: oklch(95.5% 0.028 350);
+  --color-layer-1-pressed: oklch(93% 0.042 350);
+  --color-layer-1-selected: oklch(93% 0.042 350);
+
+  --color-layer-2: oklch(99.6% 0.004 350);
+  --color-layer-2-hovered: oklch(97.8% 0.015 350);
+  --color-layer-2-pressed: oklch(96% 0.025 350);
+  --color-layer-2-selected: oklch(96% 0.025 350);
+
+  --color-layer-3: oklch(95.5% 0.028 350);
+  --color-layer-3-hovered: oklch(93% 0.042 350);
+  --color-layer-3-pressed: oklch(90% 0.06 350);
+  --color-layer-3-selected: oklch(90% 0.06 350);
+
+  --color-layer-transparent-hovered: oklch(60% 0.22 352 / 8%);
+  --color-layer-transparent-pressed: oklch(60% 0.22 352 / 12%);
+  --color-layer-transparent-selected: oklch(60% 0.22 352 / 16%);
+
+  --color-layer-disabled: oklch(92% 0.03 350);
+  --color-backdrop: oklch(35% 0.12 350 / 35%);
+
+  --color-text: oklch(24% 0.07 350);
+  --color-text-secondary: oklch(34% 0.09 350);
+  --color-text-tertiary: oklch(42% 0.1 350);
+  --color-text-placeholder: oklch(48% 0.1 350);
+  --color-text-disabled: oklch(58% 0.08 350);
+  --color-text-accent: oklch(46% 0.19 352);
+
+  --color-border-subtle: oklch(91% 0.05 350);
+  --color-border-strong: oklch(83% 0.09 350);
+  --color-border-field: oklch(87% 0.07 350);
+
+  --color-accent: oklch(54% 0.22 352);
+  --color-accent-hovered: oklch(49% 0.205 352);
+  --color-accent-pressed: oklch(42% 0.175 352);
+  --color-accent-subtle: oklch(95.5% 0.03 350);
+  --color-accent-subtle-hovered: oklch(92.5% 0.05 350);
+  --color-accent-subtle-pressed: oklch(87% 0.085 350);
+
+  --color-focus-ring-field: oklch(54% 0.22 352 / 20%);
+
+  --shadow-raised: 0 1px 6px -1px rgb(190 24 93 / 8%), 0 1px 4px 0 rgb(190 24 93 / 8%);
+  --shadow-raised-strong: 0 2px 4px -1px rgb(190 24 93 / 9%), 0 4px 6px -1px rgb(190 24 93 / 10%);
+  --shadow-overlay: 0 10px 10px -5px rgb(190 24 93 / 8%), 0 10px 40px -5px rgb(190 24 93 / 12%);
+  --shadow-overlay-strong:
+    0 10px 10px -10px rgb(190 24 93 / 8%), 0 30px 60px -12px rgb(190 24 93 / 20%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-fast: 0s;
     --duration-normal: 0s;
     --duration-slow: 0s;
+    --duration-twinkle: 0s;
   }
 }
