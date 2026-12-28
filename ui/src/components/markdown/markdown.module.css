@@ -1,0 +1,175 @@
+/* The text: its blocks one below the other. A long word, as a URL, wraps instead of widening the page. */
+.markdown {
+  min-inline-size: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+
+  & > :first-child {
+    margin-block-start: 0;
+  }
+
+  & > :last-child {
+    margin-block-end: 0;
+  }
+
+  & p,
+  & ul,
+  & ol,
+  & blockquote,
+  & pre {
+    margin-block: 0 var(--space-3);
+  }
+
+  & h3,
+  & h4,
+  & h5,
+  & h6 {
+    margin-block: var(--space-4) var(--space-2);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-tight);
+  }
+
+  /* As large as the section's heading, and smaller from there. */
+  & h3 {
+    font-size: var(--font-size-lg);
+  }
+
+  & h4 {
+    font-size: var(--font-size-md);
+  }
+
+  & h5 {
+    font-size: var(--font-size-sm);
+  }
+
+  & h6 {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+  }
+
+  & strong {
+    font-weight: var(--font-weight-bold);
+  }
+
+  & ul,
+  & ol {
+    padding-inline-start: var(--space-5);
+  }
+
+  /* A list in a list follows its item without a gap. */
+  & li > ul,
+  & li > ol {
+    margin-block-end: 0;
+  }
+
+  /* The class is react-markdown's: the checkbox takes the bullet's place. */
+  & [class~="task-list-item"] {
+    list-style: none;
+  }
+
+  & input {
+    margin-block: 0;
+    margin-inline: calc(-1 * var(--space-5)) var(--space-1);
+    vertical-align: middle;
+    accent-color: var(--color-accent);
+  }
+
+  & blockquote {
+    padding-inline-start: var(--space-3);
+    margin-inline: 0;
+    color: var(--color-text-secondary);
+    border-inline-start: var(--border-width-indicator) solid var(--color-border-strong);
+  }
+
+  & blockquote > :last-child {
+    margin-block-end: 0;
+  }
+
+  & code {
+    padding-inline: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    background: var(--color-layer-1);
+    border: var(--border-width) solid var(--color-border-subtle);
+    border-radius: var(--radius-sm);
+  }
+
+  /* A code block as it is, which scrolls sideways where a line is too long. */
+  & pre {
+    padding: var(--space-3);
+    overflow: auto;
+    background: var(--color-layer-1);
+    border: var(--border-width) solid var(--color-border-subtle);
+    border-radius: var(--radius-md);
+  }
+
+  & pre code {
+    padding: 0;
+    font-size: var(--font-size-xs);
+    overflow-wrap: normal;
+    white-space: pre;
+    background: none;
+    border: none;
+  }
+
+  & hr {
+    margin-block: var(--space-4);
+    border: none;
+    border-block-start: var(--border-width) solid var(--color-border-strong);
+  }
+
+  & sup {
+    line-height: var(--line-height-tight);
+  }
+
+  & [data-footnotes] {
+    padding-block-start: var(--space-3);
+    margin-block-start: var(--space-4);
+    font-size: var(--font-size-sm);
+    border-block-start: var(--border-width) solid var(--color-border-subtle);
+  }
+
+  & [data-footnotes] > h3 {
+    margin-block-start: 0;
+    font-size: var(--font-size-sm);
+  }
+}
+
+/* A table, which scrolls sideways in its box where it's too wide. Its words don't break, or it would
+   squeeze its columns instead. */
+.tableBox {
+  margin-block-end: var(--space-3);
+  overflow: auto;
+  overflow-wrap: normal;
+
+  & table {
+    border-spacing: 0;
+    border-collapse: collapse;
+  }
+
+  & th,
+  & td {
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    border: var(--border-width) solid var(--color-border-subtle);
+  }
+
+  & th {
+    font-weight: var(--font-weight-semibold);
+    background: var(--color-layer-1);
+  }
+}
+
+/* The look of the UI library's Link. */
+.link {
+  color: var(--color-text-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  border-radius: var(--radius-sm);
+  transition: color var(--duration-normal) var(--ease-out);
+
+  /* stylelint-disable-next-line selector-pseudo-class-disallowed-list -- a plain <a>, not one of React Aria */
+  &:hover {
+    color: var(--color-accent-hovered);
+  }
+}

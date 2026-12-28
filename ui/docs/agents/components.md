@@ -29,7 +29,8 @@ How to build a component of the UI library, style it with a CSS module and the t
 | The links between the app's pages                 | `nav-list` (`NavList`, `NavItem`)                              |
 | Text input                                        | `text-field` (`TextField`, `TextArea`)                         |
 | Code, with line numbers and a language            | `code-editor` (`CodeEditor`)                                   |
-| A text in Markdown, as a description              | `MarkdownEditor` (`@/components/markdown/markdown-editor.tsx`) |
+| Editing a text in Markdown, as a description      | `MarkdownEditor` (`@/components/markdown/markdown-editor.tsx`) |
+| Showing a text in Markdown                        | `Markdown` (`@/components/markdown/markdown.tsx`)              |
 | A password, with a toggle that shows it           | `password-field`                                               |
 | A number, typed or stepped                        | `number-field` (`NaN` while empty)                             |
 | A search, in a form or a toolbar                  | `search-field` (`variant="bare"` in a toolbar)                 |
@@ -117,6 +118,19 @@ In a form, use the `MarkdownEditor` of `@/components/form/markdown-editor.tsx` (
   Don't call the package's `markdown()`, which bundles HTML, CSS and JavaScript, and don't use its `markdownLanguage`, which adds subscript, superscript and emoji codes.
 - Its commands and `pasteURLAsLink` don't check whether the editor is read-only, so a read-only editor gets `markdownReadOnlyExtensions`, without the keys.
 - `markdown-format.ts` is the command of Ctrl+B and Ctrl+I, which works on the syntax tree: a marker never goes around a block's own marker or into a link's URL or code.
+
+`Markdown` (`src/components/markdown/markdown.tsx`) shows a text in GitHub Flavored Markdown on a page: `<Markdown text={description} />`, below a section's `<h2>`.
+It builds React elements with `react-markdown`, never a string of HTML: don't add `rehype-raw`.
+
+- The text's `#` is an `<h3>`, down to `<h6>`.
+  A single line break stays one, and only two tildes strike through (`singleTilde: false`), as in the editor.
+- Its own components check the URLs, since `react-markdown`'s check is off: only `http`, `https`, `mailto` and relative URLs become links, which open in a new tab.
+  They're plain `<a>`s: the library's `Link` would read a relative URL as a route.
+  A new element with a URL has to check it with `isLinkUrl` too.
+- An image becomes a link to it, so that the page requests nothing from another server.
+- `remark-html-as-text.ts` turns raw HTML into plain text, in a paragraph and with its line breaks.
+- A table and a code block scroll in their own box, a named group that the keyboard reaches.
+- The ids of the footnotes are fixed, so a page shows only one `Markdown`.
 
 Cedar, the language of policies, is in `src/features/policies/`, and `CedarEditor` (`components/cedar-editor.tsx`) is the `CodeEditor` with it.
 In a form, spread the props of `useCedarEditor` (`hooks/use-cedar-editor.ts`) into the form's `CodeEditor`.
