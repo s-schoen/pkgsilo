@@ -20,7 +20,8 @@ import { TextField } from "@/components/form/text-field.tsx";
 // The form hook of the UI: useAppForm takes the options of TanStack Form's useForm, and its form
 // renders the components below bound to a field (form.AppField) or to the form (form.AppForm).
 // withForm splits a form into components. Register a new field or form component here,
-// except one with a large library that few forms need, as CodeEditor (code-editor.tsx).
+// except one with a large library that few forms need, as CodeEditor (code-editor.tsx) and
+// MarkdownEditor (markdown-editor.tsx).
 export const { useAppForm, withForm } = createFormHook({
   fieldContext,
   formContext,
