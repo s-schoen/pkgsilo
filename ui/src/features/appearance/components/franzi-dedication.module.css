@@ -1,0 +1,32 @@
+.dedication {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding-inline: var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-accent);
+  white-space: nowrap;
+}
+
+.heart {
+  inline-size: 1.25em;
+  block-size: 1.25em;
+  color: var(--color-glitter-pink);
+  animation: beat var(--duration-twinkle) ease-in-out infinite;
+}
+
+/* Two quick beats, then a rest. */
+@keyframes beat {
+  0%,
+  20%,
+  40%,
+  100% {
+    transform: scale(1);
+  }
+
+  10%,
+  30% {
+    transform: scale(1.25);
+  }
+}

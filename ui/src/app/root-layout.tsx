@@ -3,6 +3,7 @@ import { Outlet, defaultParseSearch, useRouter } from "@tanstack/react-router";
 import { RouterProvider } from "react-aria-components";
 
 import { Toaster } from "@/components/ui/toast";
+import { Glitter } from "@/features/appearance/components/glitter.tsx";
 import { RoutePreloadContext } from "@/hooks/use-route-preload.ts";
 
 import type { NavigateOptions, ToOptions } from "@tanstack/react-router";
@@ -35,8 +36,9 @@ function linkTarget(href: ToOptions["to"]): Pick<ToOptions, "to" | "search"> {
 
 // The component of the root route, around every page, the sign-in page too: React Aria's links
 // navigate through the router, without reloading the page, and the toasts of showToast() show. A
-// link that useRoutePreload() wires preloads its route through the router as well. The app's frame
-// is the authenticated route's (authenticated-layout.tsx).
+// link that useRoutePreload() wires preloads its route through the router as well. The glitter
+// of the Franzi color scheme lies behind every page. The app's frame is the authenticated route's
+// (authenticated-layout.tsx).
 export function RootLayout() {
   const router = useRouter();
 
@@ -56,6 +58,7 @@ export function RootLayout() {
           void router.preloadRoute(linkTarget(href));
         }}
       >
+        <Glitter />
         <Outlet />
         <Toaster />
       </RoutePreloadContext>
