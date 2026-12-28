@@ -873,6 +873,7 @@
   "codeEditorError": "Error",
   "codeEditorWarning": "Warning",
   "codeEditorCompletions": "Suggestions",
+  "markdownEditorHint": "You can use Markdown.",
   "fileFieldChoose": "Choose file",
   "fileFieldEmpty": "No file chosen",
   "fileFieldRemove": "Remove {name}",

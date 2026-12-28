@@ -22,46 +22,47 @@ How to build a component of the UI library, style it with a CSS module and the t
 
 ## The components
 
-| Need                                              | Component                                                     |
-| ------------------------------------------------- | ------------------------------------------------------------- |
-| An action                                         | `button` (`isPending` while it runs)                          |
-| Navigation                                        | `link`, `tabs` (a `Tab` with `href`)                          |
-| The links between the app's pages                 | `nav-list` (`NavList`, `NavItem`)                             |
-| Text input                                        | `text-field` (`TextField`, `TextArea`)                        |
-| Code, with line numbers and a language            | `code-editor` (`CodeEditor`)                                  |
-| A password, with a toggle that shows it           | `password-field`                                              |
-| A number, typed or stepped                        | `number-field` (`NaN` while empty)                            |
-| A search, in a form or a toolbar                  | `search-field` (`variant="bare"` in a toolbar)                |
-| One of a few options                              | `select`                                                      |
-| One of many options, by typing                    | `combo-box`                                                   |
-| A day, typed or picked in a calendar              | `date-picker` (a `CalendarDate` of `@internationalized/date`) |
-| A yes or no that a form submits                   | `checkbox`                                                    |
-| Any of a few options that a form submits          | `checkbox-group` (`CheckboxGroup` of `Checkbox`es)            |
-| A file to choose, as an upload                    | `file-field`                                                  |
-| A setting that applies at once                    | `switch`                                                      |
-| Options that show or hide something, any of them  | `toggle-button` (`ToggleButton`, `ToggleButtonGroup`)         |
-| A switch between a few views of the same content  | `toggle-button` (a group with `selectionMode="single"`)       |
-| Filters to check, out of many, by searching       | `filter-list` (`FilterList`, `FilterListSection`)             |
-| A page's list of items, to search, filter, order  | `data-table` (`DataTable`, `DataTableColumnDef`)              |
-| Chips that the user removes, as active filters    | `tag-group` (`TagGroup`, `Tag`)                               |
-| Actions of a row or a toolbar                     | `menu`                                                        |
-| Actions at the pointer, on a right-click          | `menu` (`ContextMenu`)                                        |
-| The name of an icon-only button                   | `tooltip`                                                     |
-| A value to copy, as a new secret                  | `copy-button`                                                 |
-| More about an element, on hover or focus          | `preview-card` (`PreviewCard`, `PreviewTrigger`)              |
-| A task that interrupts the page                   | `modal`                                                       |
-| A panel from the edge, as the small screen's menu | `drawer`                                                      |
-| A question before an action that can't be undone  | `confirm-dialog`                                              |
-| The outcome of an action                          | `toast` (`showToast()`; the root route renders the `Toaster`) |
-| A failure on the page itself, as a form's         | `alert`                                                       |
-| Loading                                           | `spinner`                                                     |
-| A status, or a row's property                     | `badge` (`variant="property"` for a data table's chip)        |
-| An object's properties, in a details page         | `property-list` (`PropertyList`, `PropertyItem`)              |
-| A value that the user edits in place, as a title  | `inline-edit` (`InlineEdit`, `InlineTextField`)               |
-| Numbers to compare, as a ranking or over time     | `chart` (`BarChart`)                                          |
-| A line that expands to more about it              | `disclosure` (`Disclosure`)                                   |
-| A line between content                            | `separator`                                                   |
-| Building blocks of the above                      | `field`, `popover`, `list-box`                                |
+| Need                                              | Component                                                      |
+| ------------------------------------------------- | -------------------------------------------------------------- |
+| An action                                         | `button` (`isPending` while it runs)                           |
+| Navigation                                        | `link`, `tabs` (a `Tab` with `href`)                           |
+| The links between the app's pages                 | `nav-list` (`NavList`, `NavItem`)                              |
+| Text input                                        | `text-field` (`TextField`, `TextArea`)                         |
+| Code, with line numbers and a language            | `code-editor` (`CodeEditor`)                                   |
+| A text in Markdown, as a description              | `MarkdownEditor` (`@/components/markdown/markdown-editor.tsx`) |
+| A password, with a toggle that shows it           | `password-field`                                               |
+| A number, typed or stepped                        | `number-field` (`NaN` while empty)                             |
+| A search, in a form or a toolbar                  | `search-field` (`variant="bare"` in a toolbar)                 |
+| One of a few options                              | `select`                                                       |
+| One of many options, by typing                    | `combo-box`                                                    |
+| A day, typed or picked in a calendar              | `date-picker` (a `CalendarDate` of `@internationalized/date`)  |
+| A yes or no that a form submits                   | `checkbox`                                                     |
+| Any of a few options that a form submits          | `checkbox-group` (`CheckboxGroup` of `Checkbox`es)             |
+| A file to choose, as an upload                    | `file-field`                                                   |
+| A setting that applies at once                    | `switch`                                                       |
+| Options that show or hide something, any of them  | `toggle-button` (`ToggleButton`, `ToggleButtonGroup`)          |
+| A switch between a few views of the same content  | `toggle-button` (a group with `selectionMode="single"`)        |
+| Filters to check, out of many, by searching       | `filter-list` (`FilterList`, `FilterListSection`)              |
+| A page's list of items, to search, filter, order  | `data-table` (`DataTable`, `DataTableColumnDef`)               |
+| Chips that the user removes, as active filters    | `tag-group` (`TagGroup`, `Tag`)                                |
+| Actions of a row or a toolbar                     | `menu`                                                         |
+| Actions at the pointer, on a right-click          | `menu` (`ContextMenu`)                                         |
+| The name of an icon-only button                   | `tooltip`                                                      |
+| A value to copy, as a new secret                  | `copy-button`                                                  |
+| More about an element, on hover or focus          | `preview-card` (`PreviewCard`, `PreviewTrigger`)               |
+| A task that interrupts the page                   | `modal`                                                        |
+| A panel from the edge, as the small screen's menu | `drawer`                                                       |
+| A question before an action that can't be undone  | `confirm-dialog`                                               |
+| The outcome of an action                          | `toast` (`showToast()`; the root route renders the `Toaster`)  |
+| A failure on the page itself, as a form's         | `alert`                                                        |
+| Loading                                           | `spinner`                                                      |
+| A status, or a row's property                     | `badge` (`variant="property"` for a data table's chip)         |
+| An object's properties, in a details page         | `property-list` (`PropertyList`, `PropertyItem`)               |
+| A value that the user edits in place, as a title  | `inline-edit` (`InlineEdit`, `InlineTextField`)                |
+| Numbers to compare, as a ranking or over time     | `chart` (`BarChart`)                                           |
+| A line that expands to more about it              | `disclosure` (`Disclosure`)                                    |
+| A line between content                            | `separator`                                                    |
+| Building blocks of the above                      | `field`, `popover`, `list-box`                                 |
 
 `toast/` builds on React Aria's `UNSTABLE_` toasts: only that folder names them, so that a change of their API stays there.
 
@@ -73,7 +74,8 @@ How to build a component of the UI library, style it with a CSS module and the t
 - The marks take the tokens as `fill="var(--color-…)"`, so a change of the color scheme needs no new drawing; the tooltip takes them through the library's `--ts-chart-tooltip-*` properties.
 - The chart is an image to a screen reader, so `BarChart` also renders its values as a visually hidden table.
 
-`code-editor/` wraps CodeMirror (`@uiw/react-codemirror`): only that folder imports the wrapper.
+`code-editor/` wraps CodeMirror (`@uiw/react-codemirror`): only that folder renders the wrapper's component.
+A language, as Cedar or Markdown, imports from the wrapper too, but only what it exports of CodeMirror, such as `keymap` or `Prec`.
 
 - CodeMirror writes its CSS into a `<style>` element, which the UI's Content-Security-Policy blocks.
   So `adopt-style-modules.ts` replaces `StyleModule.mount` of `style-mod` with a function that puts the CSS into a constructed stylesheet in `document.adoptedStyleSheets`, which the policy allows.
@@ -82,8 +84,10 @@ How to build a component of the UI library, style it with a CSS module and the t
 - The wrapper turns on every extension that `basicSetup` doesn't name: after an upgrade, check its options for new ones.
 - The wrapper sets a changed `value` with a transaction marked as `ExternalChange`, which `outsideChanges` in `code-editor.tsx` filters: it drops an outdated value, which the wrapper may still set 200 ms after the last key, and keeps the change out of the undo history.
   `code-editor.test.tsx` and the story `ChangedFromOutside` fail if an upgrade breaks it.
+- `mode="prose"` suits a text for people: long lines wrap, there are no line numbers, no bracket or quote closes by itself or stands out, and the browser checks the spelling, corrects and capitalizes.
+  The font stays monospace.
 - A language is a constant array of extensions, passed as `extensions`.
-  It imports what it needs from `@codemirror/language` and `@lezer/highlight`, in the feature that it belongs to.
+  It imports what it needs from `@codemirror/language` and `@lezer/highlight`, in the feature that it belongs to, or in `components/` if features share it.
 - A language brings its suggestions through the `autocomplete` of its data (`cedarLanguage.data.of({ autocomplete: cedarCompletions })`): a function that takes CodeMirror's `CompletionContext` and returns `CodeEditorCompletion`s.
   These add an `icon`, the `__iconNode` of an icon's module, since CodeMirror takes DOM nodes and not React elements, and `opensNext`, which opens the list again after the pick.
   The function, or a fixed list of suggestions, has to be a constant: CodeMirror knows it by its identity.
@@ -105,6 +109,14 @@ How to build a component of the UI library, style it with a CSS module and the t
 - `closeBrackets` and `commentTokens` in the language's data say which brackets and quotes close by themselves, and what Ctrl+/ writes.
 - A story that leaves a long list open turns axe's `scrollable-region-focusable` off for it, as `SuggestingActionGroups` does: the arrow keys scroll the list from the editor, which axe knows only of a combobox.
 - Its colors are the `--color-syntax-*` tokens: a `tagHighlighter` maps the tags of the syntax to the classes of a CSS module, since a `HighlightStyle` would write the CSS in TypeScript, where stylelint doesn't check it.
+
+`MarkdownEditor` (`src/components/markdown/markdown-editor.tsx`) is the `CodeEditor` in prose mode with Markdown, and a fixed hint below that says so.
+In a form, use the `MarkdownEditor` of `@/components/form/markdown-editor.tsx` (`ui/docs/agents/forms.md`).
+
+- `markdown-extensions.ts` builds the language, GitHub Flavored Markdown, from parts of `@codemirror/lang-markdown` and `@lezer/markdown`.
+  Don't call the package's `markdown()`, which bundles HTML, CSS and JavaScript, and don't use its `markdownLanguage`, which adds subscript, superscript and emoji codes.
+- Its commands and `pasteURLAsLink` don't check whether the editor is read-only, so a read-only editor gets `markdownReadOnlyExtensions`, without the keys.
+- `markdown-format.ts` is the command of Ctrl+B and Ctrl+I, which works on the syntax tree: a marker never goes around a block's own marker or into a link's URL or code.
 
 Cedar, the language of policies, is in `src/features/policies/`, and `CedarEditor` (`components/cedar-editor.tsx`) is the `CodeEditor` with it.
 In a form, spread the props of `useCedarEditor` (`hooks/use-cedar-editor.ts`) into the form's `CodeEditor`.

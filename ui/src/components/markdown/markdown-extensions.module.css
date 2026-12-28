@@ -1,0 +1,27 @@
+/* How the syntax of Markdown looks in the editor. A piece of the text can have several of these classes,
+   as a link in a heading: where two set the color, the later one wins. */
+.heading,
+.strong {
+  font-weight: var(--font-weight-bold);
+}
+
+.emphasis {
+  font-style: italic;
+}
+
+.strikethrough {
+  text-decoration: line-through;
+}
+
+.link {
+  color: var(--color-text-accent);
+}
+
+.code {
+  color: var(--color-syntax-string);
+}
+
+/* The characters that make the syntax, such as #, * and >. */
+.marker {
+  color: var(--color-text-tertiary);
+}

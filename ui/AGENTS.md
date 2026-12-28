@@ -11,8 +11,9 @@ Versions are in `package.json`.
 - React Aria Components as the base of the components, styled with CSS modules, which Vite compiles with Lightning CSS; Tabler's icons (`@tabler/icons-react`).
 - TanStack Router (routes by file), Query (the API's data), DB (collections on the client), Form and Table (the state of the data table), Charts (only in `components/ui/chart/`).
   TanStack Devtools show their panels on the dev server only; add the panel of a new TanStack library in `main.tsx`.
-- CodeMirror through `@uiw/react-codemirror` (only in `components/ui/code-editor/`), whose CSS that folder puts into an adopted stylesheet, past the UI's Content-Security-Policy (`ui/docs/agents/components.md`).
+- CodeMirror through `@uiw/react-codemirror`, whose component only `components/ui/code-editor/` renders, and whose CSS that folder puts into an adopted stylesheet, past the UI's Content-Security-Policy (`ui/docs/agents/components.md`).
 - Lezer for the grammar of Cedar, the language of policies, which a Vite plugin compiles into CodeMirror's parser (`ui/docs/agents/components.md`).
+  Markdown's parser comes from `@codemirror/lang-markdown` and `@lezer/markdown`; `MarkdownEditor` in `components/markdown/` is the editor with it.
 - zod v4 for validation, imported from `zod/v4`.
 - Orval generates the API client, its zod schemas and its MSW handlers from the OpenAPI document.
 - Paraglide JS compiles the messages: English (`en`) is the base locale, German (`de`) the other one.
