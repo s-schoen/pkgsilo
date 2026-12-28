@@ -64,9 +64,9 @@ describe("cedarHover", () => {
 
     expect(hovered(source, 1, true)?.text).toContain(m.cedarObjectUnknownInfo());
     expect(hovered(source)).toBeUndefined();
-    expect(hovered(source.replace("|", "").replace("Identity", "Ident|ity"))?.text).toContain(
-      m.cedarObjectUnknownInfo(),
-    );
+    expect(
+      hovered(`permit (principal == Ident|ity::"${otherId}", action, resource);`)?.text,
+    ).toContain(m.cedarObjectUnknownInfo());
   });
 
   it.each([
