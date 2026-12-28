@@ -14,6 +14,7 @@ Versions are in `package.json`.
 - CodeMirror through `@uiw/react-codemirror`, whose component only `components/ui/code-editor/` renders, and whose CSS that folder puts into an adopted stylesheet, past the UI's Content-Security-Policy (`ui/docs/agents/components.md`).
 - Lezer for the grammar of Cedar, the language of policies, which a Vite plugin compiles into CodeMirror's parser (`ui/docs/agents/components.md`).
   Markdown's parser comes from `@codemirror/lang-markdown` and `@lezer/markdown`; `MarkdownEditor` in `components/markdown/` is the editor with it.
+- `react-markdown` with `remark-gfm` and `remark-breaks` renders Markdown on a page; only `Markdown` in `components/markdown/` imports them (`ui/docs/agents/components.md`).
 - zod v4 for validation, imported from `zod/v4`.
 - Orval generates the API client, its zod schemas and its MSW handlers from the OpenAPI document.
 - Paraglide JS compiles the messages: English (`en`) is the base locale, German (`de`) the other one.
