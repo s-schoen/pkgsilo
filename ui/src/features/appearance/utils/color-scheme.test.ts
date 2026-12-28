@@ -119,13 +119,16 @@ describe("watchColorScheme", () => {
 });
 
 describe("public/color-scheme.js", () => {
-  it.each(["light", "dark"] as const)("applies the stored preference %s", (preference) => {
-    writeColorScheme(preference);
+  it.each(["light", "dark", "franzi"] as const)(
+    "applies the stored preference %s",
+    (preference) => {
+      writeColorScheme(preference);
 
-    runColorSchemeScript();
+      runColorSchemeScript();
 
-    expect(document.documentElement.dataset["colorScheme"]).toBe(preference);
-  });
+      expect(document.documentElement.dataset["colorScheme"]).toBe(preference);
+    },
+  );
 
   it("leaves the scheme to the system when nothing is stored", () => {
     writeColorScheme("system");

@@ -6,7 +6,7 @@
 // so that the key and the values stay in step.
 try {
   const preference = localStorage.getItem("pkgsilo.colorScheme");
-  if (preference === "light" || preference === "dark") {
+  if (preference === "light" || preference === "dark" || preference === "franzi") {
     document.documentElement.dataset.colorScheme = preference;
   }
 } catch {

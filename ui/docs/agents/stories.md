@@ -30,7 +30,7 @@ It builds the stories with `vite.config.ts`, as the app, without the app's devto
 - A story's `userEvent` dispatches its events itself and never moves Chromium's own pointer, which `.storybook/vitest.setup.ts` moves off the page before the stories, so that its events can't end a story's hover.
   Hover with `userEvent.hover` and assert at once: a story needs no retry for it.
 - The toolbar's locale (`en`, `de`) sets the messages, zod's messages and `<html lang>`; a story pins one with `globals: { locale: "de" }`.
-- The toolbar's color scheme (`light`, `dark`) sets `data-color-scheme` on `<html>`, light whatever the operating system prefers; a story pins one with `globals: { colorScheme: "dark" }`, which holds in both runs of the tests.
+- The toolbar's color scheme (`light`, `dark`, `franzi`) sets `data-color-scheme` on `<html>`, light whatever the operating system prefers; a story pins one with `globals: { colorScheme: "dark" }`, which holds in both runs of the tests.
 - MSW mocks the API in the stories as in the tests, with the generated handlers: `beforeEach: ({ msw }) => { msw.use(getGetGroupMockHandler({ … })); }`.
   They're removed after the story, and a request to `/api/` that no handler takes fails.
   `main.ts` serves MSW's service worker from the installed `msw`.

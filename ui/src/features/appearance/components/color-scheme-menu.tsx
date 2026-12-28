@@ -1,5 +1,6 @@
 import IconDeviceDesktop from "@tabler/icons-react/icons/IconDeviceDesktop";
 import IconMoon from "@tabler/icons-react/icons/IconMoon";
+import IconSparkles from "@tabler/icons-react/icons/IconSparkles";
 import IconSun from "@tabler/icons-react/icons/IconSun";
 
 import { Button } from "@/components/ui/button";
@@ -16,14 +17,15 @@ const options = {
   system: { label: m.colorSchemeSystem, icon: IconDeviceDesktop },
   light: { label: m.colorSchemeLight, icon: IconSun },
   dark: { label: m.colorSchemeDark, icon: IconMoon },
+  franzi: { label: m.colorSchemeFranzi, icon: IconSparkles },
 } satisfies Record<ColorSchemePreference, unknown>;
 
 function isPreference(key: unknown): key is ColorSchemePreference {
   return colorSchemePreferences.includes(key as ColorSchemePreference);
 }
 
-// The button of the header that picks the color scheme, System, Light or Dark, from a menu; it
-// shows the icon of the picked one, and this browser keeps the choice.
+// The button of the header that picks the color scheme, System, Light, Dark or Franzi, from a menu;
+// it shows the icon of the picked one, and this browser keeps the choice.
 export function ColorSchemeMenu() {
   const [preference, setPreference] = useColorScheme();
 
