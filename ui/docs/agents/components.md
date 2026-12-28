@@ -122,8 +122,10 @@ In a form, spread the props of `useCedarEditor` (`hooks/use-cedar-editor.ts`) in
 - `utils/cedar-statement.ts` works out what a statement can still mean, as the requests that its scope doesn't rule out, and `utils/cedar-expectation.ts` what's expected at a position, both from the syntax tree, which `utils/cedar-tree.ts` reads.
   They know nothing of CodeMirror's view, so unit tests cover them.
   An unfinished or unknown part of a statement rules out nothing.
+  The tree has a comment as a node between any two others: step over it with `nodeAfter` and `childNodes`, never with `nextSibling`.
 - `utils/cedar-suggestions.ts` turns what's expected at a position into suggestions, with what each writes and where the caret goes, and `components/cedar-completions.ts` turns these into CodeMirror's, with their icons.
   A new entity type needs an icon there.
+  Before anything is typed, the list opens by itself only where nobody goes on to the next line, such as after an operator, but not in a list: Enter would pick the first suggestion instead of breaking the line (`opensByItself`).
 - `utils/cedar-action-details.ts` collects what the editor tells about an action or a group, and `components/cedar-action-info.ts` renders it as DOM nodes, for the info beside the list and the tooltip.
   `components/cedar-object-info.ts` does the same for an object; both build on `components/cedar-info.ts`.
   `components/cedar-hover.ts` finds what the tooltip is about: an action, a group, or an object with the name after its ID.

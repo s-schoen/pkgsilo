@@ -67,6 +67,9 @@ describe("cedarSuggestions", () => {
     ["permit (principal in |, action, resource);", ["Identity", "Group", "Anonymous", "anonymous"]],
     ["permit (principal is |, action, resource);", ["Identity", "Anonymous"]],
     [inCondition("resource.|"), ["name", "version", "architecture"]],
+    [inCondition("resource /* a */ .|"), ["name", "version", "architecture"]],
+    [inCondition("resource /* a */ has |"), ["name", "version", "architecture"]],
+    [inCondition("principal == /* a */ |"), ["Identity"]],
     [inCondition("resource has |"), ["name", "version", "architecture"]],
     [inCondition('["a"].|'), ["contains", "containsAll", "containsAny", "isEmpty"]],
   ])("suggests in %s", (source, expected) => {
@@ -149,6 +152,27 @@ describe("cedarSuggestions", () => {
       "permit (principal is Identity|, action, resource);",
     ],
     [inScope("action == pull|"), actionId, inScope('action == Action::"repository:pull"|')],
+    // Its colons are no part of a word.
+    [
+      inScope("action == repository:pu|"),
+      actionId,
+      inScope('action == Action::"repository:pull"|'),
+    ],
+    [
+      inScope("action in [repository:|]"),
+      actionId,
+      inScope('action in [Action::"repository:pull"|]'),
+    ],
+    [
+      inScope("action == repository:pu|sh"),
+      actionId,
+      inScope('action == Action::"repository:pull"|'),
+    ],
+    [
+      "permit (principal, action, resource) when { action == repository:pu| };",
+      actionId,
+      'permit (principal, action, resource) when { action == Action::"repository:pull"| };',
+    ],
     [inScope("action == Act|"), "Action", inScope('action == Action::"|"')],
     [inScope("action == Action::|"), actionId, inScope('action == Action::"repository:pull"|')],
     [
@@ -183,10 +207,29 @@ describe("cedarSuggestions", () => {
     ["|", false],
     ["per|", true],
     ["permit (principal, action, resource) |;", false],
-    ["permit (principal |, action, resource);", true],
+    // Enter goes on to the next line.
+    ["permit (principal |, action, resource);", false],
+    ["permit (principal i|, action, resource);", true],
+    ["permit (principal =|, action, resource);", true],
+    ["permit (principal is Identity |, action, resource);", false],
+    [inScope("action in [|]"), false],
+    [inScope("action in [ |]"), false],
+    [inScope('action in [Action::"read",|]'), false],
+    [inScope('action in [Action::"read", |]'), false],
+    [inScope("action in [\n  |\n]"), false],
+    [inScope("action in [ // Publishing\n  |\n]"), false],
+    [inScope("action in [p|]"), true],
+    [inCondition("principal in [|]"), false],
+    [inCondition("principal in [G|]"), true],
     ["permit (principal ==|, action, resource);", false],
     ["permit (principal == |, action, resource);", true],
+    ["permit (principal in |, action, resource);", true],
+    ["permit (principal is |, action, resource);", true],
+    ["permit (principal in Group::|, action, resource);", true],
+    ['permit (principal in Group::"|", action, resource);', true],
+    [inCondition("resource != |"), true],
     [inCondition("resource.|"), true],
+    [inCondition("resource has |"), true],
   ])("opens by itself in %s: %s", (source, expected) => {
     const { source: unmarked, position, expectation } = suggestionsAt(source);
 
@@ -199,6 +242,13 @@ describe("cedarSuggestions", () => {
     expect(found?.validFor?.test("repository:pu")).toBe(true);
     expect(found?.validFor?.test("repository ")).toBe(false);
   });
+
+  it.each([inScope("action in [p|]"), "permit (principal i|, action, resource);"])(
+    "doesn't stay right once the typing is deleted in %s",
+    (source) => {
+      expect(suggestionsAt(source).found?.validFor?.test("")).toBe(false);
+    },
+  );
 
   describe("of objects", () => {
     const inResource = (test: string) => `permit (principal, action, resource ${test});`;

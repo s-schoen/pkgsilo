@@ -3,13 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   cedarStatements,
   distinct,
-  namedRepositories,
+  possibleRepositories,
   possibleRequests,
   sharedAttributes,
   sharedContext,
   undecidedRequests,
 } from "@/features/policies/utils/cedar-statement.ts";
 import everyConstruct from "@/features/policies/utils/cedar-syntax.cedar?raw";
+import { descendants } from "@/features/policies/utils/cedar-tree.ts";
 import { parser } from "@/features/policies/utils/cedar.grammar";
 
 // The positions after each word, space and other character of a source with every construct.
@@ -109,6 +110,11 @@ describe("possibleRequests", () => {
       'action in [Action::"group:create", Action::"group:update", Action::"package:read",]',
       ["group:create:name", "group:update:name", "package:read"],
     ],
+    [
+      'action in /* a */ [ // b\n Action::"package:read" /* c */, Action::"group:create" // d\n ]',
+      ["group:create:name", "package:read"],
+    ],
+    ['action == /* a */ Action::"package:read"', ["package:read"]],
     // The server finds no action for these.
     ['action == Action::"read"', []],
     ['action == Group::"a"', []],
@@ -222,36 +228,93 @@ describe("sharedContext", () => {
   });
 });
 
-describe("namedRepositories", () => {
+describe("possibleRepositories", () => {
+  // Those possible where a statement compares the distribution, at its last string with "x".
+  function repositoriesOf(source: string) {
+    const string = descendants(onlyStatement(source), "String").findLast(({ from }) =>
+      source.startsWith('"x', from),
+    );
+    if (string === undefined) {
+      throw new Error(`no "x" in ${source}`);
+    }
+    return possibleRepositories(string, source);
+  }
+
+  const isX = 'context.distribution == "x"';
+
   it.each([
-    [scope({ resource: 'resource == Repository::"a"' }), ["a"]],
-    [scope({ resource: 'resource is Package in Repository::"a"' }), ["a"]],
-    [scope({ resource: 'resource in Group::"a"' }), []],
-    [scope({ resource: 'resource in Repository::"a' }), []],
-  ])("finds those of the scope: %s", (source, expected) => {
-    expect(namedRepositories(onlyStatement(source), source)).toEqual(expected);
+    ['resource == Repository::"a"', ["a"]],
+    ['resource in /* a */ Repository::"a"', ["a"]],
+    ['resource is Package in Repository::"a"', ["a"]],
+    ['resource in Group::"a"', []],
+    ['resource in Repository::"a', []],
+    ["resource", []],
+  ])("finds that of the scope: %s", (resource, expected) => {
+    expect(repositoriesOf(`permit (principal, action, ${resource}\n) when { ${isX} };`)).toEqual(
+      expected,
+    );
   });
 
   it.each([
-    ['resource == Repository::"a" || Repository::"b" == resource', ["a", "b"]],
-    ['resource in [Repository::"a", Repository::"b", Repository::"a"]', ["a", "b"]],
-    ['resource is Package in Repository::"a"', ["a"]],
-    ['[Repository::"a"].contains(resource)', ["a"]],
-    ['!((resource) == (Repository::"a"))', ["a"]],
-    ['resource != Repository::"a"', []],
-    ['principal == Repository::"a"', []],
-    ['resource in Repository::"a" && context.distribution == "', ["a"]],
-  ])("finds those of a condition: %s", (condition, expected) => {
-    const source = `permit (principal, action, resource) when { ${condition} };`;
+    [`resource == Repository::"a" && ${isX}`, ["a"]],
+    [`${isX} && Repository::"a" == resource`, ["a"]],
+    [`(resource == Repository::"a" || Repository::"b" == resource) && ${isX}`, ["a", "b"]],
+    [`resource in [Repository::"a", Repository::"b", Repository::"a"] && ${isX}`, ["a", "b"]],
+    [`resource is Package in Repository::"a" && ${isX}`, ["a"]],
+    [`[Repository::"a"].contains(resource) && ${isX}`, ["a"]],
+    [`principal in Group::"b" && ((resource) == (Repository::"a")) && !(${isX})`, ["a"]],
+    [`resource == /* a */ Repository::"a" && /* b */ ${isX}`, ["a"]],
+    // Each part of an || has its own.
+    [`resource == Repository::"b" || resource == Repository::"a" && ${isX}`, ["a"]],
+    // While it's typed.
+    ['resource in Repository::"a" && context.distribution == "x', ["a"]],
+  ])("finds those that a condition leaves: %s", (condition, expected) => {
+    expect(repositoriesOf(`permit (principal, action, resource) when { ${condition} };`)).toEqual(
+      expected,
+    );
+  });
 
-    expect(namedRepositories(onlyStatement(source), source)).toEqual(expected);
+  it.each([
+    `resource != Repository::"a" && ${isX}`,
+    `!(resource == Repository::"a") && ${isX}`,
+    `resource == Repository::"a" || ${isX}`,
+    `(resource == Repository::"a" || principal in Group::"b") && ${isX}`,
+    `(if resource == Repository::"a" then true else false) && ${isX}`,
+    `principal == Repository::"a" && ${isX}`,
+    // The package may be in any repository.
+    `(resource == Repository::"a" || resource == Package::"b") && ${isX}`,
+    `resource in [Repository::"a", Package::"b"] && ${isX}`,
+  ])("finds none where any is possible: %s", (condition) => {
+    expect(repositoriesOf(`permit (principal, action, resource) when { ${condition} };`)).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    [`when { ${isX} } unless { resource == Repository::"a" }`, []],
+    [`when { ${isX} } when { resource == Repository::"a" }`, ["a"]],
+    [`unless { ${isX} } when { resource == Repository::"a" }`, ["a"]],
+    // Inside the unless, it's the only one.
+    [`unless { resource == Repository::"a" && ${isX} }`, ["a"]],
+  ])("takes every condition for what it says: %s", (conditions, expected) => {
+    expect(repositoriesOf(`permit (principal, action, resource) ${conditions};`)).toEqual(expected);
+  });
+
+  it("keeps only what the scope and the conditions both leave", () => {
+    const inEither = 'resource in [Repository::"a", Repository::"b"]';
+
+    expect(
+      repositoriesOf(
+        `permit (principal, action, resource == Repository::"a") when { ${inEither} && ${isX} };`,
+      ),
+    ).toEqual(["a"]);
   });
 
   it("finds none of another statement", () => {
-    const source = `permit (principal, action, resource);
+    const source = `permit (principal, action, resource) when { ${isX} };
       ${scope({ resource: 'resource == Repository::"a"' })}`;
 
-    expect(namedRepositories(onlyStatement(source), source)).toEqual([]);
+    expect(repositoriesOf(source)).toEqual([]);
   });
 });
 
@@ -278,6 +341,9 @@ describe("undecidedRequests", () => {
     'when { resource == Nope::"a" && resource.name }',
     "when { principal == principal || resource.name }",
     'when { action in Action::"read" && resource.name }',
+    'when { Action::"package:read" in action && resource.name }',
+    'when { Action::"package:read" in (action) && resource.name }',
+    'when { Action::"package:read" in [action] && resource.name }',
     "when { resource == ip(resource.name) }",
   ])("has none for %s", (condition) => {
     expect(undecidedTypes(condition)).toEqual([]);
@@ -288,6 +354,7 @@ describe("undecidedRequests", () => {
     'when { resource.name == "a" && resource.version != "b" }',
     'when { ["a", resource.nope] == context.nope }',
     'when { action == Action::"group:read" && resource.name }',
+    'when { resource.name == /* a */ "a" && resource.version }',
     'when { context.distribution == "a" && 1 < 2 }',
   ])("has all for %s", (condition) => {
     expect(undecidedTypes(condition)).toEqual(allTypes);
@@ -317,7 +384,9 @@ describe("a source cut off after any token", () => {
 
         expect(sharedAttributes(requests, "resource").has("nope")).toBe(false);
         expect(sharedContext(requests).has("nope")).toBe(false);
-        expect(["", "// no comment"]).toContain(namedRepositories(statement, source).join());
+        expect(
+          descendants(statement, "String").map((node) => possibleRepositories(node, source).join()),
+        ).not.toContain(undefined);
         expect(conditions.map((node) => undecidedRequests(node, source, requests))).not.toContain(
           undefined,
         );

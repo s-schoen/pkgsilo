@@ -16,10 +16,27 @@ export function nodeText(node: CedarNode, source: string): string {
   return source.slice(node.from, node.to).trim();
 }
 
+// Whether a node is a comment. The tree has one between any two other nodes, wherever it's written.
+export function isComment({ name }: { name: string }): boolean {
+  return name === "LineComment" || name === "BlockComment";
+}
+
+// The sibling after a node, without the comments between them.
+export function nodeAfter(node: CedarNode): CedarNode | null {
+  let next = node.nextSibling;
+  while (next !== null && isComment(next)) {
+    next = next.nextSibling;
+  }
+  return next;
+}
+
+// The children of a node, without the comments.
 export function childNodes(node: CedarNode): Array<CedarNode> {
   const children: Array<CedarNode> = [];
   for (let child = node.firstChild; child !== null; child = child.nextSibling) {
-    children.push(child);
+    if (!isComment(child)) {
+      children.push(child);
+    }
   }
   return children;
 }
@@ -113,7 +130,7 @@ export function comparisonOf(node: CedarNode, source: string): CedarComparison |
     operator: nodeText(operatorNode, source),
     operatorNode,
     left: node.firstChild,
-    right: operatorNode.nextSibling,
+    right: nodeAfter(operatorNode),
   };
 }
 

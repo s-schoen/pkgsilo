@@ -9,6 +9,7 @@ import {
   containsCall,
   descendants,
   finishedEntity,
+  nodeAfter,
   nodeText,
   stringValue,
   typeName,
@@ -103,7 +104,7 @@ function scopeTypes(part: CedarNode | null, source: string): Set<string> | undef
 // The actions that the scope allows, or undefined if it rules out nothing.
 function scopeActions(part: CedarNode | null, source: string): Set<string> | undefined {
   const operator = part?.getChild("CompareOp") ?? part?.getChild("in");
-  const operand = operator?.nextSibling;
+  const operand = operator && nodeAfter(operator);
   if (!operator || !operand) {
     return undefined;
   }
@@ -255,37 +256,83 @@ export function isContextDistribution(expression: CedarNode | null, source: stri
   );
 }
 
-// The ids of the repositories that a statement names: those of its resource scope, and those that a
-// condition compares resource with.
-export function namedRepositories(statement: CedarNode | undefined, source: string): Array<string> {
-  if (statement === undefined) {
-    return [];
-  }
-  const operands: Array<CedarNode | null> = [
-    statement.getChild("Scope")?.getChild("ResourceScope") ?? null,
+// The ids of the repositories that the resource can be, or be in, where a part of a condition matters:
+// none if any is possible there. The scope and every when limit them, and so does what && joins the part
+// with. What rules a repository out, as in an unless or after a !, limits nothing.
+export function possibleRepositories(part: CedarNode, source: string): Array<string> {
+  const statement = statementOf(part);
+  const scope = statement?.getChild("Scope")?.getChild("ResourceScope")?.getChild("Entity") ?? null;
+  const conditions = statement?.getChildren("Condition") ?? [];
+  const limits = [
+    repositoryIds(scope, source),
+    ...conditions
+      .filter((condition) => condition.getChild("when") !== null)
+      .map((condition) => repositoryLimit(condition.getChild("Expression"), source)),
   ];
-  const isResource = (node: CedarNode | null) => unwrapped(node)?.name === "resource";
-  for (const node of descendants(statement, "BinaryExpression", "IsExpression", "MethodCall")) {
-    const comparison = comparisonOf(node, source);
-    const call = containsCall(node, source);
-    if (comparison !== undefined && ["==", "in"].includes(comparison.operator)) {
-      if (isResource(comparison.left)) {
-        operands.push(comparison.right);
-      } else if (comparison.operator === "==" && isResource(comparison.right)) {
-        operands.push(comparison.left);
-      }
-    } else if (call !== undefined && isResource(call.argument)) {
-      operands.push(call.set);
+  for (let node: CedarNode | null = part; node !== null; node = node.parent) {
+    if (logicOf(node, source)?.operator === "&&") {
+      limits.push(repositoryLimit(node, source));
     }
   }
-  const ids = operands.flatMap((operand) => {
-    const entities = operand === null ? [] : descendants(operand, "Entity");
-    return entities.flatMap((entity) => {
-      const { type, id } = finishedEntity(entity, source) ?? {};
-      return type === "Repository" && id !== undefined ? [id] : [];
-    });
+  return [...new Set(limits.reduce(inBoth))];
+}
+
+// The ids of the repositories of which the resource is one, or in one, wherever an expression is true, or
+// undefined if it doesn't say.
+function repositoryLimit(expression: CedarNode | null, source: string): Array<string> | undefined {
+  const node = unwrapped(expression);
+  if (node === null) {
+    return undefined;
+  }
+  const logic = logicOf(node, source);
+  if (logic !== undefined) {
+    const left = repositoryLimit(logic.left, source);
+    const right = repositoryLimit(logic.right, source);
+    return logic.operator === "&&" ? inBoth(left, right) : left && right && [...left, ...right];
+  }
+  const isResource = (operand: CedarNode | null) => unwrapped(operand)?.name === "resource";
+  const { operator, left = null, right = null } = comparisonOf(node, source) ?? {};
+  if ((operator === "==" || operator === "in") && isResource(left)) {
+    return repositoryIds(right, source);
+  }
+  if (operator === "==" && isResource(right)) {
+    return repositoryIds(left, source);
+  }
+  const call = containsCall(node, source);
+  return call !== undefined && isResource(call.argument)
+    ? repositoryIds(call.set, source)
+    : undefined;
+}
+
+// What two limits leave together. An undefined one limits nothing.
+function inBoth(
+  one: Array<string> | undefined,
+  other: Array<string> | undefined,
+): Array<string> | undefined {
+  return one && other ? one.filter((id) => other.includes(id)) : (one ?? other);
+}
+
+// The ids of a repository or of a set of them, or undefined if it's, or holds, anything else.
+function repositoryIds(operand: CedarNode | null, source: string): Array<string> | undefined {
+  const node = unwrapped(operand);
+  const elements = node?.name === "Set" ? node.getChildren("Expression") : [node];
+  const ids = elements.map((element) => {
+    const entity = finishedEntity(unwrapped(element), source);
+    return entity?.type === "Repository" ? entity.id : undefined;
   });
-  return [...new Set(ids)];
+  return ids.every((id) => id !== undefined) ? ids : undefined;
+}
+
+// The operands of && or ||.
+function logicOf(node: CedarNode, source: string) {
+  const operator = node.name === "BinaryExpression" ? node.getChild("LogicOp") : null;
+  return operator === null
+    ? undefined
+    : {
+        operator: nodeText(operator, source),
+        left: node.firstChild,
+        right: nodeAfter(operator),
+      };
 }
 
 // The requests, one for each combination of types and context, for which the server certainly looks at every
@@ -333,8 +380,12 @@ function mayBeDecided(
     return true;
   }
   const isSame = variables.has(left.name) && left.name === right.name;
-  // The server knows the action of a request and its groups, but looks at them only for in.
-  if (isSame || (left.name === "action" && comparison.operator === "in")) {
+  if (isSame) {
+    return true;
+  }
+  // The server knows the action of a request and its groups, but looks at them only for in, on either side.
+  const isOnAction = left.name === "action" || (left.name === "Entity" && right.name === "action");
+  if (isOnAction && comparison.operator === "in") {
     return true;
   }
   const leftTypes = operandTypes(left, source, requests);
