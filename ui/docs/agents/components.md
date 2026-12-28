@@ -30,6 +30,7 @@ How to build a component of the UI library, style it with a CSS module and the t
 | Text input                                        | `text-field` (`TextField`, `TextArea`)                         |
 | Code, with line numbers and a language            | `code-editor` (`CodeEditor`)                                   |
 | Editing a text in Markdown, as a description      | `MarkdownEditor` (`@/components/markdown/markdown-editor.tsx`) |
+| A button that opens an editor, loaded on demand   | `EditorButton` (`ui/docs/agents/forms.md`)                     |
 | Showing a text in Markdown                        | `Markdown` (`@/components/markdown/markdown.tsx`)              |
 | A password, with a toggle that shows it           | `password-field`                                               |
 | A number, typed or stepped                        | `number-field` (`NaN` while empty)                             |
