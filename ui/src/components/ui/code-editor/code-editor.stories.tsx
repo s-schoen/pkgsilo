@@ -140,6 +140,7 @@ export const Default = meta.story({
   play: async ({ args, canvas, canvasElement, userEvent }) => {
     const editor = await canvas.findByRole("textbox", { name: args.label });
     await expect(canvasElement.querySelector(".cm-lineNumbers")).toHaveTextContent("12345");
+    await expect(editor).toHaveAttribute("spellcheck", "false");
 
     await userEvent.click(editor);
     await userEvent.keyboard("{Control>}{End}{/Control}{Enter}// end");
@@ -555,6 +556,31 @@ export const LongLine = meta.story({
     element.scrollLeft = 200;
     await expect(gutters?.getBoundingClientRect().left).toBe(start);
     await expect(getComputedStyle(gutters as Element).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+  },
+});
+
+// A text for people: long lines wrap, there are no line numbers, no bracket or quote closes by itself, and the
+// browser checks the spelling.
+export const Prose = meta.story({
+  args: { mode: "prose", value: "A long sentence. ".repeat(30) },
+  render: (args) => (
+    <div style={{ inlineSize: "20rem" }}>
+      <StatefulCodeEditor {...args} />
+    </div>
+  ),
+  play: async ({ args, canvas, canvasElement, userEvent }) => {
+    const editor = await canvas.findByRole("textbox", { name: args.label });
+    const { scrollWidth, clientWidth } = scroller(canvasElement);
+
+    await expect(scrollWidth).toBe(clientWidth);
+    await expect(canvasElement.querySelectorAll(".cm-line")).toHaveLength(1);
+    await expect(canvasElement.querySelector(".cm-gutters")).not.toBeInTheDocument();
+    await expect(editor).toHaveAttribute("spellcheck", "true");
+    await expect(getComputedStyle(editor).fontFamily).toMatch(/mono/i);
+
+    await userEvent.click(editor);
+    await userEvent.keyboard('{Control>}a{/Control}([["');
+    await expect(args.onChange).toHaveBeenLastCalledWith('(["');
   },
 });
 

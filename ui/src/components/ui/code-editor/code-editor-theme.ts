@@ -37,6 +37,8 @@ export const codeEditorTheme = EditorView.theme({
     caretColor: "var(--color-accent)",
   },
   ".cm-line": { paddingInline: "var(--space-2) var(--space-3)" },
+  // Without line numbers, the text is as far from both edges, as in TextArea.
+  ".cm-lineWrapping .cm-line": { paddingInline: "var(--space-3)" },
   // The line numbers stay in place while a long line scrolls below them, so they need the box's fill.
   ".cm-gutters": {
     color: "var(--color-text-tertiary)",

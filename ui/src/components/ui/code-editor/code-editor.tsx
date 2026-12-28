@@ -63,6 +63,10 @@ type CodeEditorProps = {
   // The text. The user's undo doesn't take back a change of it from outside the editor.
   value: string;
   onChange?: (value: string) => void;
+  // What the text is. As prose, long lines wrap instead of scrolling, there are no line numbers, no
+  // bracket or quote closes by itself or stands out, and the browser checks the spelling, corrects and
+  // capitalizes, as in a text area.
+  mode?: "code" | "prose";
   // When the editor loses the focus.
   onBlur?: () => void;
   // The extensions of CodeMirror that make up the language, such as its highlighting and its
@@ -114,6 +118,25 @@ const basicSetup: BasicSetupOptions = {
   syntaxHighlighting: false,
 };
 
+const proseSetup: BasicSetupOptions = {
+  ...basicSetup,
+  lineNumbers: false,
+  bracketMatching: false,
+  closeBrackets: false,
+  closeBracketsKeymap: false,
+};
+
+const proseExtensions: ReadonlyArray<Extension> = [
+  EditorView.lineWrapping,
+  // CodeMirror turns these off by itself.
+  EditorView.contentAttributes.of({
+    spellcheck: "true",
+    autocorrect: "on",
+    autocapitalize: "sentences",
+    writingsuggestions: "true",
+  }),
+];
+
 // Corrects how the wrapper sets a value that differs from the text, which it does with a transaction
 // marked as ExternalChange.
 //
@@ -147,7 +170,8 @@ function outsideChanges(initialValue: string) {
 // <CodeEditor label={m.policySource()} extensions={cedar} value={…} onChange={…} />.
 // Tab moves the focus on, as in every field, unless the list of the language's suggestions is open,
 // and long lines scroll. The browser doesn't check the
-// spelling of the text, or correct it: CodeMirror turns that off by itself. In a form of useAppForm,
+// spelling of the text, or correct it: CodeMirror turns that off by itself. mode="prose" suits a text
+// for people instead, as Markdown. In a form of useAppForm,
 // use the CodeEditor of @/components/form/code-editor.tsx, which binds it to the field.
 //
 // The editor is no input but an element with the role textbox, so React Aria's TextField can't wrap
@@ -162,6 +186,7 @@ export function CodeEditor({
   isReadOnly = false,
   value,
   onChange,
+  mode = "code",
   onBlur,
   extensions = noExtensions,
   data,
@@ -231,6 +256,7 @@ export function CodeEditor({
       }),
       // What CodeMirror tells a screen reader: an announcement, and the name of the list.
       EditorState.phrases.of({ "Selection deleted": selectionDeleted, Completions: completions }),
+      ...(mode === "prose" ? proseExtensions : []),
       ...(isReadOnly ? [] : codeEditorCompletion),
       ...extensions,
     ],
@@ -242,6 +268,7 @@ export function CodeEditor({
       describedBy,
       isInvalid,
       isReadOnly,
+      mode,
       selectionDeleted,
       completions,
       extensions,
@@ -276,7 +303,7 @@ export function CodeEditor({
           <CodeMirror
             className={styles.editor}
             theme="none"
-            basicSetup={basicSetup}
+            basicSetup={mode === "prose" ? proseSetup : basicSetup}
             indentWithTab={false}
             extensions={allExtensions}
             value={value}
