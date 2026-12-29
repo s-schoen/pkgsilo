@@ -4,7 +4,9 @@ import CodeMirror, {
   EditorState,
   EditorView,
   ExternalChange,
+  Prec,
   Transaction,
+  keymap,
 } from "@uiw/react-codemirror";
 import {
   useCallback,
@@ -137,6 +139,24 @@ const proseExtensions: ReadonlyArray<Extension> = [
   }),
 ];
 
+// CodeMirror's Escape collapses a selection and keeps the key from the page, so that a dialog around the
+// editor would close only on the second Escape. This collapses it first and passes the key on, as every
+// field does. An open list of suggestions still takes the key before it.
+const escapeForPage = Prec.high(
+  keymap.of([
+    {
+      key: "Escape",
+      run: (view) => {
+        const { empty, head } = view.state.selection.main;
+        if (!empty) {
+          view.dispatch({ selection: { anchor: head } });
+        }
+        return false;
+      },
+    },
+  ]),
+);
+
 // Corrects how the wrapper sets a value that differs from the text, which it does with a transaction
 // marked as ExternalChange.
 //
@@ -168,8 +188,8 @@ function outsideChanges(initialValue: string) {
 // An editor for code, such as a policy's source, with the label, the description and the error of a
 // field: CodeMirror, with line numbers and the language that its extensions bring:
 // <CodeEditor label={m.policySource()} extensions={cedar} value={…} onChange={…} />.
-// Tab moves the focus on, as in every field, unless the list of the language's suggestions is open,
-// and long lines scroll. The browser doesn't check the
+// Tab moves the focus on, and Escape reaches the page, as in every field, unless the list of the
+// language's suggestions is open, and long lines scroll. The browser doesn't check the
 // spelling of the text, or correct it: CodeMirror turns that off by itself. mode="prose" suits a text
 // for people instead, as Markdown. In a form of useAppForm,
 // use the CodeEditor of @/components/form/code-editor.tsx, which binds it to the field.
@@ -245,6 +265,7 @@ export function CodeEditor({
   const allExtensions = useMemo(
     () => [
       codeEditorTheme,
+      escapeForPage,
       outside.extension,
       EditorView.contentAttributes.of({
         // The element takes the focus without it, but axe doesn't know that: it would report a text
