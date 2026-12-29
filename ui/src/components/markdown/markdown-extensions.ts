@@ -2,14 +2,13 @@ import {
   commonmarkLanguage,
   deleteMarkupBackward,
   insertNewlineContinueMarkupCommand,
-  pasteURLAsLink,
 } from "@codemirror/lang-markdown";
 import { Language, syntaxHighlighting } from "@codemirror/language";
 import { tagHighlighter, tags } from "@lezer/highlight";
 import { GFM } from "@lezer/markdown";
 import { EditorState, EditorView, Prec, keymap } from "@uiw/react-codemirror";
 
-import { toggleMarkdownFormat } from "@/components/markdown/markdown-format.ts";
+import { linkSelection, toggleMarkdownFormat } from "@/components/markdown/markdown-format.ts";
 
 import type { MarkdownParser } from "@lezer/markdown";
 
@@ -45,30 +44,24 @@ export const markdownReadOnlyExtensions = [
   ),
 ];
 
-// The package makes a link of every text that starts as a URL, even of a sentence that starts with one. This
-// pastes a text with whitespace, which is no URL, in place of the selection, as usual.
-const pasteTextAsUsual = Prec.high(
-  EditorView.domEventHandlers({
-    paste: (event, view) => {
-      const text = event.clipboardData?.getData("text/plain") ?? "";
-      if (view.state.selection.main.empty || !/^\S+\s/.test(text)) {
-        return false;
-      }
-      view.dispatch(view.state.replaceSelection(view.state.toText(text)), {
-        userEvent: "input.paste",
-        scrollIntoView: true,
-      });
-      return true;
-    },
-  }),
-);
+// Makes the selected text a link when a URL is pasted. Any other text, and a URL where no link can be, is
+// pasted as usual. The package's pasteURLAsLink takes a sentence that starts with a URL for one, and writes a
+// link into code and around several paragraphs too.
+const pasteUrlAsLink = EditorView.domEventHandlers({
+  paste: (event, view) => {
+    const text = event.clipboardData?.getData("text/plain") ?? "";
+    if (!/^(?:https?:\/\/|mailto:|www\.)\S+$/.test(text)) {
+      return false;
+    }
+    return linkSelection(text.startsWith("www.") ? `https://${text}` : text)(view);
+  },
+});
 
 // Markdown for a CodeEditor, as its extensions: the above, and the keys. The package's commands don't check
 // whether the editor is read-only.
 export const markdownExtensions = [
   ...markdownReadOnlyExtensions,
-  pasteTextAsUsual,
-  pasteURLAsLink,
+  pasteUrlAsLink,
   // Before the keys of every editor, which have Enter, Backspace and Ctrl+I too.
   Prec.high(
     keymap.of([

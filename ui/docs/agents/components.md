@@ -118,8 +118,10 @@ In a form, use the `MarkdownEditor` of `@/components/form/markdown-editor.tsx` (
 
 - `markdown-extensions.ts` builds the language, GitHub Flavored Markdown, from parts of `@codemirror/lang-markdown` and `@lezer/markdown`.
   Don't call the package's `markdown()`, which bundles HTML, CSS and JavaScript, and don't use its `markdownLanguage`, which adds subscript, superscript and emoji codes.
-- Its commands and `pasteURLAsLink` don't check whether the editor is read-only, so a read-only editor gets `markdownReadOnlyExtensions`, without the keys.
-- `markdown-format.ts` is the command of Ctrl+B and Ctrl+I, which works on the syntax tree: a marker never goes around a block's own marker or into a link's URL or code.
+- The package's commands don't check whether the editor is read-only, so a read-only editor gets `markdownReadOnlyExtensions`, without the keys.
+  Don't use its `pasteURLAsLink` either, which writes a link into code and around several paragraphs.
+- `markdown-format.ts` holds the command of Ctrl+B and Ctrl+I, and the one that makes the selection a link when a URL is pasted.
+  Both work on the syntax tree: a marker never goes around a block's own marker or into a link's URL or code, and only where Markdown takes it for one, which it doesn't between a letter and punctuation or next to a space inside.
 
 `Markdown` (`src/components/markdown/markdown.tsx`) shows a text in GitHub Flavored Markdown on a page: `<Markdown text={description} />`, below a section's `<h2>`.
 It builds React elements with `react-markdown`, never a string of HTML: don't add `rehype-raw`.
@@ -131,9 +133,9 @@ It builds React elements with `react-markdown`, never a string of HTML: don't ad
   A new element with a URL has to check it with `isLinkUrl` too.
 - An image becomes a link to it, so that the page requests nothing from another server.
 - `remark-html-as-text.ts` turns raw HTML into plain text, in a paragraph and with its line breaks.
-- `is-too-costly.ts` finds the texts that the parser takes seconds for, by their length and by counting marks, before they're parsed, and `Markdown` shows them as they are.
-  After an upgrade of `react-markdown` or `remark-gfm`, its limits may need another look.
-- `remark-limit-depth.ts` makes it throw for a text that's nested too deeply, which would crash the browser's tab, and `markdown-boundary.tsx` shows such a text, or one that can't be rendered for another reason, as it is.
+- `markdown-boundary.tsx` shows a text that can't be rendered, such as one that's nested too deeply for the parser, as it is.
+- Nothing limits what a text may cost: one that's made for it can freeze the page or crash the browser's tab.
+  That's an accepted risk, since only those who may edit a description can write one.
 - A table and a code block scroll in their own box, a named group that the keyboard reaches.
 - The ids of the footnotes are fixed, so a page shows only one `Markdown`.
 
