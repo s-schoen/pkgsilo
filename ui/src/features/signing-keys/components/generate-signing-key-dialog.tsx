@@ -12,16 +12,21 @@ import {
 } from "@/features/signing-keys/utils/signing-key-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
-import type {
-  GenerateSigningKeyFormValues,
-  SigningKeyCreateFields,
-} from "@/features/signing-keys/utils/signing-key-schema.ts";
+import type { MarkdownEditor } from "@/components/form/markdown-editor.tsx";
+import type { GenerateSigningKeyFormValues } from "@/features/signing-keys/utils/signing-key-schema.ts";
 
 import styles from "@/features/signing-keys/components/signing-key-dialog.module.css";
 
+// The fewest lines of the description's editor, and those that it grows to before it scrolls.
+const descriptionMinLines = 2;
+const descriptionMaxLines = 8;
+
 type GenerateSigningKeyDialogProps = {
-  // Whether the actor may set the key's description and expiry: without, the field hides.
-  canCreate: SigningKeyCreateFields;
+  // The editor of the key's description, which the page loads on demand, since CodeMirror is large;
+  // without it, as when the actor may not set the description, the field hides.
+  DescriptionEditor?: typeof MarkdownEditor;
+  // Whether the actor may set the key's expiry: without, the field hides.
+  canCreateExpiry: boolean;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
 };
@@ -35,7 +40,8 @@ type GenerateSigningKeyDialogProps = {
 // its field, a denied generation or any other failure above the fields. Each time the dialog opens,
 // it starts with an empty form.
 export function GenerateSigningKeyDialog({
-  canCreate,
+  DescriptionEditor,
+  canCreateExpiry,
   isOpen,
   onOpenChange,
 }: GenerateSigningKeyDialogProps) {
@@ -53,7 +59,8 @@ export function GenerateSigningKeyDialog({
     >
       {({ close }) => (
         <GenerateSigningKeyForm
-          canCreate={canCreate}
+          DescriptionEditor={DescriptionEditor}
+          canCreateExpiry={canCreateExpiry}
           generate={generate}
           isGenerating={isGenerating}
           close={close}
@@ -63,8 +70,10 @@ export function GenerateSigningKeyDialog({
   );
 }
 
-type GenerateSigningKeyFormProps = {
-  canCreate: SigningKeyCreateFields;
+type GenerateSigningKeyFormProps = Pick<
+  GenerateSigningKeyDialogProps,
+  "DescriptionEditor" | "canCreateExpiry"
+> & {
   // Generates the key (useGenerateSigningKey), and whether it does so at the moment, which disables
   // Cancel and shows the notice.
   generate: ReturnType<typeof useGenerateSigningKey>["generate"];
@@ -82,7 +91,8 @@ const defaultValues: GenerateSigningKeyFormValues = {
 
 // The dialog's form, inside the Modal, so that it starts anew each time the dialog opens.
 function GenerateSigningKeyForm({
-  canCreate,
+  DescriptionEditor,
+  canCreateExpiry,
   generate,
   isGenerating,
   close,
@@ -97,7 +107,12 @@ function GenerateSigningKeyForm({
     validators: { onChange: generateSigningKeyFormSchema(minDay) },
     onSubmit: async ({ value, formApi }) => {
       setFailure(undefined);
-      const result = await generate(generateSigningKeyRequest(value, canCreate));
+      const result = await generate(
+        generateSigningKeyRequest(value, {
+          description: DescriptionEditor !== undefined,
+          expiresAt: canCreateExpiry,
+        }),
+      );
       if (result.status === "created") {
         close();
         return;
@@ -131,9 +146,15 @@ function GenerateSigningKeyForm({
                 <field.TextField label={m.signingKeyName()} description={m.signingKeyNameHint()} />
               )}
             </form.AppField>
-            {canCreate.description && (
+            {DescriptionEditor !== undefined && (
               <form.AppField name="description">
-                {(field) => <field.TextArea label={m.signingKeyDescription()} rows={2} />}
+                {() => (
+                  <DescriptionEditor
+                    label={m.signingKeyDescription()}
+                    minLines={descriptionMinLines}
+                    maxLines={descriptionMaxLines}
+                  />
+                )}
               </form.AppField>
             )}
             <form.AppField name="userName">
@@ -153,7 +174,7 @@ function GenerateSigningKeyForm({
                 />
               )}
             </form.AppField>
-            {canCreate.expiresAt && (
+            {canCreateExpiry && (
               <form.AppField name="expiresOn">
                 {(field) => (
                   <field.DatePicker

@@ -3,10 +3,12 @@ import { useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 
 import preview from "#.storybook/preview";
+import { MarkdownEditor } from "@/components/form/markdown-editor.tsx";
 import { Button } from "@/components/ui/button";
 import { Toaster, toastQueue } from "@/components/ui/toast";
 import { GenerateSigningKeyDialog } from "@/features/signing-keys/components/generate-signing-key-dialog.tsx";
 import { m } from "@/paraglide/messages.js";
+import { codeEditorText, codeEditorVisibleLines } from "@/test/code-editor.ts";
 
 import type { GenerateSigningKeyRequest } from "@/api/gen/client/model/generateSigningKeyRequest.ts";
 import type { ComponentProps } from "react";
@@ -68,7 +70,8 @@ function OpenDialog(props: Omit<ComponentProps<typeof GenerateSigningKeyDialog>,
 const meta = preview.meta({
   component: GenerateSigningKeyDialog,
   args: {
-    canCreate: { description: true, expiresAt: true },
+    DescriptionEditor: MarkdownEditor,
+    canCreateExpiry: true,
     isOpen: true,
     onOpenChange: fn(),
   },
@@ -94,6 +97,10 @@ function submitButton() {
   return screen.getByRole("button", { name: m.signingKeyGenerateSubmit() });
 }
 
+function descriptionEditor(dialog: HTMLElement) {
+  return within(dialog).getByRole("textbox", { name: m.signingKeyDescription() });
+}
+
 type User = {
   type: (element: HTMLElement, text: string) => Promise<void>;
   click: (element: HTMLElement) => Promise<void>;
@@ -113,7 +120,7 @@ async function generateWith(userEvent: User, name = "releases") {
 export const Generate = meta.story({
   play: async ({ args, userEvent }) => {
     const dialog = await shownDialog();
-    await expect(within(dialog).getByLabelText(m.signingKeyDescription())).toBeVisible();
+    await expect(descriptionEditor(dialog)).toHaveAccessibleDescription(m.markdownEditorHint());
     await expect(
       within(dialog).getByRole("group", { name: m.signingKeyExpiresOn() }),
     ).toBeVisible();
@@ -137,6 +144,65 @@ export const Generate = meta.story({
   },
 });
 
+// Tab goes from the name through the description to the user name, and back. Enter in the description
+// starts a new line, which continues a list, and generates nothing.
+export const WritingADescription = meta.story({
+  play: async ({ userEvent }) => {
+    const dialog = await shownDialog();
+    const editor = descriptionEditor(dialog);
+    await userEvent.click(within(dialog).getByLabelText(m.signingKeyName()));
+    await userEvent.tab();
+    await expect(editor).toHaveFocus();
+    await userEvent.keyboard("**Signs**:{Enter}{Enter}- stable{Enter}nightly");
+    await expect(codeEditorText(editor)).toBe("**Signs**:\n\n- stable\n- nightly");
+    await expect(received).toEqual([]);
+
+    await userEvent.tab();
+    await expect(within(dialog).getByLabelText(m.signingKeyUserName())).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await expect(editor).toHaveFocus();
+
+    await generateWith(userEvent);
+    await waitFor(async () => {
+      await expect(received).toEqual([
+        {
+          name: "releases",
+          description: "**Signs**:\n\n- stable\n- nightly",
+          userName: "Example Releases",
+        },
+      ]);
+    });
+  },
+});
+
+// The description's editor has at least 2 lines and grows to 8, then it scrolls.
+export const LongDescription = meta.story({
+  play: async ({ userEvent }) => {
+    const editor = descriptionEditor(await shownDialog());
+    await waitFor(() => expect(codeEditorVisibleLines(editor)).toBe(2));
+
+    await userEvent.click(editor);
+    await userEvent.paste(
+      Array.from({ length: 30 }, (_, index) => `- Item ${index + 1}`).join("\n"),
+    );
+    await waitFor(() => expect(codeEditorVisibleLines(editor)).toBe(8));
+  },
+});
+
+// Escape in the description closes the dialog, as in the other fields, even while text is selected.
+export const EscapeInDescription = meta.story({
+  play: async ({ args, userEvent }) => {
+    const dialog = await shownDialog();
+    await userEvent.click(descriptionEditor(dialog));
+    await userEvent.keyboard("Draft{Control>}a{/Control}{Escape}");
+
+    await waitFor(async () => {
+      await expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+  },
+});
+
 // The dialog sends nothing without a name and a user name.
 export const Required = meta.story({
   play: async ({ userEvent }) => {
@@ -156,7 +222,8 @@ export const Required = meta.story({
 });
 
 // While the key generates, which takes seconds, the button shows a spinner, a notice says to wait,
-// and nothing closes the dialog.
+// and nothing closes the dialog, Escape in the description neither, which keeps its text and can still
+// be changed, as the other fields.
 export const Generating = meta.story({
   beforeEach: ({ msw }) => {
     msw.use(
@@ -174,7 +241,10 @@ export const Generating = meta.story({
     });
     await expect(within(dialog).getByRole("status")).toHaveTextContent(m.signingKeyGenerating());
     await expect(screen.getByRole("button", { name: m.cancel() })).toBeDisabled();
-    await userEvent.keyboard("{Escape}");
+    const editor = descriptionEditor(dialog);
+    await userEvent.click(editor);
+    await userEvent.keyboard("Late{Escape}");
+    await expect(codeEditorText(editor)).toBe("Late");
     await expect(screen.getByRole("dialog", { name: m.signingKeyGenerate() })).toBeVisible();
   },
 });
@@ -236,7 +306,7 @@ export const Forbidden = meta.story({
 
 // Without the creates of the description and the expiry, their inputs hide.
 export const WithoutOptionalFields = meta.story({
-  args: { canCreate: { description: false, expiresAt: false } },
+  args: { DescriptionEditor: undefined, canCreateExpiry: false },
   play: async () => {
     const dialog = await shownDialog();
     await expect(within(dialog).queryByLabelText(m.signingKeyDescription())).toBeNull();

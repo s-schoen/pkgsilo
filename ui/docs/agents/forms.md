@@ -34,6 +34,7 @@ const form = useAppForm({
   Load the editor with the page when the page always shows it, as a create page does, or the policy's source: import it as usual, and the router loads the page's chunk again on "Try again".
   Load it on demand when a page or a list shows it only after a press, as an edit mode or a dialog: `const markdownEditor = onDemand(() => import("…"))` (`src/lib/on-demand.ts`), once outside the components, and an `EditorButton` (`src/components/editor-button/editor-button.tsx`) with `editor={markdownEditor}`, whose `onPress` gets the loaded module.
   Nothing else in the chunk may import the editor's file, except for its types.
+  A dialog takes the loaded editor as a prop, and hides the field without it (`signing-keys-page.tsx` and its dialogs).
   The button loads the editor on the user's intent, shows its spinner for a press before that's done, and reports a failed load, which its next press tries again; buttons with the same `editor` share the load.
   Don't use `React.lazy` for either, which keeps a failed load until the user reloads the page.
   A parent adds text to such an editor or focuses it through its `ref` (`CodeEditorHandle`), as the template dialog of a new policy does: setting the field's value replaces the whole text for the editor, and undo doesn't take that back.

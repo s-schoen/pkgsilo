@@ -11,6 +11,7 @@ import {
 } from "@/features/signing-keys/utils/signing-key-schema.ts";
 import { m } from "@/paraglide/messages.js";
 
+import type { MarkdownEditor } from "@/components/form/markdown-editor.tsx";
 import type { ImportSigningKeyFormValues } from "@/features/signing-keys/utils/signing-key-schema.ts";
 
 import styles from "@/features/signing-keys/components/signing-key-dialog.module.css";
@@ -20,9 +21,14 @@ import styles from "@/features/signing-keys/components/signing-key-dialog.module
 // .pgp, which hold binary keys by habit.
 const keyFileTypes = [".asc", ".key", ".txt"];
 
+// The fewest lines of the description's editor, and those that it grows to before it scrolls.
+const descriptionMinLines = 2;
+const descriptionMaxLines = 8;
+
 type ImportSigningKeyDialogProps = {
-  // Whether the actor may set the key's description: without, the field hides.
-  canCreateDescription: boolean;
+  // The editor of the key's description, which the page loads on demand, since CodeMirror is large;
+  // without it, as when the actor may not set the description, the field hides.
+  DescriptionEditor?: typeof MarkdownEditor;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
 };
@@ -35,7 +41,7 @@ type ImportSigningKeyDialogProps = {
 // or that pkgsilo has already on the key, a denied import or any other failure above the fields.
 // Each time the dialog opens, it starts with an empty form.
 export function ImportSigningKeyDialog({
-  canCreateDescription,
+  DescriptionEditor,
   isOpen,
   onOpenChange,
 }: ImportSigningKeyDialogProps) {
@@ -53,7 +59,7 @@ export function ImportSigningKeyDialog({
     >
       {({ close }) => (
         <ImportSigningKeyForm
-          canCreateDescription={canCreateDescription}
+          DescriptionEditor={DescriptionEditor}
           importKey={importKey}
           isImporting={isImporting}
           close={close}
@@ -63,8 +69,7 @@ export function ImportSigningKeyDialog({
   );
 }
 
-type ImportSigningKeyFormProps = {
-  canCreateDescription: boolean;
+type ImportSigningKeyFormProps = Pick<ImportSigningKeyDialogProps, "DescriptionEditor"> & {
   // Imports the key (useImportSigningKey), and whether it does so at the moment, which disables
   // Cancel.
   importKey: ReturnType<typeof useImportSigningKey>["importKey"];
@@ -82,7 +87,7 @@ const defaultValues: ImportSigningKeyFormValues = {
 
 // The dialog's form, inside the Modal, so that it starts anew each time the dialog opens.
 function ImportSigningKeyForm({
-  canCreateDescription,
+  DescriptionEditor,
   importKey,
   isImporting,
   close,
@@ -97,7 +102,7 @@ function ImportSigningKeyForm({
       setFailure(undefined);
       const privateKey = value.file === null ? value.privateKey : await value.file.text();
       const result = await importKey(
-        importSigningKeyRequest(value, privateKey, canCreateDescription),
+        importSigningKeyRequest(value, privateKey, DescriptionEditor !== undefined),
       );
       if (result.status === "created") {
         close();
@@ -128,9 +133,15 @@ function ImportSigningKeyForm({
                 <field.TextField label={m.signingKeyName()} description={m.signingKeyNameHint()} />
               )}
             </form.AppField>
-            {canCreateDescription && (
+            {DescriptionEditor !== undefined && (
               <form.AppField name="description">
-                {(field) => <field.TextArea label={m.signingKeyDescription()} rows={2} />}
+                {() => (
+                  <DescriptionEditor
+                    label={m.signingKeyDescription()}
+                    minLines={descriptionMinLines}
+                    maxLines={descriptionMaxLines}
+                  />
+                )}
               </form.AppField>
             )}
             <form.AppField name="file">

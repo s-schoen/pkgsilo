@@ -5,6 +5,7 @@ import { useLiveQuery } from "@tanstack/react-db";
 import { getRouteApi } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
+import { EditorButton } from "@/components/editor-button/editor-button.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
 import { Button } from "@/components/ui/button";
 import { DataTable, DataTableEmptyState, useDataTableSearch } from "@/components/ui/data-table";
@@ -16,15 +17,54 @@ import {
   signingKeyColumns,
 } from "@/features/signing-keys/components/signing-key-columns.tsx";
 import { useSigningKeyPermissions } from "@/features/signing-keys/hooks/use-signing-key-permissions.ts";
+import { onDemand } from "@/lib/on-demand.ts";
 import { m } from "@/paraglide/messages.js";
 import { routeHref } from "@/utils/route-href.ts";
 
+import type { MarkdownEditor } from "@/components/form/markdown-editor.tsx";
+import type { ComponentProps } from "react";
+
 import styles from "@/features/signing-keys/components/signing-keys-page.module.css";
+
+// CodeMirror is large, and most visits only read the list. The buttons of both dialogs share it.
+const markdownEditor = onDemand(async () => import("@/components/form/markdown-editor.tsx"));
 
 const route = getRouteApi("/_authenticated/signing-keys/");
 
 // Which of the two dialogs is open, if any.
 type OpenDialog = "generate" | "import" | undefined;
+
+type OpenDialogButtonProps = {
+  // The button's text: a message.
+  children: string;
+  variant?: ComponentProps<typeof Button>["variant"];
+  icon?: ComponentProps<typeof Button>["icon"];
+  // Whether the dialog has the description, whose editor the button then loads before it opens it.
+  hasDescription: boolean;
+  // Opens the dialog, with the editor if it has the description.
+  onOpen: (editor?: typeof MarkdownEditor) => void;
+};
+
+// A button that opens one of the dialogs: at once, or with the description's editor once that has
+// loaded.
+function OpenDialogButton({ hasDescription, onOpen, ...props }: OpenDialogButtonProps) {
+  return hasDescription ? (
+    <EditorButton
+      {...props}
+      editor={markdownEditor}
+      onPress={(module) => {
+        onOpen(module.MarkdownEditor);
+      }}
+    />
+  ) : (
+    <Button
+      {...props}
+      onPress={() => {
+        onOpen();
+      }}
+    />
+  );
+}
 
 // The list of signing keys, at /signing-keys: every key the actor may read, which the route's
 // loader has loaded into signingKeysCollection, in the API's order, by creation time, each row linking to its key's page. Its search
@@ -38,12 +78,17 @@ export function SigningKeysPage() {
   const { canGenerate, canImport, canCreateDescription, canCreateExpiry } =
     useSigningKeyPermissions();
   const [openDialog, setOpenDialog] = useState<OpenDialog>();
+  // The description's editor, once a button has loaded it.
+  const [LoadedEditor, setLoadedEditor] = useState<typeof MarkdownEditor>();
+  const DescriptionEditor = canCreateDescription ? LoadedEditor : undefined;
   const columns = useMemo(() => signingKeyColumns(), []);
 
-  const openGenerate = () => {
+  const openGenerate = (editor?: typeof MarkdownEditor) => {
+    setLoadedEditor(() => editor);
     setOpenDialog("generate");
   };
-  const openImport = () => {
+  const openImport = (editor?: typeof MarkdownEditor) => {
+    setLoadedEditor(() => editor);
     setOpenDialog("import");
   };
   const closeOn = (isOpen: boolean) => {
@@ -60,18 +105,27 @@ export function SigningKeysPage() {
           {
             id: "import",
             element: (
-              <Button variant="secondary" icon={IconFileImport} onPress={openImport}>
+              <OpenDialogButton
+                variant="secondary"
+                icon={IconFileImport}
+                hasDescription={canCreateDescription}
+                onOpen={openImport}
+              >
                 {m.signingKeyImport()}
-              </Button>
+              </OpenDialogButton>
             ),
             isVisible: canImport,
           },
           {
             id: "generate",
             element: (
-              <Button icon={IconPlus} onPress={openGenerate}>
+              <OpenDialogButton
+                icon={IconPlus}
+                hasDescription={canCreateDescription}
+                onOpen={openGenerate}
+              >
                 {m.signingKeyGenerate()}
-              </Button>
+              </OpenDialogButton>
             ),
             isVisible: canGenerate,
           },
@@ -88,14 +142,22 @@ export function SigningKeysPage() {
           <DataTableEmptyState icon={IconSignature} message={m.signingKeysEmpty()}>
             <div className={styles.emptyActions}>
               {canImport && (
-                <Button variant="secondary" onPress={openImport}>
+                <OpenDialogButton
+                  variant="secondary"
+                  hasDescription={canCreateDescription}
+                  onOpen={openImport}
+                >
                   {m.signingKeyImport()}
-                </Button>
+                </OpenDialogButton>
               )}
               {canGenerate && (
-                <Button variant="secondary" onPress={openGenerate}>
+                <OpenDialogButton
+                  variant="secondary"
+                  hasDescription={canCreateDescription}
+                  onOpen={openGenerate}
+                >
                   {m.signingKeyGenerate()}
-                </Button>
+                </OpenDialogButton>
               )}
             </div>
           </DataTableEmptyState>
@@ -104,14 +166,15 @@ export function SigningKeysPage() {
       />
       {canGenerate && (
         <GenerateSigningKeyDialog
-          canCreate={{ description: canCreateDescription, expiresAt: canCreateExpiry }}
+          DescriptionEditor={DescriptionEditor}
+          canCreateExpiry={canCreateExpiry}
           isOpen={openDialog === "generate"}
           onOpenChange={closeOn}
         />
       )}
       {canImport && (
         <ImportSigningKeyDialog
-          canCreateDescription={canCreateDescription}
+          DescriptionEditor={DescriptionEditor}
           isOpen={openDialog === "import"}
           onOpenChange={closeOn}
         />

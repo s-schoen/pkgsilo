@@ -3,10 +3,12 @@ import { useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 
 import preview from "#.storybook/preview";
+import { MarkdownEditor } from "@/components/form/markdown-editor.tsx";
 import { Button } from "@/components/ui/button";
 import { Toaster, toastQueue } from "@/components/ui/toast";
 import { ImportSigningKeyDialog } from "@/features/signing-keys/components/import-signing-key-dialog.tsx";
 import { m } from "@/paraglide/messages.js";
+import { codeEditorText, codeEditorVisibleLines } from "@/test/code-editor.ts";
 
 import type { ImportSigningKeyRequest } from "@/api/gen/client/model/importSigningKeyRequest.ts";
 import type { ComponentProps } from "react";
@@ -75,7 +77,7 @@ function OpenDialog(props: Omit<ComponentProps<typeof ImportSigningKeyDialog>, "
 const meta = preview.meta({
   component: ImportSigningKeyDialog,
   args: {
-    canCreateDescription: true,
+    DescriptionEditor: MarkdownEditor,
     isOpen: true,
     onOpenChange: fn(),
   },
@@ -105,6 +107,10 @@ function armorField(dialog: HTMLElement) {
   return within(dialog).getByLabelText(m.signingKeyImportArmor());
 }
 
+function descriptionEditor(dialog: HTMLElement) {
+  return within(dialog).getByRole("textbox", { name: m.signingKeyDescription() });
+}
+
 type User = {
   type: (element: HTMLElement, text: string) => Promise<void>;
   click: (element: HTMLElement) => Promise<void>;
@@ -126,7 +132,10 @@ export const Paste = meta.story({
   play: async ({ args, userEvent }) => {
     const dialog = await shownDialog();
     await userEvent.type(within(dialog).getByLabelText(m.signingKeyName()), "legacy");
-    await userEvent.type(within(dialog).getByLabelText(m.signingKeyDescription()), "Old key");
+    const editor = descriptionEditor(dialog);
+    await expect(editor).toHaveAccessibleDescription(m.markdownEditorHint());
+    await userEvent.click(editor);
+    await userEvent.keyboard("Old **key**");
     await userEvent.click(armorField(dialog));
     await userEvent.paste(armor);
     await userEvent.type(within(dialog).getByLabelText(m.signingKeyImportPassphrase()), "secret");
@@ -139,9 +148,50 @@ export const Paste = meta.story({
       await expect(screen.queryByRole("dialog")).toBeNull();
     });
     await expect(received).toEqual([
-      { name: "legacy", description: "Old key", privateKey: armor, passphrase: "secret" },
+      { name: "legacy", description: "Old **key**", privateKey: armor, passphrase: "secret" },
     ]);
     await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+  },
+});
+
+// Tab goes from the name through the description to the file, and back; Enter in the description starts
+// a new line and imports nothing, and Escape closes the dialog, as in the other fields.
+export const KeyboardInDescription = meta.story({
+  play: async ({ args, userEvent }) => {
+    const dialog = await shownDialog();
+    const editor = descriptionEditor(dialog);
+    await userEvent.click(within(dialog).getByLabelText(m.signingKeyName()));
+    await userEvent.tab();
+    await expect(editor).toHaveFocus();
+    await userEvent.keyboard("Old key{Enter}of 2025");
+    await expect(codeEditorText(editor)).toBe("Old key\nof 2025");
+
+    await userEvent.tab();
+    await expect(editor).not.toHaveFocus();
+    await expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.tab({ shift: true });
+    await expect(editor).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(async () => {
+      await expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await expect(args.onOpenChange).toHaveBeenCalledWith(false);
+    await expect(received).toEqual([]);
+  },
+});
+
+// The description's editor has at least 2 lines and grows to 8, then it scrolls.
+export const LongDescription = meta.story({
+  play: async ({ userEvent }) => {
+    const editor = descriptionEditor(await shownDialog());
+    await waitFor(() => expect(codeEditorVisibleLines(editor)).toBe(2));
+
+    await userEvent.click(editor);
+    await userEvent.paste(
+      Array.from({ length: 30 }, (_, index) => `- Item ${index + 1}`).join("\n"),
+    );
+    await waitFor(() => expect(codeEditorVisibleLines(editor)).toBe(8));
   },
 });
 
@@ -256,7 +306,8 @@ export const Forbidden = meta.story({
   },
 });
 
-// While the key imports, the button shows a spinner, and nothing closes the dialog.
+// While the key imports, the button shows a spinner, and nothing closes the dialog, Escape in the
+// description neither, which can still be changed, as the other fields.
 export const Importing = meta.story({
   beforeEach: ({ msw }) => {
     msw.use(
@@ -267,20 +318,23 @@ export const Importing = meta.story({
     );
   },
   play: async ({ userEvent }) => {
-    await importPasted(userEvent);
+    const dialog = await importPasted(userEvent);
 
     await waitFor(async () => {
       await expect(submitButton()).toHaveAttribute("data-pending");
     });
     await expect(screen.getByRole("button", { name: m.cancel() })).toBeDisabled();
-    await userEvent.keyboard("{Escape}");
+    const editor = descriptionEditor(dialog);
+    await userEvent.click(editor);
+    await userEvent.keyboard("Late{Escape}");
+    await expect(codeEditorText(editor)).toBe("Late");
     await expect(screen.getByRole("dialog", { name: m.signingKeyImport() })).toBeVisible();
   },
 });
 
 // Without the create of the description, its input hides.
 export const WithoutDescription = meta.story({
-  args: { canCreateDescription: false },
+  args: { DescriptionEditor: undefined },
   play: async () => {
     const dialog = await shownDialog();
     await expect(within(dialog).queryByLabelText(m.signingKeyDescription())).toBeNull();
