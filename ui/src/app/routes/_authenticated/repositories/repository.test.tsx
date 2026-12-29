@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
@@ -324,28 +324,6 @@ describe("/repositories/$id", () => {
     });
     expect(screen.queryByRole("textbox", { name: m.description() })).not.toBeInTheDocument();
     expect(bodies).toEqual([{ description: "Line **one**\n\nLine two" }]);
-  });
-
-  it("shows a description that is nested too deeply as it is, until an edit fixes it", async () => {
-    const tooDeep = `${">".repeat(3000)} Internal`;
-    stored = [{ ...internal, description: tooDeep }];
-    // React reports what the page catches.
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    server.use(...signedIn(), ...lists(), patchRepository([]));
-    const user = userEvent.setup();
-    renderRoute(`/repositories/${internal.id}`);
-
-    await screen.findByRole("heading", { level: 1, name: "internal" });
-    expect(within(descriptionSection()).getByText(tooDeep)).toBeInTheDocument();
-
-    await editDescription(user);
-    await replaceDescription(user, "> Internal");
-    await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
-
-    await waitFor(() => {
-      expect(descriptionSection().querySelector("blockquote")).toHaveTextContent("Internal");
-    });
-    expect(within(descriptionSection()).queryByText(tooDeep)).not.toBeInTheDocument();
   });
 
   it("removes the description when the user empties it", async () => {

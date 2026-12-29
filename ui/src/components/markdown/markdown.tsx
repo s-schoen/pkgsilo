@@ -3,10 +3,8 @@ import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
-import { isTooCostly } from "@/components/markdown/is-too-costly.ts";
 import { MarkdownBoundary } from "@/components/markdown/markdown-boundary.tsx";
 import { remarkHtmlAsText } from "@/components/markdown/remark-html-as-text.ts";
-import { remarkLimitDepth } from "@/components/markdown/remark-limit-depth.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { ComponentProps, ReactNode } from "react";
@@ -119,7 +117,6 @@ const components: Components = {
 };
 
 const remarkPlugins: Options["remarkPlugins"] = [
-  remarkLimitDepth,
   // Only ~~text~~ is struck through, as in the MarkdownEditor: H~2~O stays as it is.
   [remarkGfm, { singleTilde: false }],
   remarkHtmlAsText,
@@ -131,15 +128,11 @@ const remarkPlugins: Options["remarkPlugins"] = [
 // renders React elements, never a string of HTML, shows raw HTML as text and loads no image. The ids of the
 // footnotes are fixed, so a page shows only one text.
 //
-// A text that would freeze the page while it's parsed, or that can't be rendered, since it's nested too
-// deeply, shows as it is, until it changes.
+// A text that can't be rendered, since it's nested too deeply for the parser, shows as it is, until it
+// changes. Nothing limits what a text may cost: one made for it can freeze the page while it's parsed.
 export function Markdown({ text }: MarkdownProps) {
-  const raw = <p className={styles.raw}>{text}</p>;
-  if (isTooCostly(text)) {
-    return raw;
-  }
   return (
-    <MarkdownBoundary key={text} fallback={raw}>
+    <MarkdownBoundary key={text} fallback={<p className={styles.raw}>{text}</p>}>
       <div className={styles.markdown}>
         <ReactMarkdown
           components={components}
