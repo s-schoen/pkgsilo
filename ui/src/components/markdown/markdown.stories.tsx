@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { expect } from "storybook/test";
 
 import preview from "#.storybook/preview";
 import { Markdown } from "@/components/markdown/markdown.tsx";
+import { Button } from "@/components/ui/button";
 import { m } from "@/paraglide/messages.js";
 
 const everything = `# Internal packages
@@ -274,6 +276,60 @@ export const Footnotes = meta.story({
       const target = link.getAttribute("href")?.slice(1) ?? "";
       await expect(canvasElement.querySelector(`[id="${target}"]`)).not.toBeNull();
     }
+  },
+});
+
+// Shows the text, and another one after the button's press.
+function ChangingMarkdown({ from, to }: { from: string; to: string }) {
+  const [text, setText] = useState(from);
+  return (
+    <>
+      <Button
+        onPress={() => {
+          setText(to);
+        }}
+      >
+        {change}
+      </Button>
+      <Markdown text={text} />
+    </>
+  );
+}
+
+const change = "Change";
+const tooDeep = {
+  quotes: `${">".repeat(3000)} deep`,
+  // Without the limit, Chromium's tab would crash on it.
+  lists: `${"- ".repeat(1000)}deep`,
+};
+
+// A text that's nested too deeply shows as it is, and the next one is rendered again.
+export const TooDeep = meta.story({
+  render: () => <ChangingMarkdown from={tooDeep.quotes} to="**fixed**" />,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await expect(canvas.getByText(tooDeep.quotes)).toBeVisible();
+    await expect(canvasElement.querySelector("blockquote")).toBeNull();
+
+    await userEvent.click(canvas.getByRole("button", { name: change }));
+    await expect(canvas.getByText("fixed").tagName).toBe("STRONG");
+  },
+});
+
+// So does one that would render, but is too deep for the browser.
+export const TooDeepLists = meta.story({
+  args: { text: tooDeep.lists },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText(tooDeep.lists)).toBeVisible();
+    await expect(canvasElement.querySelector("ul")).toBeNull();
+  },
+});
+
+// Lists and quotes as deep as a text for people may need are rendered.
+export const Deep = meta.story({
+  args: { text: `${"- ".repeat(20)}list\n\n${">".repeat(20)} quote` },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelectorAll("ul")).toHaveLength(20);
+    await expect(canvasElement.querySelectorAll("blockquote")).toHaveLength(20);
   },
 });
 

@@ -2,13 +2,14 @@ import { getLocalTimeZone, today } from "@internationalized/date";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { SigningKeyResponseAllowedActionsItem } from "@/api/gen/client/model/signingKeyResponseAllowedActionsItem.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { signingKeyProblemTypes } from "@/features/signing-keys/utils/signing-key-problem.ts";
 import { m } from "@/paraglide/messages.js";
+import { codeEditorText } from "@/test/code-editor.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
@@ -33,7 +34,7 @@ const privateKey = `-----BEGIN PGP ${privateType} KEY BLOCK-----\n\ncHJpdmF0ZQ==
 const releases: SigningKeyResponse = {
   id: "00000000-0000-4000-8000-000000000601",
   name: "releases",
-  description: "Signs the release repositories.",
+  description: "Signs the **release** repositories.",
   fingerprint: "0123456789ABCDEF0123456789ABCDEF01234567",
   algorithm: "rsa4096",
   userIds: ["Example Releases <releases@example.org>"],
@@ -145,6 +146,11 @@ async function typeDay(user: ReturnType<typeof userEvent.setup>, day: ReturnType
 }
 
 describe("/signing-keys/$id", () => {
+  // Edit loads the editor on demand, which would count towards the first test's timeout.
+  beforeAll(async () => {
+    await import("@/components/markdown/markdown-editor.tsx");
+  });
+
   beforeEach(() => {
     toastQueue.clear();
     stored = [releases, legacy, hidden];
@@ -175,6 +181,7 @@ describe("/signing-keys/$id", () => {
     expect(screen.getByRole("region", { name: m.description() })).toHaveTextContent(
       "Signs the release repositories.",
     );
+    expect(screen.getByText("release").tagName).toBe("STRONG");
     const material = screen.getByRole("region", { name: m.signingKeyMaterial() });
     expect(
       within(material).getByText("0123 4567 89AB CDEF 0123 4567 89AB CDEF 0123 4567"),
@@ -306,9 +313,13 @@ describe("/signing-keys/$id", () => {
     renderRoute(`/signing-keys/${releases.id}`);
 
     await user.click(await screen.findByRole("button", { name: m.descriptionEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.description() });
-    await user.clear(editor);
-    await user.type(editor, "Signs everything.");
+    const editor = await screen.findByRole("textbox", { name: m.description() });
+    await waitFor(() => {
+      expect(editor).toHaveFocus();
+    });
+    expect(codeEditorText(editor)).toBe(releases.description);
+    await user.keyboard("{Control>}a{/Control}{Backspace}");
+    await user.paste("Signs `everything`.");
     await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
 
     await waitFor(() => {
@@ -317,7 +328,8 @@ describe("/signing-keys/$id", () => {
     expect(screen.getByRole("region", { name: m.description() })).toHaveTextContent(
       "Signs everything.",
     );
-    expect(bodies).toEqual([{ description: "Signs everything." }]);
+    expect(screen.getByText("everything").tagName).toBe("CODE");
+    expect(bodies).toEqual([{ description: "Signs `everything`." }]);
   });
 
   it("reverts a forbidden change and says so in a toast", async () => {

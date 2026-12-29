@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identities.msw.ts";
 import { RepositoryResponseAllowedActionsItem } from "@/api/gen/client/model/repositoryResponseAllowedActionsItem.ts";
@@ -9,6 +9,7 @@ import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/re
 import { getListSigningKeysMockHandler } from "@/api/gen/client/signing-keys/signing-keys.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
 import { m } from "@/paraglide/messages.js";
+import { codeEditorText } from "@/test/code-editor.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
@@ -19,8 +20,8 @@ import type { SigningKeyResponse } from "@/api/gen/client/model/signingKeyRespon
 
 const hour = 60 * 60 * 1000;
 
-// A description in Markdown, which the page shows as raw text, with its line breaks and indentation.
-const description = "# Internal\n\nPackages of the team:\n\n  * nightly\n  * stable";
+// A description in Markdown, which the page renders.
+const description = "# Internal\n\nPackages of the team:\n\n- nightly\n- stable";
 
 // Every action on a repository: the actor may do everything to internal.
 const allowedActions = Object.values(RepositoryResponseAllowedActionsItem);
@@ -151,6 +152,24 @@ function descriptionSection() {
   return screen.getByRole("region", { name: m.description() });
 }
 
+// Presses Edit in the description's section and returns the editor, once it has the focus.
+async function editDescription(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
+  const editor = await screen.findByRole("textbox", { name: m.description() });
+  await waitFor(() => {
+    expect(editor).toHaveFocus();
+  });
+  return editor;
+}
+
+// Replaces the text of the editor, which has the focus.
+async function replaceDescription(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.keyboard("{Control>}a{/Control}{Backspace}");
+  if (text !== "") {
+    await user.paste(text);
+  }
+}
+
 // Opens the page's ⋯ menu, picks Change signing key, and returns its dialog.
 async function openChangeSigningKey(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: m.repositoryActions() }));
@@ -181,6 +200,11 @@ async function openDelete(user: ReturnType<typeof userEvent.setup>, name: string
 }
 
 describe("/repositories/$id", () => {
+  // Edit loads the editor on demand, which would count towards the first test's timeout.
+  beforeAll(async () => {
+    await import("@/components/markdown/markdown-editor.tsx");
+  });
+
   beforeEach(() => {
     toastQueue.clear();
     stored = [internal, el9, hidden];
@@ -215,11 +239,15 @@ describe("/repositories/$id", () => {
       "3 hours ago",
     );
 
-    // The description as written, line breaks and indentation included, not rendered as Markdown.
+    // The description, rendered as Markdown below the section's heading.
     const section = descriptionSection();
     expect(within(section).getByRole("heading", { level: 2 })).toHaveTextContent(m.description());
-    expect(section.querySelector("p")?.textContent).toBe(description);
-    expect(within(section).queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+    expect(within(section).getByRole("heading", { level: 3 })).toHaveTextContent("Internal");
+    expect(
+      within(section)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["nightly", "stable"]);
     // The name and the format are fixed: there's nothing to edit them with.
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
@@ -279,25 +307,45 @@ describe("/repositories/$id", () => {
     expect(within(breadcrumbs).getByText(m.repositories())).toBeInTheDocument();
   });
 
-  it("edits the description in a plain text area and saves only it", async () => {
+  it("edits the description in the Markdown editor and saves only it", async () => {
     const bodies: Array<PatchRepositoryRequest> = [];
     server.use(...signedIn(), ...lists(), patchRepository(bodies));
     const user = userEvent.setup();
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.description() });
-    expect(editor).toHaveValue(description);
-    await user.clear(editor);
-    await user.type(editor, "Line one{Enter}{Enter}Line two");
+    const editor = await editDescription(user);
+    expect(codeEditorText(editor)).toBe(description);
+    await replaceDescription(user, "Line **one**\n\nLine two");
     await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
 
     await waitFor(() => {
-      expect(descriptionSection().querySelector("p")?.textContent).toBe("Line one\n\nLine two");
+      expect(within(descriptionSection()).getByText("one").tagName).toBe("STRONG");
     });
     expect(screen.queryByRole("textbox", { name: m.description() })).not.toBeInTheDocument();
-    expect(bodies).toEqual([{ description: "Line one\n\nLine two" }]);
+    expect(bodies).toEqual([{ description: "Line **one**\n\nLine two" }]);
+  });
+
+  it("shows a description that is nested too deeply as it is, until an edit fixes it", async () => {
+    const tooDeep = `${">".repeat(3000)} Internal`;
+    stored = [{ ...internal, description: tooDeep }];
+    // React reports what the page catches.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.use(...signedIn(), ...lists(), patchRepository([]));
+    const user = userEvent.setup();
+    renderRoute(`/repositories/${internal.id}`);
+
+    await screen.findByRole("heading", { level: 1, name: "internal" });
+    expect(within(descriptionSection()).getByText(tooDeep)).toBeInTheDocument();
+
+    await editDescription(user);
+    await replaceDescription(user, "> Internal");
+    await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
+
+    await waitFor(() => {
+      expect(descriptionSection().querySelector("blockquote")).toHaveTextContent("Internal");
+    });
+    expect(within(descriptionSection()).queryByText(tooDeep)).not.toBeInTheDocument();
   });
 
   it("removes the description when the user empties it", async () => {
@@ -307,8 +355,8 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
-    await user.clear(screen.getByRole("textbox", { name: m.description() }));
+    await editDescription(user);
+    await replaceDescription(user, "");
     await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
 
     expect(await screen.findByText(m.descriptionEmpty())).toBeInTheDocument();
@@ -327,14 +375,14 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.description() });
-    await user.type(editor, " and more");
+    const editor = await editDescription(user);
+    await user.keyboard("{Control>}{End}{/Control}");
+    await user.paste(" and more");
     await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(m.repositoryDescriptionInvalid());
     expect(editor).toBeInvalid();
-    expect(editor).toHaveValue(`${description} and more`);
+    expect(codeEditorText(editor)).toBe(`${description} and more`);
   });
 
   it("keeps the draft when the save is denied, which a toast shows", async () => {
@@ -349,13 +397,13 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
-    const editor = screen.getByRole("textbox", { name: m.description() });
-    await user.type(editor, "!");
+    const editor = await editDescription(user);
+    await user.keyboard("{Control>}{End}{/Control}");
+    await user.paste("!");
     await user.click(screen.getByRole("button", { name: m.descriptionSave() }));
 
     expect(await screen.findByText(m.repositorySaveForbidden())).toBeInTheDocument();
-    expect(editor).toHaveValue(`${description}!`);
+    expect(codeEditorText(editor)).toBe(`${description}!`);
   });
 
   it("discards the draft on Cancel without saving", async () => {
@@ -365,12 +413,14 @@ describe("/repositories/$id", () => {
     renderRoute(`/repositories/${internal.id}`);
 
     await screen.findByRole("heading", { level: 1, name: "internal" });
-    await user.click(screen.getByRole("button", { name: m.descriptionEdit() }));
-    await user.clear(screen.getByRole("textbox", { name: m.description() }));
+    await editDescription(user);
+    await replaceDescription(user, "");
     await user.click(screen.getByRole("button", { name: m.cancel() }));
 
     expect(screen.queryByRole("textbox", { name: m.description() })).not.toBeInTheDocument();
-    expect(descriptionSection().querySelector("p")?.textContent).toBe(description);
+    expect(within(descriptionSection()).getByRole("heading", { level: 3 })).toHaveTextContent(
+      "Internal",
+    );
     expect(bodies).toEqual([]);
   });
 
