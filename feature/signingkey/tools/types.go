@@ -38,7 +38,7 @@ func (GetInput) Validate() error {
 type GenerateInput struct {
 	Name string `json:"name" jsonschema:"The unique name of the new key, such as releases: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'. It can be changed later."`
 	// Description is nil if the call leaves it out.
-	Description *string `json:"description,omitempty" jsonschema:"What the key signs and who it is for. It may span lines, but must not contain control characters other than tabs and line breaks. Leave it out for none."`
+	Description *string `json:"description,omitempty" jsonschema:"What the key signs and who it is for, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, but must not contain control characters other than tabs and line breaks. Leave it out for none."`
 	UserName    string  `json:"userName" jsonschema:"The name in the key's user ID, such as Example Releases, which clients show and which can't be changed later: 1 to 128 characters, without control characters and without '<', '>', '(' and ')'. With userEmail, it sets the field userIds, whose action the policies check."`
 	// UserEmail is nil if the call leaves it out.
 	UserEmail *string `json:"userEmail,omitempty" jsonschema:"The email address in the key's user ID, such as releases@example.org, which can't be changed later. The user ID is 'userName <userEmail>', or userName alone if you leave it out."`
@@ -73,7 +73,7 @@ func (in GenerateInput) toInput() service.GenerateInput {
 type UpdateInput struct {
 	ID          uuid.UUID `json:"id"                    jsonschema:"The ID of the signing key to change."`
 	Name        *string   `json:"name,omitempty"        jsonschema:"The new name, with the rules of signingkey_generate. Leave it out to keep the current one."`
-	Description *string   `json:"description,omitempty" jsonschema:"The new description, with the rules of signingkey_generate. An empty one removes it. Leave it out to keep the current one."`
+	Description *string   `json:"description,omitempty" jsonschema:"The new description, in GitHub Flavored Markdown, with the rules of signingkey_generate. An empty one removes it. Leave it out to keep the current one."`
 	// ExpiresAt is checked by the service against the current expiry, which it keeps even if it has passed.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty" jsonschema:"The new expiry, when the key can no longer sign, in RFC 3339 and in the future, such as to extend an expired key. It re-issues the key's self-signatures under the same fingerprint, so clients need the refreshed public key afterwards. The current expiry changes nothing. Leave it out to keep the current one. To make a key never expire, use the REST API's PATCH /api/v1/signing-keys/{id} with expiresAt null."`
 }
@@ -113,7 +113,7 @@ func (in ListInput) toFilter() service.ListFilter {
 type SigningKeyOutput struct {
 	ID          uuid.UUID              `json:"id" jsonschema:"The signing key's ID."`
 	Name        envelope.Field[string] `json:"name,omitzero" jsonschema:"The unique name it is known by."`
-	Description envelope.Field[string] `json:"description,omitzero" jsonschema:"What it signs and who it is for, which may span lines. Empty if it has none."`
+	Description envelope.Field[string] `json:"description,omitzero" jsonschema:"What it signs and who it is for, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines. Empty if it has none."`
 	Fingerprint envelope.Field[string] `json:"fingerprint,omitzero" jsonschema:"The primary key's fingerprint, 40 uppercase hex digits, which apt's Signed-By takes."`
 	Algorithm   envelope.Field[string] `json:"algorithm,omitzero" jsonschema:"The algorithm of the key that signs, such as rsa4096, rsa2048 or ed25519."`
 	// UserIDs are the key's OpenPGP user IDs.

@@ -30,7 +30,7 @@ type CreateRepositoryRequest struct {
 	Name   string `json:"name" jsonschema:"The unique name of the repository, such as internal, fixed at creation: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."`
 	Format Format `json:"format" jsonschema:"The package format that the repository holds, fixed at creation: deb for APT, rpm for dnf, yum, zypper and microdnf."`
 	// Description is absent for a repository without one.
-	Description *string `json:"description,omitzero" jsonschema:"The description of the repository, which may span lines, without control characters other than tabs and line breaks. Empty when absent."`
+	Description *string `json:"description,omitzero" jsonschema:"The description of the repository, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, without control characters other than tabs and line breaks. Empty when absent."`
 	// SigningKeyID is absent or null for an unsigned repository.
 	SigningKeyID *uuid.UUID `json:"signingKeyId,omitzero" jsonschema:"The ID of the signing key that signs the repository. Absent or null for an unsigned repository."`
 }
@@ -53,7 +53,7 @@ func (r CreateRepositoryRequest) toInput() service.RepositoryInput {
 // ReplaceRepositoryRequest is the body of a request that replaces all settable fields of a repository. The
 // name and the format are fixed at creation.
 type ReplaceRepositoryRequest struct {
-	Description string `json:"description,omitzero" jsonschema:"The description of the repository, which may span lines, without control characters other than tabs and line breaks. Absent sets the empty description."`
+	Description string `json:"description,omitzero" jsonschema:"The description of the repository, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, without control characters other than tabs and line breaks. Absent sets the empty description."`
 	// SigningKeyID is absent or null to unlink the signing key.
 	SigningKeyID *uuid.UUID `json:"signingKeyId,omitzero" jsonschema:"The ID of the signing key that signs the repository. Absent or null unlinks it."`
 }
@@ -72,7 +72,7 @@ func (r ReplaceRepositoryRequest) toInput() service.RepositoryReplacement {
 // PatchRepositoryRequest is the body of a request that changes some settable fields of a repository, a JSON
 // Merge Patch: a member that it leaves out stays unchanged.
 type PatchRepositoryRequest struct {
-	Description request.Optional[string] `json:"description,omitzero" jsonschema:"The new description, with the rules of the description of a new repository."`
+	Description request.Optional[string] `json:"description,omitzero" jsonschema:"The new description, in GitHub Flavored Markdown, with the rules of the description of a new repository."`
 	// SigningKeyID may be null, which unlinks the signing key.
 	SigningKeyID request.Optional[*uuid.UUID] `json:"signingKeyId,omitzero" jsonschema:"The ID of the signing key to sign the repository with; null unlinks it."`
 }
@@ -94,7 +94,7 @@ type RepositoryResponse struct {
 	ID             uuid.UUID                          `json:"id"`
 	Name           envelope.Field[string]             `json:"name,omitzero"`
 	Format         envelope.Field[Format]             `json:"format,omitzero"`
-	Description    envelope.Field[string]             `json:"description,omitzero" jsonschema:"The description, which may span lines, empty when not set."`
+	Description    envelope.Field[string]             `json:"description,omitzero" jsonschema:"The description, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, and is empty when not set."`
 	SigningKeyID   envelope.Field[*uuid.UUID]         `json:"signingKeyId,omitzero" jsonschema:"The ID of the signing key that signs the repository, null for an unsigned one. Clients need the key's public key after it changes."`
 	CreatedBy      envelope.Field[uuid.UUID]          `json:"createdBy,omitzero"`
 	UpdatedBy      envelope.Field[uuid.UUID]          `json:"updatedBy,omitzero"`

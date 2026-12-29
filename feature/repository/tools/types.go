@@ -43,7 +43,7 @@ type CreateInput struct {
 	Name   string `json:"name" jsonschema:"The unique name of the new repository, such as internal, which clients use to find it and which can't be changed later: 1 to 64 lowercase letters and digits, optionally separated by single '.', '_' or '-'."`
 	Format Format `json:"format" jsonschema:"The package format that the repository holds, which can't be changed later: deb for APT (Debian, Ubuntu), rpm for dnf, yum, zypper and microdnf (Fedora, RHEL, openSUSE)."`
 	// Description is nil if the call leaves it out.
-	Description *string `json:"description,omitempty" jsonschema:"What the repository holds and who it is for. It may span lines, but must not contain control characters other than tabs and line breaks. Leave it out for none."`
+	Description *string `json:"description,omitempty" jsonschema:"What the repository holds and who it is for, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, but must not contain control characters other than tabs and line breaks. Leave it out for none."`
 	// SigningKeyID is nil if the call leaves it out.
 	SigningKeyID *uuid.UUID `json:"signingKeyId,omitempty" jsonschema:"The ID of the signing key that signs the repository, as signingkey_list returns it. It needs signingkey:use on the key, which must not have expired. Leave it out for an unsigned repository."`
 }
@@ -68,7 +68,7 @@ func (in CreateInput) toInput() service.RepositoryInput {
 // repository:update actions. Like a member of the patch, a member can't be null.
 type UpdateInput struct {
 	ID          uuid.UUID `json:"id"                    jsonschema:"The ID of the repository to change."`
-	Description *string   `json:"description,omitempty" jsonschema:"The new description, with the rules of repository_create. An empty one removes it. Leave it out to keep the current one."`
+	Description *string   `json:"description,omitempty" jsonschema:"The new description, in GitHub Flavored Markdown, with the rules of repository_create. An empty one removes it. Leave it out to keep the current one."`
 	// SigningKeyID can't unlink the key, since a member can't be null.
 	SigningKeyID *uuid.UUID `json:"signingKeyId,omitempty" jsonschema:"The ID of the signing key to sign the repository with, as signingkey_list returns it. Another key than the current one needs signingkey:use on it, and must not have expired. Clients need the new key's public key before the repository is signed with it. Leave it out to keep the current one. To unlink the key, use the REST API's PATCH /api/v1/repositories/{id} with signingKeyId null."`
 }
@@ -110,7 +110,7 @@ type RepositoryOutput struct {
 	ID             uuid.UUID                          `json:"id" jsonschema:"The repository's ID."`
 	Name           envelope.Field[string]             `json:"name,omitzero" jsonschema:"The unique name it is known by, which can't be changed."`
 	Format         envelope.Field[Format]             `json:"format,omitzero" jsonschema:"The package format that it holds, which can't be changed."`
-	Description    envelope.Field[string]             `json:"description,omitzero" jsonschema:"What it holds and who it is for, which may span lines. Empty if it has none."`
+	Description    envelope.Field[string]             `json:"description,omitzero" jsonschema:"What it holds and who it is for, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines. Empty if it has none."`
 	SigningKeyID   envelope.Field[*uuid.UUID]         `json:"signingKeyId,omitzero" jsonschema:"The ID of the signing key that signs it, which signingkey_get describes, or null if it is unsigned."`
 	CreatedBy      envelope.Field[uuid.UUID]          `json:"createdBy,omitzero" jsonschema:"The identity that created it."`
 	UpdatedBy      envelope.Field[uuid.UUID]          `json:"updatedBy,omitzero" jsonschema:"The identity that last changed it."`
