@@ -214,7 +214,7 @@ export const RawHtml = meta.story({
   },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvasElement.querySelector("script, kbd, img, b")).toBeNull();
-    const script = canvas.getByText(/<script>/);
+    const script = canvas.getByText("<script> alert(1) </script>");
     await expect(script.tagName).toBe("P");
     await expect(script.querySelectorAll("br")).toHaveLength(2);
     await expect(canvas.getByText("<!-- a comment -->")).toBeVisible();
