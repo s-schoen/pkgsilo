@@ -36,10 +36,10 @@ pkgsilo runs on Linux, on amd64 and arm64, and needs a PostgreSQL 18 database.
 The [releases page](https://github.com/s-schoen/pkgsilo/releases) has a Debian package and a plain binary for each architecture, and every release has container images too.
 All of them embed the web UI.
 
-The commands below install version 1.0.0 on amd64:
+The commands below install version 2.0.0 on amd64:
 
 ```sh
-VERSION=1.0.0
+VERSION=2.0.0
 ARCH=amd64 # or arm64
 ```
 
@@ -77,9 +77,9 @@ It's static and has no dependencies, and reads its [configuration](#configuratio
 
 | Tag                | With bash                 | What it is                                                             |
 | ------------------ | ------------------------- | ---------------------------------------------------------------------- |
-| `1.0.0`            | `1.0.0-trixie`            | Exactly that release.                                                  |
-| `1.0`              | `1.0-trixie`              | The newest `1.0.x` release.                                            |
-| `1`                | `1-trixie`                | The newest `1.x.y` release.                                            |
+| `2.0.0`            | `2.0.0-trixie`            | Exactly that release.                                                  |
+| `2.0`              | `2.0-trixie`              | The newest `2.0.x` release.                                            |
+| `2`                | `2-trixie`                | The newest `2.x.y` release.                                            |
 | `latest`           | `latest-trixie`           | The newest release.                                                    |
 | `edge`             | `edge-trixie`             | The newest commit on master, not released yet.                         |
 | `<short-commit>`   | `<short-commit>-trixie`   | Exactly that commit on master.                                         |
@@ -130,7 +130,7 @@ gh attestation verify "oci://ghcr.io/s-schoen/pkgsilo:${VERSION}" --repo s-schoe
 
 The images of `edge` and of single commits have no attestation.
 
-Every release after 1.0.0 lists what it contains in SBOMs, in SPDX format:
+Since 2.0, every release lists what it contains in SBOMs, in SPDX format:
 
 | SBOM                                             | What it lists                                                     |
 | ------------------------------------------------ | ----------------------------------------------------------------- |
