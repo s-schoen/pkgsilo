@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { VisuallyHidden } from "react-aria-components/VisuallyHidden";
 
+import { MarkdownEditor } from "@/components/form/markdown-editor.tsx";
 import { useAppForm } from "@/components/form/use-app-form.ts";
 import { DetailLayout } from "@/components/layouts/detail-layout.tsx";
 import { PageHeader } from "@/components/layouts/page-header.tsx";
@@ -26,8 +27,9 @@ import type { NewRepositoryFormValues } from "@/features/repositories/utils/repo
 
 import styles from "@/features/repositories/components/new-repository-page.module.css";
 
-// The lines that the description's text area starts with; the user can drag it larger.
-const descriptionRows = 6;
+// The lines that the description's editor starts with, and those that it grows to before it scrolls.
+const minDescriptionLines = 6;
+const maxDescriptionLines = 20;
 
 const defaultValues: NewRepositoryFormValues = {
   name: "",
@@ -47,7 +49,7 @@ function formatItems() {
 
 // The page that creates a repository, at /repositories/new: it looks as the repository's page will,
 // with the name as the large title, always editing, then the format, which both can't change once
-// the repository exists, a plain text area for the description and a select of the key that signs
+// the repository exists, a Markdown editor for the description and a select of the key that signs
 // it, Unsigned at first, each where the actor may set it (useRepositoryPermissions); the select
 // offers the keys that the actor may link (useUsableSigningKeys). Create, or Enter in the name,
 // submits; a taken name shows on the name's field, a key that the API rejects on the select, and
@@ -170,8 +172,12 @@ export function NewRepositoryPage() {
             </form.AppField>
             {canCreateDescription && (
               <form.AppField name="description">
-                {(field) => (
-                  <field.TextArea label={m.repositoryDescription()} rows={descriptionRows} />
+                {() => (
+                  <MarkdownEditor
+                    label={m.repositoryDescription()}
+                    minLines={minDescriptionLines}
+                    maxLines={maxDescriptionLines}
+                  />
                 )}
               </form.AppField>
             )}

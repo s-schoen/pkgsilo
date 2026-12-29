@@ -6,7 +6,7 @@ import preview from "#.storybook/preview";
 import { DescriptionSection } from "@/components/description/description-section.tsx";
 import { InlineEditError } from "@/components/ui/inline-edit";
 import { m } from "@/paraglide/messages.js";
-import { codeEditorText } from "@/test/code-editor.ts";
+import { codeEditorText, codeEditorVisibleLines } from "@/test/code-editor.ts";
 
 import type { ComponentProps } from "react";
 
@@ -50,16 +50,6 @@ async function openEditor(canvas: StoryCanvas, userEvent: StoryUser) {
 async function append(userEvent: StoryUser, added: string) {
   await userEvent.keyboard("{Control>}{End}{/Control}");
   await userEvent.paste(added);
-}
-
-// How many lines the editor's box shows, without its padding.
-function visibleLines(editor: HTMLElement) {
-  const scroller = editor.closest(".cm-scroller");
-  const line = editor.querySelector(".cm-line");
-  if (!scroller || !line) {
-    throw new Error("The editor has no lines yet.");
-  }
-  return Math.floor(scroller.clientHeight / line.getBoundingClientRect().height);
 }
 
 const meta = preview.meta({
@@ -128,7 +118,7 @@ export const FewLines = meta.story({
   args: { canEdit: true, description: "Nightly builds." },
   play: async ({ canvas, userEvent }) => {
     const editor = await openEditor(canvas, userEvent);
-    await waitFor(() => expect(visibleLines(editor)).toBe(4));
+    await waitFor(() => expect(codeEditorVisibleLines(editor)).toBe(4));
   },
 });
 
@@ -140,7 +130,7 @@ export const ManyLines = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     const editor = await openEditor(canvas, userEvent);
-    await waitFor(() => expect(visibleLines(editor)).toBe(20));
+    await waitFor(() => expect(codeEditorVisibleLines(editor)).toBe(20));
   },
 });
 
