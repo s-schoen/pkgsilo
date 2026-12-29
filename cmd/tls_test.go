@@ -92,15 +92,15 @@ func get(t *testing.T, client *http.Client, url string) response {
 
 // TestRunServer_TLS checks that the server serves the API over HTTPS with HTTP/2, and the metrics still over HTTP.
 func TestRunServer_TLS(t *testing.T) {
-	addr := setServerEnv(t, databasetest.NewEmptyURL(t))
-	metricsAddr := freeAddr(t)
-	t.Setenv("METRICS_ADDR", metricsAddr)
+	setServerEnv(t, databasetest.NewEmptyURL(t))
+	t.Setenv("METRICS_ADDR", "127.0.0.1:0")
 	certFile, keyFile := writeCertificate(t)
 	t.Setenv("TLS_CERT_FILE", certFile)
 	t.Setenv("TLS_KEY_FILE", keyFile)
 	client := newTLSClient(t, certFile)
 
-	whileServing(t, client, "https://"+addr, func() {
+	whileServing(t, func(s *testServer) {
+		addr, metricsAddr := s.addr(t, "api"), s.addr(t, "metrics")
 		res := get(t, client, "https://"+addr+"/api/v1/health")
 		assert.Equal(t, http.StatusOK, res.status)
 		assert.Equal(t, 2, res.protoMajor)
@@ -126,14 +126,14 @@ func TestRunServer_HSTS(t *testing.T) {
 		"off": {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			addr := setServerEnv(t, databasetest.NewEmptyURL(t))
-			metricsAddr := freeAddr(t)
-			t.Setenv("METRICS_ADDR", metricsAddr)
+			setServerEnv(t, databasetest.NewEmptyURL(t))
+			t.Setenv("METRICS_ADDR", "127.0.0.1:0")
 			t.Setenv("TLS_CERT_FILE", certFile)
 			t.Setenv("TLS_KEY_FILE", keyFile)
 			t.Setenv("HSTS_MAX_AGE", tt.maxAge)
 
-			whileServing(t, client, "https://"+addr, func() {
+			whileServing(t, func(s *testServer) {
+				addr, metricsAddr := s.addr(t, "api"), s.addr(t, "metrics")
 				for path, wantStatus := range map[string]int{
 					"/":                         http.StatusOK,
 					"/api/v1/health":            http.StatusOK,
