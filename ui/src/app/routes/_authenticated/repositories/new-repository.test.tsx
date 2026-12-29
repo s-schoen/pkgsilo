@@ -7,7 +7,9 @@ import { getListIdentitiesMockHandler } from "@/api/gen/client/identities/identi
 import { getListRepositoriesMockHandler } from "@/api/gen/client/repositories/repositories.msw.ts";
 import { getListSigningKeysMockHandler } from "@/api/gen/client/signing-keys/signing-keys.msw.ts";
 import { toastQueue } from "@/components/ui/toast";
+import { repositoryDescriptionSchema } from "@/features/repositories/utils/repository-schema.ts";
 import { m } from "@/paraglide/messages.js";
+import { codeEditorText } from "@/test/code-editor.ts";
 import { renderRoute } from "@/test/render-route.tsx";
 import { server } from "@/test/server.ts";
 import { permissions, signedIn, testIdentity } from "@/test/session.ts";
@@ -104,6 +106,10 @@ function queryDescription() {
   return screen.queryByRole("textbox", { name: m.repositoryDescription() });
 }
 
+async function findDescription() {
+  return screen.findByRole("textbox", { name: m.repositoryDescription() });
+}
+
 // Picks the format with this label in the format's select.
 async function pickFormat(user: ReturnType<typeof userEvent.setup>, label: string) {
   await user.click(screen.getByRole("button", { name: new RegExp(m.repositoryFormat()) }));
@@ -137,7 +143,9 @@ describe("/repositories/new", () => {
     const name = await findName();
     expect(name).toHaveAttribute("placeholder", m.repositoryName());
     expect(name).toHaveValue("");
-    expect(queryDescription()).toHaveValue("");
+    const descriptionField = await findDescription();
+    expect(codeEditorText(descriptionField)).toBe("");
+    expect(descriptionField).toHaveAccessibleDescription(m.markdownEditorHint());
     expect(screen.getByText(m.repositoryFixedHint())).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: m.repositoryNew() })).toBeInTheDocument();
     const breadcrumbs = screen.getByRole("navigation", { name: m.breadcrumbs() });
@@ -190,11 +198,7 @@ describe("/repositories/new", () => {
 
     await user.type(await findName(), "public");
     await pickFormat(user, m.repositoryFormatDeb());
-    const descriptionField = queryDescription();
-    if (descriptionField === null) {
-      throw new Error("no description field");
-    }
-    await user.click(descriptionField);
+    await user.click(await findDescription());
     await user.paste(description);
     const create = screen.getByRole("button", { name: m.repositoryCreate() });
     await user.click(create);
@@ -294,6 +298,52 @@ describe("/repositories/new", () => {
     expect(name).toBeInvalid();
     expect(screen.getByRole("button", { name: m.repositoryCreate() })).toBeDisabled();
     expect(bodies).toEqual([]);
+  });
+
+  it("starts a new line on Enter in the description, which submits nothing", async () => {
+    const bodies: Array<CreateRepositoryRequest> = [];
+    server.use(...signedIn(), ...lists(), createRepository(bodies));
+    const user = userEvent.setup();
+    renderRoute("/repositories/new");
+
+    // Without the description, the form is ready to submit.
+    await user.type(await findName(), "public");
+    await pickFormat(user, m.repositoryFormatDeb());
+    const descriptionField = await findDescription();
+    await user.click(descriptionField);
+    await user.paste("Team packages");
+    await user.keyboard("{Enter}");
+    await user.paste("nightly");
+
+    expect(codeEditorText(descriptionField)).toBe("Team packages\nnightly");
+    const create = screen.getByRole("button", { name: m.repositoryCreate() });
+    expect(create).not.toHaveAttribute("data-pending");
+    await user.click(create);
+
+    // Only the button's request, with both lines.
+    expect(await screen.findByRole("heading", { level: 1, name: "public" })).toBeInTheDocument();
+    expect(bodies).toEqual([
+      { name: "public", format: "deb", description: "Team packages\nnightly" },
+    ]);
+  });
+
+  it("shows the error of an invalid description on its editor", async () => {
+    server.use(...signedIn(), ...lists());
+    const user = userEvent.setup();
+    renderRoute("/repositories/new");
+
+    const invalid = "Team\u0007packages";
+    const descriptionField = await findDescription();
+    await user.click(descriptionField);
+    await user.paste(invalid);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.tab();
+
+    const message = repositoryDescriptionSchema.safeParse(invalid).error?.issues[0]?.message ?? "";
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(descriptionField).toBeInvalid();
+    expect(descriptionField).toHaveAccessibleDescription(`${m.markdownEditorHint()} ${message}`);
+    expect(screen.getByRole("button", { name: m.repositoryCreate() })).toBeDisabled();
   });
 
   it("shows a taken name on its field, until the user changes it", async () => {

@@ -45,3 +45,13 @@ export function codeEditorProblemTexts(editor: HTMLElement, severity: "error" | 
     (range) => range.textContent,
   );
 }
+
+// How many lines a CodeEditor's box shows, without its padding, in a story: jsdom has no layout.
+export function codeEditorVisibleLines(editor: HTMLElement) {
+  const scroller = editor.closest(".cm-scroller");
+  const line = editor.querySelector(".cm-line");
+  if (!scroller || !line) {
+    throw new Error("The editor has no lines yet.");
+  }
+  return Math.floor(scroller.clientHeight / line.getBoundingClientRect().height);
+}
