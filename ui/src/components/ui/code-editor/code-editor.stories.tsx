@@ -333,6 +333,9 @@ export const SuggestionKeys = meta.story({
     await expect(canvas.getByRole("status")).toBeEmptyDOMElement();
     await userEvent.keyboard("{Escape}");
     await expect(canvas.getByRole("status")).toHaveTextContent(/^Escape$/);
+    // With a selection too, which it collapses.
+    await userEvent.keyboard("{Control>}a{/Control}{Escape}");
+    await expect(canvas.getByRole("status")).toHaveTextContent(/^Escape Control Escape$/);
 
     await userEvent.tab();
     await expect(editor).not.toHaveFocus();

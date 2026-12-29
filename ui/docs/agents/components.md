@@ -86,6 +86,7 @@ A language, as Cedar or Markdown, imports from the wrapper too, but only what it
 - The wrapper turns on every extension that `basicSetup` doesn't name: after an upgrade, check its options for new ones.
 - The wrapper sets a changed `value` with a transaction marked as `ExternalChange`, which `outsideChanges` in `code-editor.tsx` filters: it drops an outdated value, which the wrapper may still set 200 ms after the last key, and keeps the change out of the undo history.
   `code-editor.test.tsx` and the story `ChangedFromOutside` fail if an upgrade breaks it.
+- Escape closes a dialog around the editor, as in every field, also while text is selected: `escapeForPage` in `code-editor.tsx` collapses the selection before CodeMirror's own binding would, which keeps the key.
 - `mode="prose"` suits a text for people: long lines wrap, there are no line numbers, no bracket or quote closes by itself or stands out, and the browser checks the spelling, corrects and capitalizes.
   The font stays monospace.
 - A language is a constant array of extensions, passed as `extensions`.
