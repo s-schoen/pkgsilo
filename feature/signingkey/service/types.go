@@ -51,7 +51,8 @@ var (
 			Error("must consist of lowercase letters and digits, optionally separated by single '.', '_' or '-'"),
 	}
 	// DescriptionRules are the rules of a signing key description: any text, which may span lines and be
-	// empty, without control characters other than tabs and line breaks.
+	// empty, without control characters other than tabs and line breaks. The web UI renders it as Markdown, which
+	// nothing here checks.
 	DescriptionRules = []validation.Rule{
 		rules.NoControlCharactersExceptWhitespace,
 	}

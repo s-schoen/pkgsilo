@@ -61,7 +61,8 @@ var (
 		validation.Max(MaxMaxVersions),
 	}
 	// DescriptionRules are the rules of a repository description: any text, which may span lines and be
-	// empty, without control characters other than tabs and line breaks.
+	// empty, without control characters other than tabs and line breaks. The web UI renders it as Markdown, which
+	// nothing here checks.
 	DescriptionRules = []validation.Rule{
 		rules.NoControlCharactersExceptWhitespace,
 	}

@@ -12289,7 +12289,7 @@
               "null",
               "string"
             ],
-            "description": "The description of the repository, which may span lines, without control characters other than tabs and line breaks. Empty when absent."
+            "description": "The description of the repository, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, without control characters other than tabs and line breaks. Empty when absent."
           },
           "signingKeyId": {
             "type": [
@@ -12445,7 +12445,7 @@
               "null",
               "string"
             ],
-            "description": "The description of the key, which may span lines, without control characters other than tabs and line breaks. Empty when absent."
+            "description": "The description of the key, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, without control characters other than tabs and line breaks. Empty when absent."
           },
           "userName": {
             "type": "string",
@@ -12635,7 +12635,7 @@
               "null",
               "string"
             ],
-            "description": "The description of the key, which may span lines, without control characters other than tabs and line breaks. Empty when absent."
+            "description": "The description of the key, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, without control characters other than tabs and line breaks. Empty when absent."
           },
           "privateKey": {
             "type": "string",
@@ -13180,7 +13180,7 @@
         "properties": {
           "description": {
             "type": "string",
-            "description": "The new description, with the rules of the description of a new repository."
+            "description": "The new description, in GitHub Flavored Markdown, with the rules of the description of a new repository."
           },
           "signingKeyId": {
             "type": [
@@ -13202,7 +13202,7 @@
           },
           "description": {
             "type": "string",
-            "description": "The new description, with the rules of the description of a new key."
+            "description": "The new description, in GitHub Flavored Markdown, with the rules of the description of a new key."
           },
           "expiresAt": {
             "type": [
@@ -13380,7 +13380,7 @@
         "properties": {
           "description": {
             "type": "string",
-            "description": "The description of the repository, which may span lines, without control characters other than tabs and line breaks. Absent sets the empty description."
+            "description": "The description of the repository, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, without control characters other than tabs and line breaks. Absent sets the empty description."
           },
           "signingKeyId": {
             "type": [
@@ -13402,7 +13402,7 @@
           },
           "description": {
             "type": "string",
-            "description": "The description of the key, which may span lines, without control characters other than tabs and line breaks. Absent sets the empty description."
+            "description": "The description of the key, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, without control characters other than tabs and line breaks. Absent sets the empty description."
           },
           "expiresAt": {
             "type": [
@@ -13437,7 +13437,7 @@
           },
           "description": {
             "type": "string",
-            "description": "The description, which may span lines, empty when not set."
+            "description": "The description, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, and is empty when not set."
           },
           "signingKeyId": {
             "type": [
@@ -13573,7 +13573,7 @@
           },
           "description": {
             "type": "string",
-            "description": "The description, which may span lines, empty when not set."
+            "description": "The description, in GitHub Flavored Markdown, which the web UI renders with single line breaks kept. It may span lines, and is empty when not set."
           },
           "fingerprint": {
             "type": "string",
