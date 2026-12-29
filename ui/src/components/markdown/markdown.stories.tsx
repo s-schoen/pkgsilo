@@ -299,8 +299,8 @@ function ChangingMarkdown({ from, to }: { from: string; to: string }) {
 const change = "Change";
 const tooDeep = {
   quotes: `${">".repeat(3000)} deep`,
-  // Without the limit, Chromium's tab would crash on it.
-  lists: `${"- ".repeat(1000)}deep`,
+  // Beyond the limit, but not by much: the parser takes seconds for 1,000 lists on one line.
+  lists: `${"- ".repeat(100)}deep`,
 };
 
 // A text that's nested too deeply shows as it is, and the next one is rendered again.
@@ -315,7 +315,7 @@ export const TooDeep = meta.story({
   },
 });
 
-// So does one that would render, but is too deep for the browser.
+// So does one that the parser reads without an error, but that's beyond the limit.
 export const TooDeepLists = meta.story({
   args: { text: tooDeep.lists },
   play: async ({ canvas, canvasElement }) => {
