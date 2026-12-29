@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { SigningKeyResponseAllowedActionsItem } from "@/api/gen/client/model/signingKeyResponseAllowedActionsItem.ts";
 import { toastQueue } from "@/components/ui/toast";
@@ -167,6 +167,11 @@ async function openDialog(user: ReturnType<typeof userEvent.setup>, button: stri
 }
 
 describe("/signing-keys", () => {
+  // The dialogs' buttons load the editor on demand, which would take a test's time.
+  beforeAll(async () => {
+    await import("@/components/form/markdown-editor.tsx");
+  });
+
   beforeEach(() => {
     toastQueue.clear();
     stored = signingKeys;
@@ -266,6 +271,57 @@ describe("/signing-keys", () => {
     expect(screen.getByRole("button", { name: m.signingKeyImport() })).toBeInTheDocument();
   });
 
+  it.each([
+    ["generate", m.signingKeyGenerate],
+    ["import", m.signingKeyImport],
+  ] as const)(
+    "opens the %s dialog with the description's editor from the empty state",
+    async (_, name) => {
+      stored = [];
+      server.use(...signedIn(), listSigningKeys());
+      const user = userEvent.setup();
+      renderRoute("/signing-keys");
+
+      const empty = (await screen.findByText(m.signingKeysEmpty())).parentElement;
+      if (empty === null) {
+        throw new Error("no empty state");
+      }
+      const button = within(empty).getByRole("button", { name: name() });
+      await user.click(button);
+
+      const dialog = await screen.findByRole("dialog", { name: name() });
+      // The editor is there as soon as the dialog is.
+      const editor = within(dialog).getByRole("textbox", { name: m.signingKeyDescription() });
+      await user.click(editor);
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(button).toHaveFocus();
+    },
+  );
+
+  it.each([
+    ["generate", m.signingKeyGenerate],
+    ["import", m.signingKeyImport],
+  ] as const)(
+    "opens the %s dialog at once and without a description for an actor that may not set it",
+    async (_, name) => {
+      server.use(...signedIn(), listSigningKeys());
+      server.use(
+        permissions(["signingkey:read", "signingkey:create:name", "signingkey:create:userIds"]),
+      );
+      const user = userEvent.setup();
+      renderRoute("/signing-keys");
+
+      const dialog = await openDialog(user, name());
+      expect(within(dialog).getByLabelText(m.signingKeyName())).toBeInTheDocument();
+      expect(
+        within(dialog).queryByRole("textbox", { name: m.signingKeyDescription() }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it("generates a key, which the list then shows", async () => {
     const received: Array<GenerateSigningKeyRequest> = [];
     server.use(...signedIn(), listSigningKeys(), generateSigningKey(received));
@@ -274,7 +330,8 @@ describe("/signing-keys", () => {
 
     const dialog = await openDialog(user, m.signingKeyGenerate());
     await user.type(within(dialog).getByLabelText(m.signingKeyName()), "packages");
-    await user.type(within(dialog).getByLabelText(m.signingKeyDescription()), "Signs packages");
+    await user.click(within(dialog).getByRole("textbox", { name: m.signingKeyDescription() }));
+    await user.paste("Signs **packages**");
     await user.type(within(dialog).getByLabelText(m.signingKeyUserName()), "Example Packages");
     await user.type(within(dialog).getByLabelText(m.signingKeyUserEmail()), "packages@example.org");
     await user.click(within(dialog).getByRole("button", { name: m.signingKeyGenerateSubmit() }));
@@ -290,7 +347,7 @@ describe("/signing-keys", () => {
     expect(received).toEqual([
       {
         name: "packages",
-        description: "Signs packages",
+        description: "Signs **packages**",
         userName: "Example Packages",
         userEmail: "packages@example.org",
       },
@@ -344,6 +401,8 @@ describe("/signing-keys", () => {
 
     const dialog = await openDialog(user, m.signingKeyImport());
     await user.type(within(dialog).getByLabelText(m.signingKeyName()), "old");
+    await user.click(within(dialog).getByRole("textbox", { name: m.signingKeyDescription() }));
+    await user.paste("The **old** key");
     await user.click(within(dialog).getByLabelText(m.signingKeyImportArmor()));
     await user.paste(armor);
     await user.type(within(dialog).getByLabelText(m.signingKeyImportPassphrase()), "secret");
@@ -352,7 +411,9 @@ describe("/signing-keys", () => {
     expect(
       await screen.findByRole("alertdialog", { name: m.signingKeyImported({ name: "old" }) }),
     ).toBeInTheDocument();
-    expect(received).toEqual([{ name: "old", privateKey: armor, passphrase: "secret" }]);
+    expect(received).toEqual([
+      { name: "old", description: "The **old** key", privateKey: armor, passphrase: "secret" },
+    ]);
     await waitFor(async () => {
       expect(await rowIds()).toContain("00000000-0000-4000-8000-000000000699");
     });
