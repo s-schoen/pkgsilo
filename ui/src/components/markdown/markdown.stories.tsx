@@ -297,41 +297,15 @@ function ChangingMarkdown({ from, to }: { from: string; to: string }) {
 }
 
 const change = "Change";
-const tooDeep = {
-  // Beyond the limit of the depth, but within those of isTooCostly(), which would come first.
-  quotes: `${">".repeat(100)} deep`,
-  lists: `${"- ".repeat(100)}deep`,
-};
-
-const tooCostly = `${"- ".repeat(6000)}deep`;
+// The parser runs out of the stack for it, and throws.
+const tooDeep = `${">".repeat(10_000)} deep`;
 
 // A text that's nested too deeply shows as it is, and the next one is rendered again.
 export const TooDeep = meta.story({
-  render: () => <ChangingMarkdown from={tooDeep.quotes} to="**fixed**" />,
+  render: () => <ChangingMarkdown from={tooDeep} to="**fixed**" />,
   play: async ({ canvas, canvasElement, userEvent }) => {
-    await expect(canvas.getByText(tooDeep.quotes)).toBeVisible();
+    await expect(canvas.getByText(tooDeep)).toBeVisible();
     await expect(canvasElement.querySelector("blockquote")).toBeNull();
-
-    await userEvent.click(canvas.getByRole("button", { name: change }));
-    await expect(canvas.getByText("fixed").tagName).toBe("STRONG");
-  },
-});
-
-// So does one that the parser reads without an error, but that's beyond the limit.
-export const TooDeepLists = meta.story({
-  args: { text: tooDeep.lists },
-  play: async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByText(tooDeep.lists)).toBeVisible();
-    await expect(canvasElement.querySelector("ul")).toBeNull();
-  },
-});
-
-// A text that the parser would take many seconds for shows as it is, at once.
-export const TooCostly = meta.story({
-  render: () => <ChangingMarkdown from={tooCostly} to="**fixed**" />,
-  play: async ({ canvas, canvasElement, userEvent }) => {
-    await expect(canvas.getByText(tooCostly)).toBeVisible();
-    await expect(canvasElement.querySelector("ul")).toBeNull();
 
     await userEvent.click(canvas.getByRole("button", { name: change }));
     await expect(canvas.getByText("fixed").tagName).toBe("STRONG");

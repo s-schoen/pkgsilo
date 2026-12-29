@@ -244,7 +244,7 @@ export const LosingPermission = meta.story({
   },
 });
 
-const tooDeep = `${">".repeat(3000)} Internal`;
+const tooDeep = `${">".repeat(10_000)} Internal`;
 
 // A description that can't be rendered, since it's nested too deeply, shows as it is, and Edit still
 // opens it.
