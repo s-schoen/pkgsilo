@@ -8,8 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,14 +32,13 @@ func TestRun(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			certificate, client := newCertificate(t)
-			opts := Options{Addr: freeAddr(t)}
-			if tt.tls {
-				opts.Certificate = certificate
+			if !tt.tls {
+				certificate = nil
 			}
 			logger, log := loggertest.NewJSON()
-			stop := start(t, opts, logger)
+			addr, stop := start(t, certificate, logger)
 
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.scheme+"://"+opts.Addr, nil)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.scheme+"://"+addr, nil)
 			require.NoError(t, err)
 			res, err := client.Do(req)
 			require.NoError(t, err)
@@ -50,7 +49,7 @@ func TestRun(t *testing.T) {
 			assert.Equal(t, tt.wantProto, res.Proto)
 			started := findEntry(loggertest.Entries(t, log), "server started")
 			require.NotNil(t, started)
-			assert.Equal(t, opts.Addr, started["addr"])
+			assert.Equal(t, addr, started["addr"])
 			assert.Equal(t, tt.tls, started["tls"])
 		})
 	}
@@ -60,11 +59,10 @@ func TestRun(t *testing.T) {
 func TestRun_FailedHandshake(t *testing.T) {
 	t.Parallel()
 	certificate, _ := newCertificate(t)
-	opts := Options{Addr: freeAddr(t), Certificate: certificate}
 	logger, log := loggertest.NewJSON()
-	stop := start(t, opts, logger)
+	addr, stop := start(t, certificate, logger)
 
-	conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", opts.Addr)
+	conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", addr)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	_, err = io.WriteString(conn, "this is not a TLS handshake")
@@ -80,11 +78,19 @@ func TestRun_FailedHandshake(t *testing.T) {
 			levels = append(levels, entry["level"])
 		}
 	}
-	// start's own connections fail their handshake too.
-	require.NotEmpty(t, levels)
-	for _, level := range levels {
-		assert.Equal(t, "WARN", level)
-	}
+	assert.Equal(t, []any{"WARN"}, levels)
+}
+
+// TestRun_AddrInUse checks that the server fails if another one has its port, and doesn't log that it started.
+func TestRun_AddrInUse(t *testing.T) {
+	t.Parallel()
+	other := listen(t)
+	logger, log := loggertest.NewJSON()
+
+	err := Run(t.Context(), Options{Addr: other.Addr().String()}, logger, http.NotFoundHandler())
+
+	require.ErrorIs(t, err, syscall.EADDRINUSE)
+	assert.Empty(t, loggertest.Entries(t, log))
 }
 
 // newCertificate returns a certificate for 127.0.0.1, that of httptest, and a client that trusts it.
@@ -98,37 +104,31 @@ func newCertificate(t *testing.T) (*tls.Certificate, *http.Client) {
 	return &srv.TLS.Certificates[0], srv.Client()
 }
 
-// freeAddr returns a loopback address whose port is free now, since Run doesn't tell which one it got for port 0.
-func freeAddr(t *testing.T) string {
+// listen returns a listener on a free loopback port, which nothing else can take until the test ends.
+func listen(t *testing.T) net.Listener {
 	t.Helper()
 	l, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	require.NoError(t, l.Close())
+	t.Cleanup(func() { _ = l.Close() })
 
-	return l.Addr().String()
+	return l
 }
 
-// start runs a server with opts that answers every request with 204, and waits until it accepts connections. The
-// returned function stops it, after which its log is complete.
-func start(t *testing.T, opts Options, logger *slog.Logger) (stop func()) {
+// start runs a server that answers every request with 204, over HTTPS if certificate isn't nil, and returns its
+// address, which accepts connections already. The returned function stops it, after which its log is complete.
+func start(t *testing.T, certificate *tls.Certificate, logger *slog.Logger) (addr string, stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
+	l := listen(t)
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(ctx, opts, logger, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		done <- serve(ctx, l, certificate, logger, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		}))
 	}()
 
-	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		conn, err := new(net.Dialer).DialContext(ctx, "tcp", opts.Addr)
-		if assert.NoError(c, err) {
-			_ = conn.Close()
-		}
-	}, 10*time.Second, 10*time.Millisecond)
-
-	return func() {
+	return l.Addr().String(), func() {
 		cancel()
 		require.NoError(t, <-done)
 	}
