@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
+import { isTooCostly } from "@/components/markdown/is-too-costly.ts";
 import { MarkdownBoundary } from "@/components/markdown/markdown-boundary.tsx";
 import { remarkHtmlAsText } from "@/components/markdown/remark-html-as-text.ts";
 import { remarkLimitDepth } from "@/components/markdown/remark-limit-depth.ts";
@@ -130,10 +131,15 @@ const remarkPlugins: Options["remarkPlugins"] = [
 // renders React elements, never a string of HTML, shows raw HTML as text and loads no image. The ids of the
 // footnotes are fixed, so a page shows only one text.
 //
-// A text that can't be rendered, since it's nested too deeply, shows as it is, until it changes.
+// A text that would freeze the page while it's parsed, or that can't be rendered, since it's nested too
+// deeply, shows as it is, until it changes.
 export function Markdown({ text }: MarkdownProps) {
+  const raw = <p className={styles.raw}>{text}</p>;
+  if (isTooCostly(text)) {
+    return raw;
+  }
   return (
-    <MarkdownBoundary key={text} fallback={<p className={styles.raw}>{text}</p>}>
+    <MarkdownBoundary key={text} fallback={raw}>
       <div className={styles.markdown}>
         <ReactMarkdown
           components={components}

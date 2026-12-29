@@ -298,10 +298,12 @@ function ChangingMarkdown({ from, to }: { from: string; to: string }) {
 
 const change = "Change";
 const tooDeep = {
-  quotes: `${">".repeat(3000)} deep`,
-  // Beyond the limit, but not by much: the parser takes seconds for 1,000 lists on one line.
+  // Beyond the limit of the depth, but within those of isTooCostly(), which would come first.
+  quotes: `${">".repeat(100)} deep`,
   lists: `${"- ".repeat(100)}deep`,
 };
+
+const tooCostly = `${"- ".repeat(6000)}deep`;
 
 // A text that's nested too deeply shows as it is, and the next one is rendered again.
 export const TooDeep = meta.story({
@@ -321,6 +323,18 @@ export const TooDeepLists = meta.story({
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText(tooDeep.lists)).toBeVisible();
     await expect(canvasElement.querySelector("ul")).toBeNull();
+  },
+});
+
+// A text that the parser would take many seconds for shows as it is, at once.
+export const TooCostly = meta.story({
+  render: () => <ChangingMarkdown from={tooCostly} to="**fixed**" />,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await expect(canvas.getByText(tooCostly)).toBeVisible();
+    await expect(canvasElement.querySelector("ul")).toBeNull();
+
+    await userEvent.click(canvas.getByRole("button", { name: change }));
+    await expect(canvas.getByText("fixed").tagName).toBe("STRONG");
   },
 });
 
