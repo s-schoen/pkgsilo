@@ -182,7 +182,7 @@ On its first start, pkgsilo migrates the empty database, and warns that nobody c
 
 ```text
 {"level":"WARN","msg":"nobody can log in, since there are no identities: create an administrator with `pkgsilo identity create <username> --admin`"}
-{"level":"INFO","msg":"server started","server":"api","addr":":8080","tls":false}
+{"level":"INFO","msg":"server started","server":"api","addr":"[::]:8080","tls":false}
 ```
 
 Leave it running, and create the administrator `admin` in another terminal; the command asks for a password:
