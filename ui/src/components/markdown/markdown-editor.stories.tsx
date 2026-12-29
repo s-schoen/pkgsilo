@@ -209,6 +209,28 @@ export const PastesLinks = meta.story({
   },
 });
 
+// In code, a link would be text, so the URL takes the place of the selection.
+export const PastesUrlsInCode = meta.story({
+  args: { value: "`old`" },
+  play: async ({ args, canvas, userEvent }) => {
+    const url = "https://example.com/";
+    await userEvent.click(await canvas.findByRole("textbox", { name: args.label }));
+    await userEvent.keyboard("{Control>}{Home}{/Control}{ArrowRight}");
+    await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}");
+    await userEvent.paste(url);
+    await expect(args.onChange).toHaveBeenLastCalledWith(`\`${url}\``);
+  },
+});
+
+// Ctrl+B starts and ends bold while typing, also after a space.
+export const BoldWhileTyping = meta.story({
+  play: async ({ args, canvas, userEvent }) => {
+    await userEvent.type(await canvas.findByRole("textbox", { name: args.label }), "a ");
+    await userEvent.keyboard("{Control>}b{/Control}bold {Control>}b{/Control}rest");
+    await expect(args.onChange).toHaveBeenLastCalledWith("a **bold** rest");
+  },
+});
+
 // Ctrl+B and Ctrl+I format the selection, which stays, and take it back. Undo does so in one step.
 export const BoldAndItalic = meta.story({
   play: async ({ args, canvas, userEvent }) => {

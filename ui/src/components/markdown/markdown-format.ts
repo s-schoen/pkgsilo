@@ -1,7 +1,7 @@
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorSelection } from "@uiw/react-codemirror";
 
-import type { ChangeSpec, EditorState, StateCommand } from "@uiw/react-codemirror";
+import type { ChangeSpec, EditorState, StateCommand, TransactionSpec } from "@uiw/react-codemirror";
 
 type Tree = ReturnType<typeof syntaxTree>;
 type SyntaxNode = Tree["topNode"];
@@ -36,24 +36,66 @@ const boundaries = new Set([
   "HorizontalRule",
 ]);
 
+// The blocks whose text has formats and links.
+const textBlocks = new Set([
+  "Paragraph",
+  "Task",
+  "TableCell",
+  "ATXHeading1",
+  "ATXHeading2",
+  "ATXHeading3",
+  "ATXHeading4",
+  "ATXHeading5",
+  "ATXHeading6",
+  "SetextHeading1",
+  "SetextHeading2",
+]);
+
+// What a link's text can't include: another link, and the markers of its block.
+const notInLinks = new Set([
+  "Link",
+  "Autolink",
+  "URL",
+  "Image",
+  "HeaderMark",
+  "QuoteMark",
+  "TaskMarker",
+]);
+
 // The formats whose markers go around those of another one.
 const formats = new Set(["StrongEmphasis", "Emphasis", "Strikethrough"]);
 
 // What a format can only include as a whole, since markers in it would be text or break it.
-const indivisible = new Set(["InlineCode", "Image", "URL", "Autolink", "HTMLTag", "Comment"]);
+const indivisible = new Set([
+  "InlineCode",
+  "Image",
+  "URL",
+  "Autolink",
+  "HTMLTag",
+  "Comment",
+  "Escape",
+  "Entity",
+]);
 const inline = new Set([...formats, ...indivisible, "Link"]);
+
+// Where a * isn't the marker of a format that the tree doesn't have, but has a meaning already.
+const literal = new Set([...literalBlocks, ...indivisible, "EmphasisMark", "ListMark"]);
+
+// What Markdown takes for a letter or for punctuation, by which it tells whether a marker is one.
+const letter = /[^\s\p{P}\p{S}]/u;
+const punctuation = /[\p{P}\p{S}]/u;
 
 // A command that makes the selection bold (StrongEmphasis) or italic (Emphasis), and takes it back if all of
 // it is already, also where that started or ends outside of it. Without a selection, it writes the markers
 // around the caret; inside a formatted text, it takes the format back, but right before the closing
-// marker it goes past it.
+// marker it goes past it, and first puts it where Markdown takes it for one.
 export function toggleMarkdownFormat(format: Format): StateCommand {
   return ({ state, dispatch }) => {
     if (state.readOnly) {
       return false;
     }
     const { main } = state.selection;
-    const tree = ensureSyntaxTree(state, main.to, parseTimeout) ?? syntaxTree(state);
+    const tree = treeUpTo(state, main.to);
     if (main.empty) {
       const { changes, caret } = toggleAtCaret(state, tree, main.head, format);
       dispatch(
@@ -62,21 +104,64 @@ export function toggleMarkdownFormat(format: Format): StateCommand {
       return true;
     }
 
-    const changes = state.changes(toggleRanges(state, tree, main, format));
-    // The markers stay outside the selection.
-    const from = changes.mapPos(main.from, 1);
-    const to = Math.max(from, changes.mapPos(main.to, -1));
-    const [anchor, head] = main.anchor <= main.head ? [from, to] : [to, from];
-    dispatch(
-      state.update({
-        changes,
-        selection: EditorSelection.single(anchor, head),
-        scrollIntoView: true,
-        userEvent,
-      }),
-    );
+    const { changes, selected } = toggleRanges(state, tree, main, format);
+    dispatch(state.update({ ...changeAround(state, changes, selected), userEvent }));
     return true;
   };
+}
+
+// A command that makes the selected text a link to the URL. It doesn't apply where Markdown can't have one,
+// as in code, around another link or around more than one paragraph.
+export function linkSelection(url: string): StateCommand {
+  return ({ state, dispatch }) => {
+    const { main } = state.selection;
+    const text = state.sliceDoc(main.from, main.to);
+    if (state.readOnly || text.trim() === "") {
+      return false;
+    }
+    const range = {
+      from: main.from + text.length - text.trimStart().length,
+      to: main.to - text.length + text.trimEnd().length,
+    };
+    const tree = treeUpTo(state, main.to);
+    const block = ancestors(tree.resolveInner(range.from, 1)).find(({ name }) =>
+      textBlocks.has(name),
+    );
+    const isLinkable = (node: SyntaxNode) =>
+      node.to <= range.from ||
+      node.from >= range.to ||
+      (!notInLinks.has(node.name) && (!inline.has(node.name) || !crosses(range, node)));
+    // After a !, it would be an image.
+    const isAfterBang = charAt(state, range.from, -1) === "!";
+    if (!block || block.to < range.to || isAfterBang || !nodesIn(tree, range).every(isLinkable)) {
+      return false;
+    }
+
+    const changes = [
+      { from: range.from, insert: "[" },
+      { from: range.to, insert: `](${url})` },
+    ];
+    dispatch(state.update({ ...changeAround(state, changes, range), userEvent: "input.paste" }));
+    return true;
+  };
+}
+
+function treeUpTo(state: EditorState, position: number): Tree {
+  return ensureSyntaxTree(state, position, parseTimeout) ?? syntaxTree(state);
+}
+
+// The changes, which put markers around the selected text: they stay outside the selection.
+function changeAround(
+  state: EditorState,
+  specs: Array<ChangeSpec>,
+  selected: Range,
+): TransactionSpec {
+  const { main } = state.selection;
+  const changes = state.changes(specs);
+  const from = changes.mapPos(selected.from, 1);
+  const to = Math.max(from, changes.mapPos(selected.to, -1));
+  const [anchor, head] = main.anchor <= main.head ? [from, to] : [to, from];
+  return { changes, selection: EditorSelection.single(anchor, head), scrollIntoView: true };
 }
 
 // Undo joins what the user types, but not this, with the typing right before it.
@@ -106,60 +191,178 @@ function toggleAtCaret(
   }
 
   const marker = markers[format];
-  if (hasEmptyFormat(state, tree, caret, format)) {
-    return {
-      changes: [{ from: caret - marker.length, to: caret + marker.length }],
-      caret: caret - marker.length,
-    };
+  const open = openMarkerBefore(state, tree, caret, format);
+  if (open) {
+    // Both markers are text so far, since there's nothing between them, or something that they can't be
+    // next to, as the space that the user typed last.
+    const written = { from: open.to, to: caret };
+    const close = { from: caret, to: caret + marker.length };
+    const changes = state.changes([
+      open,
+      close,
+      ...formattableRanges(state, tree, written).flatMap((range) =>
+        addMarkers(tree, fitMarkers(state, tree, range, format), format),
+      ),
+    ]);
+    return { changes: [changes], caret: changes.mapPos(close.to, 1) };
   }
   return { changes: [{ from: caret, insert: marker + marker }], caret: caret + marker.length };
 }
 
-// Whether the caret is between the markers of the format with nothing in it yet, which Markdown takes for
-// text: ** is bold, * italic and *** both.
-function hasEmptyFormat(state: EditorState, tree: Tree, caret: number, format: Format): boolean {
-  if (tree.resolveInner(caret, -1).name === "EmphasisMark") {
-    return false;
+// The opening marker before the caret, in the same block, that belongs to a closing one right after it, but
+// that Markdown takes both for text.
+function openMarkerBefore(
+  state: EditorState,
+  tree: Tree,
+  caret: number,
+  format: Format,
+): Range | undefined {
+  const block = ancestors(tree.resolveInner(caret, -1)).find(({ name }) => textBlocks.has(name));
+  const start = block?.from ?? state.doc.lineAt(caret).from;
+  for (let at = caret; at > start; at--) {
+    const isInMarker = at < caret && countLiteral(state, tree, at, 1) > 0;
+    if (!isInMarker && hasLiteralMarkers(state, tree, { from: at, to: caret }, format)) {
+      return { from: at - markers[format].length, to: at };
+    }
   }
-  const line = state.doc.lineAt(caret);
-  const before = /\**$/.exec(line.text.slice(0, caret - line.from))?.[0].length ?? 0;
-  const after = /^\**/.exec(line.text.slice(caret - line.from))?.[0].length ?? 0;
-  const count = Math.min(before, after);
+  return undefined;
+}
+
+// Whether the markers of the format are directly around the range, but Markdown takes them for text: ** is
+// bold, * italic and *** both.
+function hasLiteralMarkers(state: EditorState, tree: Tree, range: Range, format: Format): boolean {
+  const count = Math.min(
+    countLiteral(state, tree, range.from, -1),
+    countLiteral(state, tree, range.to, 1),
+  );
   return format === "StrongEmphasis" ? count >= 2 : count % 2 === 1;
 }
 
+// How many * are next to the position, on the side, that aren't a marker in the tree.
+function countLiteral(state: EditorState, tree: Tree, position: number, side: -1 | 1): number {
+  let count = 0;
+  for (let at = position; charAt(state, at, side) === "*"; at += side) {
+    if (literal.has(tree.resolveInner(at, side).name)) {
+      break;
+    }
+    count++;
+  }
+  return count;
+}
+
+// The character next to the position, on the side, or nothing at the end of the text.
+function charAt(state: EditorState, position: number, side: -1 | 1): string {
+  return side === 1
+    ? state.sliceDoc(position, position + 1)
+    : state.sliceDoc(Math.max(0, position - 1), position);
+}
+
+// The changes for the selection, and what of it they format, up to the whitespace around that.
 function toggleRanges(
   state: EditorState,
   tree: Tree,
   selection: Range,
   format: Format,
-): Array<ChangeSpec> {
-  const ranges = formattableRanges(state, tree, selection).map((range) => ({
-    range,
-    formatted: ancestors(tree.resolveInner(range.from, 1)).find(
+): { changes: Array<ChangeSpec>; selected: Range } {
+  const { length } = markers[format];
+  const ranges = formattableRanges(state, tree, selection);
+  const marks = ranges.map((range) => {
+    const formatted = ancestors(tree.resolveInner(range.from, 1)).find(
       (node) => node.name === format && node.from <= range.from && node.to >= range.to,
-    ),
-  }));
+    );
+    if (formatted) {
+      return marksOf(formatted);
+    }
+    return hasLiteralMarkers(state, tree, range, format)
+      ? [
+          { from: range.from - length, to: range.from },
+          { from: range.to, to: range.to + length },
+        ]
+      : undefined;
+  });
 
-  if (ranges.every(({ formatted }) => formatted !== undefined)) {
-    // Several lines can be in one of them.
-    const nodes = new Map(ranges.map(({ formatted }) => [formatted?.from, formatted]));
-    return Array.from(nodes.values()).flatMap((node) => (node ? marksOf(node) : []));
+  if (marks.every((ofRange) => ofRange !== undefined)) {
+    // Several lines can be in one formatted text.
+    const unique = new Map(marks.flat().map((mark) => [mark.from, mark]));
+    return { changes: Array.from(unique.values()), selected: selection };
   }
 
+  const fitted = ranges.map((range, index) =>
+    marks[index] ? range : fitMarkers(state, tree, range, format),
+  );
+  const [first, last] = [fitted.at(0), fitted.at(-1)];
+  return {
+    changes: merge(fitted.filter((_, index) => !marks[index])).flatMap((range) =>
+      addMarkers(tree, range, format),
+    ),
+    // Without the punctuation that a marker had to leave out, so that the command takes the format back.
+    selected: {
+      from: first && first.from > (ranges.at(0)?.from ?? 0) ? first.from : selection.from,
+      to: last && last.to < (ranges.at(-1)?.to ?? 0) ? last.to : selection.to,
+    },
+  };
+}
+
+// The changes that put the markers around the range. Its parts that have the format already lose their own.
+function addMarkers(tree: Tree, range: Range, format: Format): Array<ChangeSpec> {
   const marker = markers[format];
-  return merge(
-    ranges
-      .filter(({ formatted }) => formatted === undefined)
-      .map(({ range }) => grow(tree, range, format)),
-  ).flatMap((range) => [
+  return [
     { from: range.from, insert: marker },
-    // Its parts that have the format already lose their own markers.
     ...nodesIn(tree, range)
       .filter((node) => node.name === format && node.from >= range.from && node.to <= range.to)
       .flatMap(marksOf),
     { from: range.to, insert: marker },
-  ]);
+  ];
+}
+
+// The range as Markdown can format it: with the whole of each element that it crosses, and with its ends
+// where a marker is one. Between a letter and punctuation, a marker is text, as in config**.json**, so it
+// goes behind the punctuation. Where that isn't possible, the range gets the rest of the word instead.
+function fitMarkers(state: EditorState, tree: Tree, range: Range, format: Format): Range {
+  const grown = grow(tree, range, format);
+  // The side is where the range is.
+  const isMarker = (position: number, side: -1 | 1) => {
+    const inside = charAt(state, beyondMarkers(state, position, side), side);
+    const back = side === 1 ? -1 : 1;
+    const outside = charAt(state, beyondMarkers(state, position, back), back);
+    return /\S/.test(inside) && !(punctuation.test(inside) && letter.test(outside));
+  };
+
+  let { from, to } = grown;
+  while (from < to && !isMarker(from, 1)) {
+    from++;
+  }
+  while (from < to && !isMarker(to, -1)) {
+    to--;
+  }
+  const inner = grow(tree, { from, to }, format);
+  if (from < to && inner.from === from && inner.to === to) {
+    return inner;
+  }
+
+  ({ from, to } = grown);
+  if (!isMarker(from, 1)) {
+    from = beyondMarkers(state, from, -1);
+    while (letter.test(charAt(state, from, -1))) {
+      from--;
+    }
+  }
+  if (!isMarker(to, -1)) {
+    to = beyondMarkers(state, to, 1);
+    while (letter.test(charAt(state, to, 1))) {
+      to++;
+    }
+  }
+  return grow(tree, { from, to }, format);
+}
+
+// The position past the * next to it, on the side: Markdown takes several of them for one marker.
+function beyondMarkers(state: EditorState, position: number, side: -1 | 1): number {
+  let at = position;
+  while (charAt(state, at, side) === "*") {
+    at += side;
+  }
+  return at;
 }
 
 // The parts of the selection that can have a format, one for each line, without the whitespace around them:
@@ -203,20 +406,28 @@ function grow(tree: Tree, range: Range, format: Format): Range {
   for (const node of nodesIn(tree, range)) {
     const { parent } = node;
     const isTarget = node.name === "URL" && (parent?.name === "Link" || parent?.name === "Image");
-    const { name, from, to } = isTarget ? parent : node;
-    const isInRange = from >= range.from && to <= range.to;
-    const isAroundRange = from <= range.from && to >= range.to;
+    const element = isTarget ? parent : node;
+    const { name, from, to } = element;
     const isBesideRange = to === range.from || from === range.to;
-    if (
-      inline.has(name) &&
-      !isInRange &&
-      !(isAroundRange && !isTarget && !indivisible.has(name)) &&
-      !(isBesideRange && name !== format)
-    ) {
+    if (inline.has(name) && crosses(range, element) && !(isBesideRange && name !== format)) {
       return grow(tree, { from: Math.min(from, range.from), to: Math.max(to, range.to) }, format);
     }
   }
   return range;
+}
+
+// Whether the range has only a part of an inline element, so that markers around it would break that: neither
+// all of it, nor only what's between its own markers.
+function crosses(range: Range, node: SyntaxNode): boolean {
+  if (node.from >= range.from && node.to <= range.to) {
+    return false;
+  }
+  if (indivisible.has(node.name)) {
+    return true;
+  }
+  // Of a link, the first two are around its text.
+  const [open, close] = node.name === "Link" ? node.getChildren("LinkMark") : marksOf(node);
+  return open.to > range.from || close.from < range.to;
 }
 
 function merge(ranges: Array<Range>): Array<Range> {
