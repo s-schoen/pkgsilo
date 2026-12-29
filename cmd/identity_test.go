@@ -174,8 +174,9 @@ func TestRun_IdentityCreate(t *testing.T) {
 	assert.Equal(t, 1, count(t, dbURL, `SELECT count(*) FROM identities WHERE username = 'ada' AND display_name = 'ada'
 		AND created_by = '00000000-0000-0000-0000-000000000000'`))
 
-	addr := setServerEnv(t, dbURL)
-	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+	setServerEnv(t, dbURL)
+	whileServing(t, func(s *testServer) {
+		addr := s.addr(t, "api")
 		assert.Equal(t, http.StatusCreated, login(t, addr, `{"username":"ada","password":"`+testPassword+`"}`))
 		assert.Equal(t, http.StatusUnauthorized, login(t, addr, `{"username":"ada","password":"correct horse"}`))
 	})
@@ -361,7 +362,7 @@ func TestRun_IdentityCreate_Admin_ReplacesPolicy(t *testing.T) {
 	)
 	dbURL := databasetest.NewEmptyURL(t)
 	t.Setenv("DATABASE_URL", dbURL)
-	addr := setServerEnv(t, dbURL)
+	setServerEnv(t, dbURL)
 	migrate(t, "up")
 	code, _, stderr := runIdentity(t, strings.NewReader(testPassword), "create", "ada", "--admin", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
@@ -371,7 +372,8 @@ func TestRun_IdentityCreate_Admin_ReplacesPolicy(t *testing.T) {
 	require.NoError(t, err)
 	adaKey := createAPIKey(t, dbURL, "ada")
 
-	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+	whileServing(t, func(s *testServer) {
+		addr := s.addr(t, "api")
 		// The other policies let ada read only itself. The request also makes the server load the edited policy.
 		require.NotContains(t, getIdentities(t, addr, adaKey), `"read-by-admins-only"`)
 
@@ -458,13 +460,14 @@ func TestRun_IdentitySetPassword_Replace(t *testing.T) {
 	const oldLogin = `{"username":"ada","password":"old"}`
 	dbURL := databasetest.NewEmptyURL(t)
 	t.Setenv("DATABASE_URL", dbURL)
-	addr := setServerEnv(t, dbURL)
+	setServerEnv(t, dbURL)
 	migrate(t, "up")
 	code, _, stderr := runIdentity(t, strings.NewReader("old"), "create", "ada", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
 	apiKey := createAPIKey(t, dbURL, "ada")
 
-	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+	whileServing(t, func(s *testServer) {
+		addr := s.addr(t, "api")
 		status, cookies := loginSession(t, addr, oldLogin)
 		require.Equal(t, http.StatusCreated, status)
 		withSession := func(req *http.Request) {
@@ -492,7 +495,7 @@ func TestRun_IdentitySetPassword_Replace(t *testing.T) {
 func TestRun_IdentitySetPassword_First(t *testing.T) {
 	dbURL := databasetest.NewEmptyURL(t)
 	t.Setenv("DATABASE_URL", dbURL)
-	addr := setServerEnv(t, dbURL)
+	setServerEnv(t, dbURL)
 	migrate(t, "up")
 	code, _, stderr := runIdentity(t, strings.NewReader("old"), "create", "ada", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
@@ -503,7 +506,8 @@ func TestRun_IdentitySetPassword_First(t *testing.T) {
 
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "Set the password of the identity ada.\n", stdout)
-	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+	whileServing(t, func(s *testServer) {
+		addr := s.addr(t, "api")
 		assert.Equal(t, http.StatusCreated, login(t, addr, `{"username":"ada","password":"`+testPassword+`"}`))
 	})
 }
@@ -539,7 +543,7 @@ func TestRun_IdentitySetPassword_Disabled(t *testing.T) {
 	const newLogin = `{"username":"ada","password":"` + testPassword + `"}`
 	dbURL := databasetest.NewEmptyURL(t)
 	t.Setenv("DATABASE_URL", dbURL)
-	addr := setServerEnv(t, dbURL)
+	setServerEnv(t, dbURL)
 	migrate(t, "up")
 	code, _, stderr := runIdentity(t, strings.NewReader("old"), "create", "ada", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
@@ -552,7 +556,8 @@ func TestRun_IdentitySetPassword_Disabled(t *testing.T) {
 	assert.Equal(t, "Set the password of the identity ada.\n", stdout)
 	assert.Equal(t, "Warning: the identity ada is disabled, so it can't log in until you enable it with "+
 		"`pkgsilo identity enable ada`.\n", assertLogged(t, stderr, "set password", ""))
-	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+	whileServing(t, func(s *testServer) {
+		addr := s.addr(t, "api")
 		assert.Equal(t, http.StatusUnauthorized, login(t, addr, newLogin), "the identity must stay disabled")
 
 		code, _, stderr := runIdentity(t, failingReader{t}, "enable", "ada")
@@ -567,7 +572,7 @@ func TestRun_IdentityDisableEnable(t *testing.T) {
 	const adaLogin = `{"username":"ada","password":"old"}`
 	dbURL := databasetest.NewEmptyURL(t)
 	t.Setenv("DATABASE_URL", dbURL)
-	addr := setServerEnv(t, dbURL)
+	setServerEnv(t, dbURL)
 	migrate(t, "up")
 	code, _, stderr := runIdentity(t, strings.NewReader("old"), "create", "ada", "--password-stdin")
 	require.Equal(t, 0, code, stderr)
@@ -593,7 +598,8 @@ func TestRun_IdentityDisableEnable(t *testing.T) {
 		assert.Equal(t, before, updatedAt())
 	}
 
-	whileServing(t, http.DefaultClient, "http://"+addr, func() {
+	whileServing(t, func(s *testServer) {
+		addr := s.addr(t, "api")
 		status, cookies := loginSession(t, addr, adaLogin)
 		require.Equal(t, http.StatusCreated, status)
 		withSession := func(req *http.Request) {
