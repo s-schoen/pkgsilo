@@ -43,7 +43,9 @@ export const fixedSigningKeys: ReadonlyArray<SigningKeyRecord> = [
   fixedKey({
     id: "00000000-0000-4000-8000-000000000601",
     name: "releases",
-    description: "Signs the internal and public repositories.\n\nOwned by the release team.",
+    description: `Signs the *internal* and *public* repositories.
+
+> Owned by the release team: ask them before you export it.`,
     fingerprint: "3F2A9C41D07B6E58A1C49E2D75B0F36C8E14A9D2",
     algorithm: "rsa4096",
     userIds: ["Example Releases <releases@example.org>"],

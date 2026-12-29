@@ -3,7 +3,9 @@ import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
+import { MarkdownBoundary } from "@/components/markdown/markdown-boundary.tsx";
 import { remarkHtmlAsText } from "@/components/markdown/remark-html-as-text.ts";
+import { remarkLimitDepth } from "@/components/markdown/remark-limit-depth.ts";
 import { m } from "@/paraglide/messages.js";
 
 import type { ComponentProps, ReactNode } from "react";
@@ -116,6 +118,7 @@ const components: Components = {
 };
 
 const remarkPlugins: Options["remarkPlugins"] = [
+  remarkLimitDepth,
   // Only ~~text~~ is struck through, as in the MarkdownEditor: H~2~O stays as it is.
   [remarkGfm, { singleTilde: false }],
   remarkHtmlAsText,
@@ -126,30 +129,34 @@ const remarkPlugins: Options["remarkPlugins"] = [
 // A text in GitHub Flavored Markdown, such as a description, below a section's <h2>: # is an <h3>. It
 // renders React elements, never a string of HTML, shows raw HTML as text and loads no image. The ids of the
 // footnotes are fixed, so a page shows only one text.
+//
+// A text that can't be rendered, since it's nested too deeply, shows as it is, until it changes.
 export function Markdown({ text }: MarkdownProps) {
   return (
-    <div className={styles.markdown}>
-      <ReactMarkdown
-        components={components}
-        remarkPlugins={remarkPlugins}
-        remarkRehypeOptions={{
-          footnoteLabel: m.markdownFootnotes(),
-          // Before the components above make an <h3> of it.
-          footnoteLabelTagName: "h1",
-          // Visible: the default is a class for screen readers only.
-          footnoteLabelProperties: {},
-          // The default, ↩, is an emoji in some fonts.
-          footnoteBackContent: (_, count) => (count > 1 ? `↑${count}` : "↑"),
-          footnoteBackLabel: (index, count) =>
-            m.markdownFootnoteBack({
-              reference: count > 1 ? `${index + 1}-${count}` : `${index + 1}`,
-            }),
-        }}
-        // The components above check the URLs. The default would empty an unsafe one.
-        urlTransform={(url) => url}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
+    <MarkdownBoundary key={text} fallback={<p className={styles.raw}>{text}</p>}>
+      <div className={styles.markdown}>
+        <ReactMarkdown
+          components={components}
+          remarkPlugins={remarkPlugins}
+          remarkRehypeOptions={{
+            footnoteLabel: m.markdownFootnotes(),
+            // Before the components above make an <h3> of it.
+            footnoteLabelTagName: "h1",
+            // Visible: the default is a class for screen readers only.
+            footnoteLabelProperties: {},
+            // The default, ↩, is an emoji in some fonts.
+            footnoteBackContent: (_, count) => (count > 1 ? `↑${count}` : "↑"),
+            footnoteBackLabel: (index, count) =>
+              m.markdownFootnoteBack({
+                reference: count > 1 ? `${index + 1}-${count}` : `${index + 1}`,
+              }),
+          }}
+          // The components above check the URLs. The default would empty an unsafe one.
+          urlTransform={(url) => url}
+        >
+          {text}
+        </ReactMarkdown>
+      </div>
+    </MarkdownBoundary>
   );
 }

@@ -130,6 +130,7 @@ It builds React elements with `react-markdown`, never a string of HTML: don't ad
   A new element with a URL has to check it with `isLinkUrl` too.
 - An image becomes a link to it, so that the page requests nothing from another server.
 - `remark-html-as-text.ts` turns raw HTML into plain text, in a paragraph and with its line breaks.
+- `remark-limit-depth.ts` makes it throw for a text that's nested too deeply, which would crash the browser's tab, and `markdown-boundary.tsx` shows such a text, or one that can't be rendered for another reason, as it is.
 - A table and a code block scroll in their own box, a named group that the keyboard reaches.
 - The ids of the footnotes are fixed, so a page shows only one `Markdown`.
 

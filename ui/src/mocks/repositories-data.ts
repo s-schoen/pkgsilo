@@ -8,7 +8,7 @@ import type { RepositoryResponse } from "@/api/gen/client/model/repositoryRespon
 const [{ id: releasesKeyId }, , { id: expiredKeyId }, { id: expiringKeyId }] = fixedSigningKeys;
 
 // The repositories that the mock API starts with, on every page load: deb and rpm repositories by
-// the admin or by people among the fixed identities, some described over several lines, one
+// the admin or by people among the fixed identities, some described in Markdown over several lines, one
 // without a description, and some edited since. internal and public are signed with the key
 // releases, nightly with one that expired, partners with one that expires soon, and the others are
 // unsigned. They're in the order the API lists them: by creation, then by id.
@@ -17,7 +17,20 @@ export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
     id: "00000000-0000-4000-8000-000000000401",
     name: "internal",
     format: "deb",
-    description: "Packages that the team builds for its own servers.\n\nPublished by CI from main.",
+    description: `Packages that the team builds for its **own** servers, published by CI from \`main\`.
+See the [handbook](https://example.org/handbook/packages) before you add one.
+
+## Channels
+
+- **bookworm**: the servers that are in use
+- **trixie**: the next release
+
+## Try a build first
+
+\`\`\`sh
+dpkg-buildpackage --build=binary
+sudo apt-get install ../tool_1.0_amd64.deb
+\`\`\``,
     signingKeyId: releasesKeyId,
     createdBy: adminId,
     updatedBy: adminId,
@@ -41,8 +54,8 @@ export const fixedRepositories: ReadonlyArray<RepositoryResponse> = [
     format: "deb",
     description: `Released packages for customers.
 
-* stable: what we support
-* testing: release candidates`,
+* **stable**: what we support
+* **testing**: release candidates`,
     signingKeyId: releasesKeyId,
     createdBy: idOf("grace.hopper"),
     updatedBy: idOf("grace.hopper"),
